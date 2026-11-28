@@ -1,5 +1,6 @@
 "use server";
 
+import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
@@ -10,6 +11,26 @@ async function getOrg() {
   const result = await getOrgFromHeader();
   if (!result) throw new Error("Organização não encontrada");
   return result.org;
+}
+
+/**
+ * Extract user_id from middleware header — admin client has no cookies so
+ * auth.getUser() always returns null. The middleware already verified auth.
+ */
+async function getUserIdFromHeader(): Promise<string> {
+  const headersList = await headers();
+  const orgDataHeader = headersList.get("x-barber-org-data");
+  if (orgDataHeader) {
+    try {
+      const decoded = Buffer.from(orgDataHeader, "base64").toString("utf-8");
+      const data = JSON.parse(decoded);
+      const userId = data?.org?.membership?.user_id;
+      if (userId) return userId;
+    } catch {
+      // fall through to error
+    }
+  }
+  throw new Error("Usuário não autenticado");
 }
 
 // -----------------------------------------------------------------------------
@@ -88,7 +109,7 @@ export async function upsertBarberSchedule(
   const parsed = upsertBarberScheduleSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { error } = await supabase.from("barber_schedules").upsert(
     {
@@ -108,7 +129,7 @@ export async function upsertBarberSchedule(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "barber_schedule_upserted",
     p_module: "barber_schedules",
     p_resource_type: "barber_schedule",
@@ -134,7 +155,7 @@ export async function bulkUpsertBarberSchedules(
   });
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const rows = parsed.schedules.map((s) => ({
     organization_id: org.id,
@@ -155,7 +176,7 @@ export async function bulkUpsertBarberSchedules(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "barber_schedule_bulk_upserted",
     p_module: "barber_schedules",
     p_resource_type: "barber_schedule",
@@ -173,7 +194,7 @@ export async function deleteBarberSchedule(
 ): Promise<void> {
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { error } = await supabase
     .from("barber_schedules")
@@ -186,7 +207,7 @@ export async function deleteBarberSchedule(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "barber_schedule_deleted",
     p_module: "barber_schedules",
     p_resource_type: "barber_schedule",
