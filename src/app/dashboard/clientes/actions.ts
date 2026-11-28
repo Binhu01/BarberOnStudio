@@ -17,9 +17,7 @@ import {
 // --- Helpers ---
 
 async function getActiveOrg(supabase: Awaited<ReturnType<typeof createClient>>) {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   if (!user) {
     return { error: "Usuário não autenticado." };
@@ -35,7 +33,7 @@ async function getActiveOrg(supabase: Awaited<ReturnType<typeof createClient>>) 
       .from("memberships")
       .select("organization_id")
       .eq("organization_id", activeOrgCookie)
-      .eq("user_id", user.id)
+      .eq("user_id", userId)
       .maybeSingle();
 
     if (membership) {
@@ -47,7 +45,7 @@ async function getActiveOrg(supabase: Awaited<ReturnType<typeof createClient>>) 
     const { data: firstMembership } = await supabase
       .from("memberships")
       .select("organization_id")
-      .eq("user_id", user.id)
+      .eq("user_id", userId)
       .limit(1)
       .maybeSingle();
 
@@ -60,7 +58,7 @@ async function getActiveOrg(supabase: Awaited<ReturnType<typeof createClient>>) 
     return { error: "Nenhuma organização encontrada." };
   }
 
-  return { userId: user.id, organizationId };
+  return { userId: userId, organizationId };
 }
 
 // --- Server Actions ---

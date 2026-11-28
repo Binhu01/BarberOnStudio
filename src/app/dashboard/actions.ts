@@ -7,9 +7,7 @@ import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 export async function switchOrganization(organizationId: string) {
   const supabase = requireAdminClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   if (!user) {
     return { error: "Usuário não autenticado." };
@@ -24,7 +22,7 @@ export async function switchOrganization(organizationId: string) {
       .from("memberships")
       .select("id")
       .eq("organization_id", organizationId)
-      .eq("user_id", user.id)
+      .eq("user_id", userId)
       .maybeSingle();
     membership = data ?? null;
   }
@@ -35,7 +33,7 @@ export async function switchOrganization(organizationId: string) {
       .from("memberships")
       .select("id")
       .eq("organization_id", organizationId)
-      .eq("user_id", user.id)
+      .eq("user_id", userId)
       .eq("status", "active")
       .maybeSingle();
     membership = data ?? null;

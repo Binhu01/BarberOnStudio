@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import {
   createScheduleBlockSchema,
   updateScheduleBlockSchema,
@@ -74,14 +75,14 @@ export async function createScheduleBlock(
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   // Buscar membership_id do usuário (admin client para evitar RLS 42501)
   const { data: membership } = await adminSupabase
     .from("memberships")
     .select("id")
     .eq("organization_id", org.id)
-    .eq("user_id", user.data.user!.id)
+    .eq("user_id", userId)
     .single();
 
   if (!membership) throw new Error("Usuário não é membro desta organização");
@@ -107,7 +108,7 @@ export async function createScheduleBlock(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "schedule_block_created",
     p_module: "blocks",
     p_resource_type: "schedule_block",
@@ -138,7 +139,7 @@ export async function updateScheduleBlock(
 export async function deleteScheduleBlock(blockId: string): Promise<void> {
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { error } = await supabase
     .from("schedule_blocks")
@@ -150,7 +151,7 @@ export async function deleteScheduleBlock(blockId: string): Promise<void> {
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "schedule_block_deleted",
     p_module: "blocks",
     p_resource_type: "schedule_block",
@@ -185,7 +186,7 @@ export async function upsertBarbershopSettings(
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   // Verificar se já existe settings (admin client para evitar RLS 42501)
   const { data: existing } = await adminSupabase
@@ -213,7 +214,7 @@ export async function upsertBarbershopSettings(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "barbershop_settings_updated",
     p_module: "settings",
     p_resource_type: "barbershop_settings",

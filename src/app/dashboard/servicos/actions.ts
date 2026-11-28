@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import {
   createBarberServiceSchema,
   updateBarberServiceSchema,
@@ -105,7 +106,7 @@ export async function createBarberService(
   const parsed = createBarberServiceSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
     .from("barber_services")
@@ -134,7 +135,7 @@ export async function createBarberService(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "barber_service_created",
     p_module: "barber_services",
     p_resource_type: "barber_service",
@@ -160,7 +161,7 @@ export async function updateBarberService(
   const parsed = updateBarberServiceSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const existing = await getBarberServiceById(id);
   if (!existing) {
@@ -203,7 +204,7 @@ export async function updateBarberService(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "barber_service_updated",
     p_module: "barber_services",
     p_resource_type: "barber_service",
@@ -225,7 +226,7 @@ export async function updateBarberService(
 export async function deactivateBarberService(id: string): Promise<void> {
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { error } = await supabase
     .from("barber_services")
@@ -237,7 +238,7 @@ export async function deactivateBarberService(id: string): Promise<void> {
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "barber_service_deactivated",
     p_module: "barber_services",
     p_resource_type: "barber_service",

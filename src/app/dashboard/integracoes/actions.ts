@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import { integrationConnectionSchema } from "./schemas";
 import type { IntegrationConnection, WebhookEvent, DashboardKPIs } from "./schemas";
 import type { z } from "zod";
@@ -49,7 +50,7 @@ export async function createIntegrationConnection(
   const parsed = integrationConnectionSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
     .from("integration_connections")
@@ -60,7 +61,7 @@ export async function createIntegrationConnection(
       config_encrypted: parsed.config, // Em produção, usar pgcrypto
       is_active: parsed.is_active,
       status: "connected",
-      created_by: user.data.user!.id,
+      created_by: userId,
     })
     .select("id")
     .single();
@@ -69,7 +70,7 @@ export async function createIntegrationConnection(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "integration_connected",
     p_module: "integrations",
     p_resource_type: "integration_connection",
@@ -83,7 +84,7 @@ export async function createIntegrationConnection(
 export async function disconnectIntegration(connectionId: string): Promise<void> {
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { error } = await supabase
     .from("integration_connections")
@@ -95,7 +96,7 @@ export async function disconnectIntegration(connectionId: string): Promise<void>
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "integration_disconnected",
     p_module: "integrations",
     p_resource_type: "integration_connection",

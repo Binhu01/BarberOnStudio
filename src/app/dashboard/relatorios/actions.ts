@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import type {
   DateRange,
   SalesKPIs,
@@ -33,7 +34,7 @@ import type {
 async function getCtx() {
   const supabase = createAdminClient();
   if (!supabase) return null;
-  const { data: { user } } = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
   if (!user) return null;
   const activeData = await getOrgFromHeader();
   if (!activeData) return null;

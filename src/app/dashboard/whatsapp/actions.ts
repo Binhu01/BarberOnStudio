@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import { automationRuleSchema, campaignSchema } from "./schemas";
 import type { AutomationRule, Campaign, NotificationLogEntry, AutomationStats } from "./schemas";
 import type { z } from "zod";
@@ -53,7 +54,7 @@ export async function createAutomationRule(
   const parsed = automationRuleSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
     .from("automation_rules")
@@ -67,7 +68,7 @@ export async function createAutomationRule(
       is_active: parsed.is_active,
       delay_minutes: parsed.delay_minutes,
       max_per_day: parsed.max_per_day ?? null,
-      created_by: user.data.user!.id,
+      created_by: userId,
     })
     .select("id")
     .single();
@@ -76,7 +77,7 @@ export async function createAutomationRule(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "automation_rule_created",
     p_module: "automations",
     p_resource_type: "automation_rule",
@@ -173,7 +174,7 @@ export async function createCampaign(
   const parsed = campaignSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
     .from("campaigns")
@@ -189,7 +190,7 @@ export async function createCampaign(
       target_filter: parsed.target_filter,
       status: parsed.scheduled_at ? "scheduled" : "draft",
       scheduled_at: parsed.scheduled_at ?? null,
-      created_by: user.data.user!.id,
+      created_by: userId,
     })
     .select("id")
     .single();
@@ -198,7 +199,7 @@ export async function createCampaign(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "campaign_created",
     p_module: "automations",
     p_resource_type: "campaign",
@@ -237,7 +238,7 @@ export async function launchCampaign(campaignId: string): Promise<void> {
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   // Verificar propriedade
   const { data: campaign } = await adminSupabase
@@ -313,7 +314,7 @@ export async function launchCampaign(campaignId: string): Promise<void> {
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "campaign_launched",
     p_module: "automations",
     p_resource_type: "campaign",

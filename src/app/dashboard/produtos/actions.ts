@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import { revalidatePath } from "next/cache";
 import type { ProductWithDetails, ProductCategory, ProductStats } from "@/types/inventory";
 import {
@@ -19,7 +20,7 @@ import {
 async function getCtx() {
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
   if (!user) throw new Error("Não autenticado");
   const activeData = await getOrgFromHeader();
   if (!activeData) throw new Error("Nenhuma organização ativa");

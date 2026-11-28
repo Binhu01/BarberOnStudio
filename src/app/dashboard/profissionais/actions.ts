@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import { updateBarberProfileSchema } from "./schemas";
 import type {
  BarberProfileWithUser,
@@ -109,7 +110,7 @@ export async function updateBarberProfile(
  const parsed = updateBarberProfileSchema.parse(input);
  const supabase = requireAdminClient();
  const org = await getOrg();
- const user = await supabase.auth.getUser();
+ const userId = await getUserIdFromHeader();
 
  const existing = await getBarberById(id);
  if (!existing) {
@@ -165,7 +166,7 @@ export async function updateBarberProfile(
 
  await supabase.rpc("log_audit", {
  p_org_id: org.id,
- p_actor: user.data.user!.id,
+ p_actor: userId,
  p_action: "barber_profile_updated",
  p_module: "barber_services",
  p_resource_type: "employee_profile",

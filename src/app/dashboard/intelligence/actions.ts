@@ -20,13 +20,13 @@ import { isAiConfigured } from "@/lib/ai/provider";
 
 async function getCtx() {
   const supabase = requireAdminClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
   if (!user) throw new Error("Não autenticado");
 
   const { data: membership } = await supabase
     .from("memberships")
     .select("organization_id, role, id")
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .eq("status", "active")
     .single();
   if (!membership) throw new Error("Organização não encontrada");
@@ -45,7 +45,7 @@ async function getAdminCtx() {
   const { data: membership } = await adminSupabase
     .from("memberships")
     .select("organization_id, role, id")
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .eq("status", "active")
     .single();
   if (!membership) throw new Error("Organização não encontrada");
@@ -69,7 +69,7 @@ export async function getConversations(): Promise<AiConversation[]> {
   const { data, error } = await supabase
     .from("ai_conversations")
     .select("*")
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .eq("organization_id", orgId)
     .is("archived_at", null)
     .order("updated_at", { ascending: false })
@@ -86,7 +86,7 @@ export async function createConversation(title?: string): Promise<{ id: string }
     .from("ai_conversations")
     .insert({
       organization_id: orgId,
-      user_id: user.id,
+      user_id: userId,
       title: title?.trim() || "Nova conversa",
     })
     .select("id")
@@ -104,7 +104,7 @@ export async function updateConversationTitle(conversationId: string, title: str
     .from("ai_conversations")
     .update({ title: title.trim() })
     .eq("id", conversationId)
-    .eq("user_id", user.id);
+    .eq("user_id", userId);
 
   if (error) throw new Error(error.message);
   reval();
@@ -117,7 +117,7 @@ export async function archiveConversation(conversationId: string) {
     .from("ai_conversations")
     .update({ archived_at: new Date().toISOString() })
     .eq("id", conversationId)
-    .eq("user_id", user.id);
+    .eq("user_id", userId);
 
   if (error) throw new Error(error.message);
   reval();
@@ -136,7 +136,7 @@ export async function deleteConversation(conversationId: string) {
     .from("ai_conversations")
     .delete()
     .eq("id", conversationId)
-    .eq("user_id", user.id);
+    .eq("user_id", userId);
 
   if (error) throw new Error(error.message);
   reval();
@@ -156,7 +156,7 @@ export async function getMessages(conversationId: string): Promise<AiMessage[]> 
     .from("ai_conversations")
     .select("id")
     .eq("id", conversationId)
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .single();
 
   if (!conv) throw new Error("Conversa não encontrada");
@@ -179,7 +179,7 @@ export async function saveUserMessage(conversationId: string, content: string): 
     .from("ai_conversations")
     .select("id")
     .eq("id", conversationId)
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .single();
 
   if (!conv) throw new Error("Conversa não encontrada");
@@ -232,7 +232,7 @@ export async function saveAssistantMessage(
     .from("ai_conversations")
     .select("id")
     .eq("id", conversationId)
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .single();
 
   if (!conv) throw new Error("Conversa não encontrada");
@@ -300,7 +300,7 @@ export async function updateAiSettings(input: UpdateAiSettingsInput) {
     .from("ai_settings")
     .upsert({
       organization_id: orgId,
-      updated_by: user.id,
+      updated_by: userId,
       ...parsed,
     }, { onConflict: "organization_id" });
 

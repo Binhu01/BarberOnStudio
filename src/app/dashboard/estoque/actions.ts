@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import { revalidatePath } from "next/cache";
 import type {
   Warehouse,
@@ -29,7 +30,7 @@ import {
 async function getCtx() {
   const supabase = requireAdminClient();
   const admin = requireAdminClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
   if (!user) throw new Error("Não autenticado");
   const activeData = await getOrgFromHeader();
   if (!activeData) throw new Error("Nenhuma organização ativa");
@@ -207,7 +208,7 @@ export async function recordStockEntry(input: StockEntryInput) {
     p_reason: parsed.reason,
     p_reference_type: null,
     p_reference_id: null,
-    p_user_id: user.id,
+    p_user_id: userId,
   });
   if (error) throw error;
 
@@ -257,7 +258,7 @@ export async function recordStockExit(input: StockExitInput) {
     p_reason: parsed.reason,
     p_reference_type: null,
     p_reference_id: null,
-    p_user_id: user.id,
+    p_user_id: userId,
   });
   if (error) throw error;
 
@@ -298,7 +299,7 @@ export async function recordStockAdjustment(input: StockAdjustmentInput) {
     p_reason: `${parsed.reason} (Registrado: ${currentOnHand}, Contado: ${parsed.counted_quantity})`,
     p_reference_type: null,
     p_reference_id: null,
-    p_user_id: user.id,
+    p_user_id: userId,
   });
   if (error) throw error;
 
@@ -344,7 +345,7 @@ export async function transferStock(input: StockTransferInput) {
     p_reason: parsed.reason,
     p_reference_type: "transfer",
     p_reference_id: null,
-    p_user_id: user.id,
+    p_user_id: userId,
   });
   if (exitErr) throw exitErr;
 
@@ -359,7 +360,7 @@ export async function transferStock(input: StockTransferInput) {
     p_reason: parsed.reason,
     p_reference_type: "transfer",
     p_reference_id: null,
-    p_user_id: user.id,
+    p_user_id: userId,
   });
   if (entryErr) throw entryErr;
 

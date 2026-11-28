@@ -31,14 +31,14 @@ import type {
 async function getCtx() {
  const supabase = requireAdminClient();
  const adminSupabase = requireAdminClient();
- const { data: { user } } = await supabase.auth.getUser();
+ const userId = await getUserIdFromHeader();
  if (!user) throw new Error("Não autenticado");
 
  // Usar admin client para evitar recursão infinita RLS na tabela memberships
  const { data: membership } = await adminSupabase
  .from("memberships")
  .select("organization_id, role, id, status")
- .eq("user_id", user.id)
+ .eq("user_id", userId)
  .eq("status", "active")
  .single();
  if (!membership) throw new Error("Organização não encontrada");
@@ -51,7 +51,7 @@ async function getPlatformAdminCtx() {
  const { data: admin } = await ctx.supabase
  .from("platform_admins")
  .select("id, internal_role, is_active")
- .eq("user_id", ctx.user.id)
+ .eq("user_id", ctx.userId)
  .eq("is_active", true)
  .single();
 
@@ -411,11 +411,11 @@ export async function requestPlanChange(input: RequestPlanChangeInput) {
  change_type: changeType,
  effective_at: effectiveAt,
  status: "pending",
- requested_by: user.id,
+ requested_by: userId,
  });
 
  await supabase.rpc("log_platform_audit", {
- p_actor: user.id,
+ p_actor: userId,
  p_action: "plan_change_requested",
  p_resource_type: "subscription",
  p_resource_id: currentSub.id,
@@ -438,7 +438,7 @@ export async function createSupportTicket(input: CreateSupportTicketInput) {
  description: input.description,
  priority: input.priority ?? "medium",
  status: "open",
- created_by: user.id,
+ created_by: userId,
  });
 
  if (error) throw new Error(error.message);
@@ -610,7 +610,7 @@ export async function createPlan(input: CreatePlanInput) {
  }
 
  await supabase.rpc("log_platform_audit", {
- p_actor: user.id,
+ p_actor: userId,
  p_action: "plan_created",
  p_resource_type: "subscription_plan",
  p_resource_id: plan.id,
@@ -638,7 +638,7 @@ export async function updatePlan(planId: string, input: UpdatePlanInput) {
  if (error) throw new Error(error.message);
 
  await supabase.rpc("log_platform_audit", {
- p_actor: user.id,
+ p_actor: userId,
  p_action: "plan_updated",
  p_resource_type: "subscription_plan",
  p_resource_id: planId,
@@ -702,7 +702,7 @@ export async function createPlanVersion(input: CreatePlanVersionInput) {
  }
 
  await supabase.rpc("log_platform_audit", {
- p_actor: user.id,
+ p_actor: userId,
  p_action: "plan_version_created",
  p_resource_type: "subscription_plan_version",
  p_resource_id: version.id,
@@ -818,7 +818,7 @@ export async function adminUpdateTicketStatus(
  if (error) throw new Error(error.message);
 
  await supabase.rpc("log_platform_audit", {
- p_actor: user.id,
+ p_actor: userId,
  p_action: "ticket_updated",
  p_resource_type: "support_ticket",
  p_resource_id: ticketId,

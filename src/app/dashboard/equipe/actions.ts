@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import { requirePermission, canManageRole } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import type { UserRole } from "@/types/database";
@@ -275,7 +276,7 @@ export async function updateMemberProfile(membershipId: string, input: UpdateMem
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "member_profile_updated",
     p_module: "team",
     p_resource_type: "membership",
@@ -327,7 +328,7 @@ export async function updateMemberRole(membershipId: string, input: UpdateMember
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "member_role_changed",
     p_module: "team",
     p_resource_type: "membership",
@@ -361,7 +362,7 @@ export async function suspendMember(membershipId: string) {
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "member_suspended",
     p_module: "team",
     p_resource_type: "membership",
@@ -385,7 +386,7 @@ export async function reactivateMember(membershipId: string) {
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "member_reactivated",
     p_module: "team",
     p_resource_type: "membership",
@@ -420,7 +421,7 @@ export async function removeMember(membershipId: string) {
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "member_removed",
     p_module: "team",
     p_resource_type: "membership",
@@ -473,7 +474,7 @@ export async function createDepartment(input: CreateDepartmentInput) {
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "department_created",
     p_module: "team",
     p_resource_type: "department",
@@ -498,7 +499,7 @@ export async function updateDepartment(id: string, input: UpdateDepartmentInput)
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "department_updated",
     p_module: "team",
     p_resource_type: "department",
@@ -533,7 +534,7 @@ export async function archiveDepartment(id: string) {
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "department_archived",
     p_module: "team",
     p_resource_type: "department",
@@ -654,7 +655,7 @@ export async function createInvitation(input: CreateInvitationInput) {
       department_id: parsed.department_id ?? null,
       job_title: parsed.job_title ?? null,
       token_hash: tokenHash,
-      invited_by: user.id,
+      invited_by: userId,
       expires_at: expiresAt.toISOString(),
     })
     .select()
@@ -663,7 +664,7 @@ export async function createInvitation(input: CreateInvitationInput) {
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "invitation_created",
     p_module: "team",
     p_resource_type: "invitation",
@@ -690,7 +691,7 @@ export async function revokeInvitation(invitationId: string) {
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "invitation_revoked",
     p_module: "team",
     p_resource_type: "invitation",
@@ -789,7 +790,7 @@ export async function createCustomRole(input: CreateCustomRoleInput) {
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "custom_role_created",
     p_module: "team",
     p_resource_type: "role",
@@ -837,7 +838,7 @@ export async function updateRolePermissions(roleId: string, input: UpdateRolePer
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "role_permissions_updated",
     p_module: "team",
     p_resource_type: "role",
@@ -877,7 +878,7 @@ export async function updateMemberPermissions(membershipId: string, input: Updat
         membership_id: membershipId,
         permission_id: permMap.get(o.permission_key)!,
         effect: o.effect,
-        created_by: user.id,
+        created_by: userId,
       }));
 
     if (inserts.length > 0) {
@@ -888,7 +889,7 @@ export async function updateMemberPermissions(membershipId: string, input: Updat
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "member_permissions_updated",
     p_module: "team",
     p_resource_type: "membership",
@@ -912,7 +913,7 @@ export async function resetMemberPermissions(membershipId: string) {
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "member_permissions_reset",
     p_module: "team",
     p_resource_type: "membership",
@@ -1005,7 +1006,7 @@ export async function createApprovalRequest(input: CreateApprovalRequestInput) {
     .insert({
       organization_id: orgId,
       request_type: parsed.request_type,
-      requested_by: user.id,
+      requested_by: userId,
       target_membership_id: parsed.target_membership_id,
       description: parsed.description,
       payload: {},
@@ -1016,7 +1017,7 @@ export async function createApprovalRequest(input: CreateApprovalRequestInput) {
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "approval_request_created",
     p_module: "team",
     p_resource_type: "approval_request",
@@ -1049,7 +1050,7 @@ export async function voteOnApproval(requestId: string, input: VoteOnApprovalInp
     .from("approval_votes")
     .select("id")
     .eq("approval_request_id", requestId)
-    .eq("voter_user_id", user.id)
+    .eq("voter_user_id", userId)
     .maybeSingle();
   if (existingVote) throw new Error("Você já votou nesta solicitação");
 
@@ -1057,7 +1058,7 @@ export async function voteOnApproval(requestId: string, input: VoteOnApprovalInp
   const { error: voteErr } = await supabase.from("approval_votes").insert({
     organization_id: orgId,
     approval_request_id: requestId,
-    voter_user_id: user.id,
+    voter_user_id: userId,
     decision: parsed.decision,
     note: parsed.note ?? null,
   });
@@ -1065,7 +1066,7 @@ export async function voteOnApproval(requestId: string, input: VoteOnApprovalInp
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: `approval_${parsed.decision}d`,
     p_module: "team",
     p_resource_type: "approval_request",
@@ -1094,7 +1095,7 @@ export async function cancelApprovalRequest(requestId: string) {
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "approval_cancelled",
     p_module: "team",
     p_resource_type: "approval_request",

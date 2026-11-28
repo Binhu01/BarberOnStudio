@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import {
   createReactivationCampaignSchema,
   updateReactivationCampaignSchema,
@@ -46,7 +47,7 @@ export async function createReactivationCampaign(
   const parsed = createReactivationCampaignSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   // Buscar membership do usuário (admin client para evitar RLS 42501)
   const admin = requireAdminClient();
@@ -54,7 +55,7 @@ export async function createReactivationCampaign(
     .from("memberships")
     .select("id")
     .eq("organization_id", org.id)
-    .eq("user_id", user.data.user!.id)
+    .eq("user_id", userId)
     .single();
 
   const { data, error } = await supabase
@@ -78,7 +79,7 @@ export async function createReactivationCampaign(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "reactivation_campaign_created",
     p_module: "reactivation",
     p_resource_type: "reactivation_campaign",
@@ -109,7 +110,7 @@ export async function updateReactivationCampaign(
 export async function deleteReactivationCampaign(campaignId: string): Promise<void> {
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { error } = await supabase
     .from("reactivation_campaigns")
@@ -121,7 +122,7 @@ export async function deleteReactivationCampaign(campaignId: string): Promise<vo
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "reactivation_campaign_deleted",
     p_module: "reactivation",
     p_resource_type: "reactivation_campaign",
@@ -195,7 +196,7 @@ export async function populateCampaignRecipients(
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   // Buscar dados da campanha (admin client to bypass RLS on reads)
   const { data: campaign } = await adminSupabase
@@ -242,7 +243,7 @@ export async function populateCampaignRecipients(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "reactivation_recipients_populated",
     p_module: "reactivation",
     p_resource_type: "reactivation_campaign",

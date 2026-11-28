@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import {
   createSubscriptionPlanSchema,
   updateSubscriptionPlanSchema,
@@ -70,7 +71,7 @@ export async function createSubscriptionPlan(
   const parsed = createSubscriptionPlanSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
     .from("subscription_plans")
@@ -95,7 +96,7 @@ export async function createSubscriptionPlan(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "subscription_plan_created",
     p_module: "subscriptions",
     p_resource_type: "subscription_plan",
@@ -126,7 +127,7 @@ export async function updateSubscriptionPlan(
 export async function deleteSubscriptionPlan(planId: string): Promise<void> {
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   // Verificar se há assinaturas ativas neste plano
   const { count } = await supabase
@@ -151,7 +152,7 @@ export async function deleteSubscriptionPlan(planId: string): Promise<void> {
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "subscription_plan_deleted",
     p_module: "subscriptions",
     p_resource_type: "subscription_plan",
@@ -210,7 +211,7 @@ export async function createClientSubscription(
   const parsed = createClientSubscriptionSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   // Buscar dados do plano
   const { data: plan } = await supabase
@@ -273,7 +274,7 @@ export async function createClientSubscription(
     .from("memberships")
     .select("id")
     .eq("organization_id", org.id)
-    .eq("user_id", user.data.user!.id)
+    .eq("user_id", userId)
     .single();
 
   await supabase.from("subscription_history").insert({
@@ -290,7 +291,7 @@ export async function createClientSubscription(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "client_subscription_created",
     p_module: "subscriptions",
     p_resource_type: "client_subscription",
@@ -311,7 +312,7 @@ export async function updateClientSubscription(
   const parsed = updateClientSubscriptionSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const updates: Record<string, any> = { ...parsed };
   if (parsed.status === "cancelled") {
@@ -336,7 +337,7 @@ export async function updateClientSubscription(
     .from("memberships")
     .select("id")
     .eq("organization_id", org.id)
-    .eq("user_id", user.data.user!.id)
+    .eq("user_id", userId)
     .single();
 
   await supabase.from("subscription_history").insert({
@@ -349,7 +350,7 @@ export async function updateClientSubscription(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "client_subscription_updated",
     p_module: "subscriptions",
     p_resource_type: "client_subscription",
@@ -365,7 +366,7 @@ export async function updateClientSubscription(
 export async function processRenewals(): Promise<RenewalResult> {
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase.rpc("process_subscription_renewals");
 
@@ -375,7 +376,7 @@ export async function processRenewals(): Promise<RenewalResult> {
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "subscription_renewals_processed",
     p_module: "subscriptions",
     p_resource_type: "client_subscription",
@@ -597,7 +598,7 @@ export async function processEnhancedRenewals(): Promise<{
 }> {
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase.rpc("process_subscription_renewals_enhanced");
 
@@ -618,7 +619,7 @@ export async function processEnhancedRenewals(): Promise<{
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "subscription_renewals_processed_enhanced",
     p_module: "subscriptions",
     p_resource_type: "client_subscription",

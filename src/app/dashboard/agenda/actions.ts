@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import {
   appointmentStatusSchema,
   createAppointmentSchema,
@@ -274,7 +275,7 @@ export async function createAppointment(
   const parsed = createAppointmentSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   // Verificar conflito se barbeiro foi atribuído
   if (parsed.assigned_barber_id) {
@@ -320,7 +321,7 @@ export async function createAppointment(
       color: parsed.color ?? "#0866E8",
       status: "scheduled",
       origin: "manual",
-      created_by: user.data.user!.id,
+      created_by: userId,
     })
     .select("id")
     .single();
@@ -334,7 +335,7 @@ export async function createAppointment(
       calendar_event_id: data.id,
       previous_status: null,
       new_status: "scheduled",
-      changed_by: user.data.user!.id,
+      changed_by: userId,
       reason: "Agendamento criado manualmente",
     });
   } catch {
@@ -344,7 +345,7 @@ export async function createAppointment(
   // Audit log
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "appointment_created",
     p_module: "appointments",
     p_resource_type: "calendar_event",
@@ -369,14 +370,14 @@ export async function changeAppointmentStatus(
   const parsed = changeStatusSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   // Usar RPC que valida transições e registra histórico automaticamente
   const { error } = await supabase.rpc("change_appointment_status", {
     p_event_id: parsed.event_id,
     p_new_status: parsed.new_status,
     p_reason: parsed.reason ?? null,
-    p_changed_by: user.data.user!.id,
+    p_changed_by: userId,
   });
 
   if (error) {
@@ -408,7 +409,7 @@ export async function changeAppointmentStatus(
   // Audit log
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "appointment_status_changed",
     p_module: "appointments",
     p_resource_type: "calendar_event",
@@ -429,7 +430,7 @@ export async function rescheduleAppointment(
   const parsed = rescheduleAppointmentSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   // Buscar agendamento original
   const { data: original, error: fetchError } = await supabase
@@ -468,7 +469,7 @@ export async function rescheduleAppointment(
       color: original.color,
       status: "scheduled",
       origin: original.origin,
-      created_by: user.data.user!.id,
+      created_by: userId,
     })
     .select("id")
     .single();
@@ -482,7 +483,7 @@ export async function rescheduleAppointment(
       calendar_event_id: newEvent.id,
       previous_status: null,
       new_status: "scheduled",
-      changed_by: user.data.user!.id,
+      changed_by: userId,
       reason: `Reagendado de ${parsed.event_id}: ${parsed.reason ?? ""}`,
       metadata: { rescheduled_from: parsed.event_id },
     });
@@ -493,7 +494,7 @@ export async function rescheduleAppointment(
   // Audit log
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "appointment_rescheduled",
     p_module: "appointments",
     p_resource_type: "calendar_event",

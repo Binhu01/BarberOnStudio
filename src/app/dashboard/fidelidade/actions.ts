@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import {
   createLoyaltyProgramSchema,
   updateLoyaltyProgramSchema,
@@ -53,7 +54,7 @@ export async function createLoyaltyProgram(
   const parsed = createLoyaltyProgramSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
     .from("loyalty_programs")
@@ -77,7 +78,7 @@ export async function createLoyaltyProgram(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "loyalty_program_created",
     p_module: "loyalty",
     p_resource_type: "loyalty_program",
@@ -109,7 +110,7 @@ export async function deleteLoyaltyProgram(programId: string): Promise<void> {
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   // Check for active cards (use admin client to bypass RLS)
   const { count } = await adminSupabase
@@ -134,7 +135,7 @@ export async function deleteLoyaltyProgram(programId: string): Promise<void> {
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "loyalty_program_deleted",
     p_module: "loyalty",
     p_resource_type: "loyalty_program",
@@ -191,7 +192,7 @@ export async function createLoyaltyCard(
   const parsed = createLoyaltyCardSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
     .from("loyalty_cards")
@@ -208,7 +209,7 @@ export async function createLoyaltyCard(
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "loyalty_card_created",
     p_module: "loyalty",
     p_resource_type: "loyalty_card",
@@ -223,7 +224,7 @@ export async function addLoyaltyPoints(input: AddPointsInput): Promise<void> {
   const parsed = addPointsSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { error } = await supabase.rpc("add_loyalty_points", {
     p_card_id: parsed.card_id,
@@ -238,7 +239,7 @@ export async function addLoyaltyPoints(input: AddPointsInput): Promise<void> {
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "loyalty_points_added",
     p_module: "loyalty",
     p_resource_type: "loyalty_card",
@@ -251,7 +252,7 @@ export async function redeemLoyaltyPoints(input: RedeemPointsInput): Promise<voi
   const parsed = redeemPointsSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { error } = await supabase.rpc("redeem_loyalty_points", {
     p_card_id: parsed.card_id,
@@ -264,7 +265,7 @@ export async function redeemLoyaltyPoints(input: RedeemPointsInput): Promise<voi
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "loyalty_points_redeemed",
     p_module: "loyalty",
     p_resource_type: "loyalty_card",

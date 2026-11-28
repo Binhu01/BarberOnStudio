@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import {
   createComandaSchema,
   addComandaItemSchema,
@@ -116,7 +117,7 @@ export async function createComanda(input: CreateComandaInput): Promise<string> 
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   // Buscar sessão de caixa aberta
   const { data: openSession } = await adminSupabase
@@ -151,7 +152,7 @@ export async function createComanda(input: CreateComandaInput): Promise<string> 
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "comanda_created",
     p_module: "comandas",
     p_resource_type: "order",
@@ -294,7 +295,7 @@ export async function completeComanda(input: CompleteComandaInput): Promise<void
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { data: order } = await adminSupabase
     .from("orders")
@@ -346,13 +347,13 @@ export async function completeComanda(input: CompleteComandaInput): Promise<void
       reference_type: "order",
       reference_id: order.id,
       payment_method: parsed.payment_method,
-      created_by: user.data.user!.id,
+      created_by: userId,
     });
   }
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "comanda_completed",
     p_module: "comandas",
     p_resource_type: "order",
@@ -372,7 +373,7 @@ export async function cancelComanda(orderId: string): Promise<void> {
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  const user = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
 
   const { error } = await adminSupabase
     .from("orders")
@@ -384,7 +385,7 @@ export async function cancelComanda(orderId: string): Promise<void> {
 
   await supabase.rpc("log_audit", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
+    p_actor: userId,
     p_action: "comanda_cancelled",
     p_module: "comandas",
     p_resource_type: "order",

@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import { revalidatePath } from "next/cache";
 import {
   createAccountSchema,
@@ -26,7 +27,7 @@ import {
 
 async function getCtx() {
   const supabase = requireAdminClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
   if (!user) throw new Error("Não autenticado");
   const activeData = await getOrgFromHeader();
   if (!activeData) throw new Error("Nenhuma organização ativa");
@@ -102,12 +103,12 @@ export async function createAccount(input: unknown) {
       amount: parsed.opening_balance,
       occurred_at: new Date().toISOString(),
       description: "Saldo inicial",
-      created_by: user.id,
+      created_by: userId,
     });
     if (txErr) throw txErr;
   }
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: user.id, p_action: "account_created", p_module: "accounts", p_resource_type: "financial_account", p_resource_id: account.id });
+  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "account_created", p_module: "accounts", p_resource_type: "financial_account", p_resource_id: account.id });
   reval();
   return { success: true, id: account.id };
 }
@@ -129,7 +130,7 @@ export async function updateAccount(id: string, input: unknown) {
     .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: user.id, p_action: "account_updated", p_module: "accounts", p_resource_type: "financial_account", p_resource_id: id });
+  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "account_updated", p_module: "accounts", p_resource_type: "financial_account", p_resource_id: id });
   reval();
   return { success: true };
 }
@@ -155,7 +156,7 @@ export async function archiveAccount(id: string) {
     .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: user.id, p_action: "account_archived", p_module: "accounts", p_resource_type: "financial_account", p_resource_id: id });
+  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "account_archived", p_module: "accounts", p_resource_type: "financial_account", p_resource_id: id });
   reval();
   return { success: true };
 }
@@ -191,7 +192,7 @@ export async function createCategory(input: unknown) {
   }).select("id").single();
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: user.id, p_action: "category_created", p_module: "categories", p_resource_type: "financial_category", p_resource_id: data.id });
+  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "category_created", p_module: "categories", p_resource_type: "financial_category", p_resource_id: data.id });
   reval();
   return { success: true };
 }
@@ -212,7 +213,7 @@ export async function updateCategory(id: string, input: unknown) {
     .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: user.id, p_action: "category_updated", p_module: "categories", p_resource_type: "financial_category", p_resource_id: id });
+  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "category_updated", p_module: "categories", p_resource_type: "financial_category", p_resource_id: id });
   reval();
   return { success: true };
 }
@@ -226,7 +227,7 @@ export async function archiveCategory(id: string) {
     .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: user.id, p_action: "category_archived", p_module: "categories", p_resource_type: "financial_category", p_resource_id: id });
+  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "category_archived", p_module: "categories", p_resource_type: "financial_category", p_resource_id: id });
   reval();
   return { success: true };
 }
@@ -304,13 +305,13 @@ export async function createReceivable(input: unknown) {
       issue_date: parsed.issue_date,
       due_date: parsed.due_date,
       category_id: parsed.category_id ?? null,
-      created_by: user.id,
+      created_by: userId,
     })
     .select("id")
     .single();
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: user.id, p_action: "receivable_created", p_module: "receivables", p_resource_type: "receivable", p_resource_id: data.id });
+  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "receivable_created", p_module: "receivables", p_resource_type: "receivable", p_resource_id: data.id });
   reval();
   return { success: true, id: data.id };
 }
@@ -341,7 +342,7 @@ export async function createInstallmentReceivables(input: unknown) {
       installment_group_id: groupId,
       installment_number: i,
       status: "open",
-      created_by: user.id,
+      created_by: userId,
     });
   }
 
@@ -373,7 +374,7 @@ export async function cancelReceivable(id: string) {
     .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: user.id, p_action: "receivable_cancelled", p_module: "receivables", p_resource_type: "receivable", p_resource_id: id });
+  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "receivable_cancelled", p_module: "receivables", p_resource_type: "receivable", p_resource_id: id });
   reval();
   return { success: true };
 }
@@ -448,13 +449,13 @@ export async function createPayable(input: unknown) {
       issue_date: parsed.issue_date,
       due_date: parsed.due_date,
       category_id: parsed.category_id ?? null,
-      created_by: user.id,
+      created_by: userId,
     })
     .select("id")
     .single();
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: user.id, p_action: "payable_created", p_module: "payables", p_resource_type: "payable", p_resource_id: data.id });
+  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "payable_created", p_module: "payables", p_resource_type: "payable", p_resource_id: data.id });
   reval();
   return { success: true, id: data.id };
 }
@@ -484,7 +485,7 @@ export async function createInstallmentPayables(input: unknown) {
       installment_group_id: groupId,
       installment_number: i,
       status: "open",
-      created_by: user.id,
+      created_by: userId,
     });
   }
 
@@ -516,7 +517,7 @@ export async function cancelPayable(id: string) {
     .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: user.id, p_action: "payable_cancelled", p_module: "payables", p_resource_type: "payable", p_resource_id: id });
+  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "payable_cancelled", p_module: "payables", p_resource_type: "payable", p_resource_id: id });
   reval();
   return { success: true };
 }
@@ -538,12 +539,12 @@ export async function registerInboundPayment(input: unknown) {
     p_fee_amount: parsed.fee_amount ?? 0,
     p_paid_at: parsed.paid_at,
     p_description: parsed.description ?? null,
-    p_user_id: user.id,
+    p_user_id: userId,
     p_idempotency_key: parsed.idempotency_key ?? null,
   });
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: user.id, p_action: "payment_registered_inbound", p_module: "payments", p_resource_type: "financial_payment", p_resource_id: data });
+  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "payment_registered_inbound", p_module: "payments", p_resource_type: "financial_payment", p_resource_id: data });
   reval();
   return { success: true, payment_id: data };
 }
@@ -561,12 +562,12 @@ export async function registerOutboundPayment(input: unknown) {
     p_fee_amount: parsed.fee_amount ?? 0,
     p_paid_at: parsed.paid_at,
     p_description: parsed.description ?? null,
-    p_user_id: user.id,
+    p_user_id: userId,
     p_idempotency_key: parsed.idempotency_key ?? null,
   });
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: user.id, p_action: "payment_registered_outbound", p_module: "payments", p_resource_type: "financial_payment", p_resource_id: data });
+  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "payment_registered_outbound", p_module: "payments", p_resource_type: "financial_payment", p_resource_id: data });
   reval();
   return { success: true, payment_id: data };
 }
@@ -610,11 +611,11 @@ export async function reversePayment(paymentId: string, reason: string) {
     p_org_id: orgId,
     p_payment_id: paymentId,
     p_reason: reason,
-    p_user_id: user.id,
+    p_user_id: userId,
   });
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: user.id, p_action: "payment_reversed", p_module: "payments", p_resource_type: "financial_payment", p_resource_id: paymentId, p_metadata: { reason } });
+  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "payment_reversed", p_module: "payments", p_resource_type: "financial_payment", p_resource_id: paymentId, p_metadata: { reason } });
 
   reval();
   return { success: true, reversal_id: data };
@@ -650,7 +651,7 @@ export async function transferBetweenAccounts(input: unknown) {
     p_to_account_id: parsed.to_account_id,
     p_amount: parsed.amount,
     p_description: parsed.description ?? null,
-    p_user_id: user.id,
+    p_user_id: userId,
   });
   if (error) throw error;
 
@@ -673,7 +674,7 @@ export async function generateReceivablesFromOrder(input: unknown) {
     p_first_due_date: parsed.first_due_date,
     p_interval_days: parsed.interval_days,
     p_category_id: parsed.category_id ?? null,
-    p_user_id: user.id,
+    p_user_id: userId,
   });
   if (error) throw error;
 
@@ -981,7 +982,7 @@ export async function closeMonthlyPeriod(params: {
     .from("financial_monthly_closings")
     .update({
       status: "closed",
-      closed_by: user.id,
+      closed_by: userId,
       closed_at: new Date().toISOString(),
       notes: params.notes ?? null,
     })
@@ -992,7 +993,7 @@ export async function closeMonthlyPeriod(params: {
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "monthly_closing_closed",
     p_module: "financial",
     p_resource_type: "financial_monthly_closing",
@@ -1020,7 +1021,7 @@ export async function reopenMonthlyPeriod(closingId: string): Promise<{ success:
 
   await supabase.rpc("log_audit", {
     p_org_id: orgId,
-    p_actor: user.id,
+    p_actor: userId,
     p_action: "monthly_closing_reopened",
     p_module: "financial",
     p_resource_type: "financial_monthly_closing",

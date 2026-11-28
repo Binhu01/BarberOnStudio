@@ -33,13 +33,13 @@ import type {
 
 async function getCtx() {
   const supabase = requireAdminClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const userId = await getUserIdFromHeader();
   if (!user) throw new Error("Não autenticado");
 
   const { data: membership } = await supabase
     .from("memberships")
     .select("organization_id")
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .eq("status", "active")
     .single();
   if (!membership) throw new Error("Organização não encontrada");
@@ -138,7 +138,7 @@ async function getAdminCtx() {
   const { data: membership } = await supabase
     .from("memberships")
     .select("organization_id")
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .eq("status", "active")
     .single();
   if (!membership) throw new Error("Organização não encontrada");
@@ -342,7 +342,7 @@ export async function getTasksDashboardStats(): Promise<TasksDashboardStats> {
     .from("memberships")
     .select("id")
     .eq("organization_id", orgId)
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .single();
 
   const myMembershipId = membership?.id ?? null;
@@ -452,7 +452,7 @@ export async function createTask(input: CreateTaskInput) {
     .from("tasks")
     .insert({
       organization_id: orgId,
-      created_by: user.id,
+      created_by: userId,
       title: parsed.title,
       description: parsed.description ?? null,
       status: parsed.status ?? "todo",
@@ -474,14 +474,14 @@ export async function createTask(input: CreateTaskInput) {
   if (error) throw new Error(error.message);
 
   await supabase.rpc("log_audit", {
-    p_org_id: orgId, p_actor: user.id, p_action: "task_created",
+    p_org_id: orgId, p_actor: userId, p_action: "task_created",
     p_module: "tasks", p_resource_type: "task", p_resource_id: data.id,
   });
 
   // Notify assignee
   if (parsed.assigned_to) {
     const { data: mem } = await supabase.from("memberships").select("user_id").eq("id", parsed.assigned_to).single();
-    if (mem && mem.user_id !== user.id) {
+    if (mem && mem.user_id !== userId) {
       await supabase.rpc("create_notification", {
         p_org_id: orgId, p_recipient_id: mem.user_id, p_type: "task_assigned",
         p_title: "Nova tarefa atribuída", p_body: parsed.title, p_link: `/dashboard/tarefas/${data.id}`,
@@ -523,14 +523,14 @@ export async function updateTask(taskId: string, input: UpdateTaskInput) {
   if (error) throw new Error(error.message);
 
   await supabase.rpc("log_audit", {
-    p_org_id: orgId, p_actor: user.id, p_action: "task_updated",
+    p_org_id: orgId, p_actor: userId, p_action: "task_updated",
     p_module: "tasks", p_resource_type: "task", p_resource_id: taskId,
     p_metadata: updateData,
   });
 
   if (parsed.assigned_to !== undefined && parsed.assigned_to !== existing.assigned_to && parsed.assigned_to !== null) {
     const { data: mem } = await supabase.from("memberships").select("user_id").eq("id", parsed.assigned_to).single();
-    if (mem && mem.user_id !== user.id) {
+    if (mem && mem.user_id !== userId) {
       await supabase.rpc("create_notification", {
         p_org_id: orgId, p_recipient_id: mem.user_id, p_type: "task_assigned",
         p_title: "Tarefa atribuída a você", p_body: parsed.title ?? existing.title,
@@ -551,7 +551,7 @@ export async function deleteTask(taskId: string) {
   if (error) throw new Error(error.message);
 
   await supabase.rpc("log_audit", {
-    p_org_id: orgId, p_actor: user.id, p_action: "task_deleted",
+    p_org_id: orgId, p_actor: userId, p_action: "task_deleted",
     p_module: "tasks", p_resource_type: "task", p_resource_id: taskId,
   });
 
@@ -562,7 +562,7 @@ export async function completeTask(taskId: string) {
   const { supabase, user, orgId } = await getCtx();
 
   const { error } = await supabase.rpc("complete_task", {
-    p_task_id: taskId, p_org_id: orgId, p_user_id: user.id,
+    p_task_id: taskId, p_org_id: orgId, p_user_id: userId,
   });
 
   if (error) throw new Error(error.message);
@@ -795,7 +795,7 @@ export async function createCalendarEvent(input: CreateEventInput) {
     .from("calendar_events")
     .insert({
       organization_id: orgId,
-      created_by: user.id,
+      created_by: userId,
       title: parsed.title,
       description: parsed.description ?? null,
       start_at: parsed.start_at,
@@ -836,7 +836,7 @@ export async function createCalendarEvent(input: CreateEventInput) {
   }
 
   await supabase.rpc("log_audit", {
-    p_org_id: orgId, p_actor: user.id, p_action: "event_created",
+    p_org_id: orgId, p_actor: userId, p_action: "event_created",
     p_module: "calendar", p_resource_type: "calendar_event", p_resource_id: data.id,
   });
 
@@ -872,7 +872,7 @@ export async function updateCalendarEvent(eventId: string, input: UpdateEventInp
   if (error) throw new Error(error.message);
 
   await supabase.rpc("log_audit", {
-    p_org_id: orgId, p_actor: user.id, p_action: "event_updated",
+    p_org_id: orgId, p_actor: userId, p_action: "event_updated",
     p_module: "calendar", p_resource_type: "calendar_event", p_resource_id: eventId,
     p_metadata: updateData,
   });
@@ -890,7 +890,7 @@ export async function deleteCalendarEvent(eventId: string) {
   if (error) throw new Error(error.message);
 
   await supabase.rpc("log_audit", {
-    p_org_id: orgId, p_actor: user.id, p_action: "event_deleted",
+    p_org_id: orgId, p_actor: userId, p_action: "event_deleted",
     p_module: "calendar", p_resource_type: "calendar_event", p_resource_id: eventId,
   });
 
@@ -902,7 +902,7 @@ export async function respondToEvent(eventId: string, rsvpStatus: "accepted" | "
 
   const { data: membership } = await supabase
     .from("memberships").select("id")
-    .eq("organization_id", orgId).eq("user_id", user.id).single();
+    .eq("organization_id", orgId).eq("user_id", userId).single();
 
   if (!membership) throw new Error("Membro não encontrado");
 
@@ -932,7 +932,7 @@ export async function getNotifications(page = 1, perPage = 20): Promise<Notifica
   const { data, error, count } = await supabase
     .from("notifications")
     .select("*", { count: "exact" })
-    .eq("recipient_id", user.id)
+    .eq("recipient_id", userId)
     .order("created_at", { ascending: false })
     .range(offset, offset + perPage - 1);
 
@@ -941,7 +941,7 @@ export async function getNotifications(page = 1, perPage = 20): Promise<Notifica
   const { count: unreadCount } = await supabase
     .from("notifications")
     .select("*", { count: "exact", head: true })
-    .eq("recipient_id", user.id)
+    .eq("recipient_id", userId)
     .eq("is_read", false);
 
   return {
@@ -957,7 +957,7 @@ export async function getUnreadNotificationCount(): Promise<number> {
   const { supabase, user } = ctx;
 
   const { data, error } = await supabase.rpc("get_unread_notification_count", {
-    p_user_id: user.id,
+    p_user_id: userId,
   });
 
   if (error) throw new Error(error.message);
@@ -971,7 +971,7 @@ export async function markNotificationRead(notificationId: string) {
     .from("notifications")
     .update({ is_read: true, read_at: new Date().toISOString() })
     .eq("id", notificationId)
-    .eq("recipient_id", user.id);
+    .eq("recipient_id", userId);
 
   if (error) throw new Error(error.message);
   reval();
@@ -981,7 +981,7 @@ export async function markAllNotificationsRead() {
   const { supabase, user } = await getCtx();
 
   const { error } = await supabase.rpc("mark_all_notifications_read", {
-    p_user_id: user.id,
+    p_user_id: userId,
   });
 
   if (error) throw new Error(error.message);
@@ -995,7 +995,7 @@ export async function deleteNotification(notificationId: string) {
     .from("notifications")
     .delete()
     .eq("id", notificationId)
-    .eq("recipient_id", user.id);
+    .eq("recipient_id", userId);
 
   if (error) throw new Error(error.message);
   reval();
@@ -1013,7 +1013,7 @@ export async function getNotificationPreferences(): Promise<NotificationPreferen
   const { data, error } = await supabase
     .from("notification_preferences")
     .select("*")
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .eq("organization_id", orgId)
     .order("category", { ascending: true })
     .order("channel", { ascending: true });
@@ -1028,7 +1028,7 @@ export async function updateNotificationPreference(input: UpdateNotificationPref
   const { error } = await supabase
     .from("notification_preferences")
     .upsert({
-      user_id: user.id,
+      user_id: userId,
       organization_id: orgId,
       channel: input.channel,
       category: input.category,

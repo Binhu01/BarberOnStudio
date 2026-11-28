@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 
 const createOrgSchema = z.object({
   name: z.string().min(2, "Nome deve ter pelo menos 2 caracteres").max(100),
@@ -23,12 +24,10 @@ export async function createOrganization(input: CreateOrgInput) {
 
   const supabase = requireAdminClient();
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
+  let userId: string;
+  try {
+    userId = await getUserIdFromHeader();
+  } catch {
     return { error: "Usuário não autenticado." };
   }
 
@@ -50,7 +49,7 @@ export async function createOrganization(input: CreateOrgInput) {
     .insert({
       name: validated.name,
       slug: validated.slug,
-      created_by: user.id,
+      created_by: userId,
     })
     .select()
     .single();
@@ -63,7 +62,7 @@ export async function createOrganization(input: CreateOrgInput) {
   // Create OWNER membership
   const { error: memberError } = await supabase.from("memberships").insert({
     organization_id: org.id,
-    user_id: user.id,
+    user_id: userId,
     role: "OWNER",
   });
 
