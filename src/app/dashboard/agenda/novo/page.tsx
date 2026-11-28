@@ -6,8 +6,8 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { EventForm } from "../_components/event-form";
 import { getActiveMembers } from "../../tarefas/actions";
-import { createClient } from "@/lib/supabase/server";
-import { getActiveOrganization } from "@/lib/organizations";
+import { requireAdminClient } from "@/lib/supabase/admin";
+import { getOrgFromHeader } from "@/lib/organizations";
 
 export default async function NovoAgendamentoPage() {
   // Opt out of static prerendering — required when cacheComponents: true
@@ -15,8 +15,8 @@ export default async function NovoAgendamentoPage() {
 
   const [members, orgResult, supabase] = await Promise.all([
     getActiveMembers(),
-    getActiveOrganization(),
-    createClient(),
+    getOrgFromHeader(),
+    requireAdminClient(),
   ]);
 
   let services: { id: string; name: string; duration_minutes: number; price: number }[] = [];

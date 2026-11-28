@@ -21,7 +21,7 @@ export type CreateOrgInput = z.infer<typeof createOrgSchema>;
 export async function createOrganization(input: CreateOrgInput) {
   const validated = createOrgSchema.parse(input);
 
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
 
   const {
     data: { user },

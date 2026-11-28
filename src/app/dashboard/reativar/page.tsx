@@ -2,8 +2,8 @@
 
 import { Metadata } from "next";
 import { DashboardShell } from "../shell";
-import { getActiveOrganization } from "@/lib/organizations";
-import { createClient } from "@/lib/supabase/server";
+import { getOrgFromHeader } from "@/lib/organizations";
+import { requireAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { ReactivationManager } from "./_components/reactivation-manager";
 import { getReactivationCampaigns, getInactiveCustomers } from "./actions";
@@ -14,12 +14,12 @@ export const metadata: Metadata = {
 };
 
 export default async function ReativarPage() {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) redirect("/login");
 
-  const orgResult = await getActiveOrganization();
+  const orgResult = await getOrgFromHeader();
   if (!orgResult) redirect("/onboarding");
 
   const [campaigns, inactiveCustomers] = await Promise.all([

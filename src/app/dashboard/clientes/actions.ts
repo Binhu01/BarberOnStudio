@@ -155,7 +155,7 @@ export async function createCustomer(data: CreateCustomerInput) {
     return { error: validated.error.errors[0].message };
   }
 
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getActiveOrg(adminSupabase);
 
@@ -186,7 +186,7 @@ export async function updateCustomer(id: string, data: UpdateCustomerInput) {
     return { error: validated.error.errors[0].message };
   }
 
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getActiveOrg(adminSupabase);
 
@@ -221,7 +221,7 @@ export async function updateCustomer(id: string, data: UpdateCustomerInput) {
 }
 
 export async function archiveCustomer(id: string) {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getActiveOrg(adminSupabase);
 

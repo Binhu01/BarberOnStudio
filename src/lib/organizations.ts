@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { createClient as createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
@@ -246,6 +246,73 @@ export async function getActiveOrganization(): Promise<{
     : allOrgs[0];
 
   return { org: active, allOrgs };
+}
+
+/**
+ * Read org data from the x-barber-org-data header set by middleware.
+ * This avoids RLS/cookie issues in Server Components and server actions.
+ * Falls back to admin client query (bypasses RLS) if header is not available.
+ */
+export async function getOrgFromHeader(): Promise<{
+  org: UserOrganization;
+  allOrgs: UserOrganization[];
+} | null> {
+  // Try header first (fastest path — no DB query)
+  try {
+    const headersList = await headers();
+    const orgDataHeader = headersList.get("x-barber-org-data");
+    if (orgDataHeader) {
+      const decoded = Buffer.from(orgDataHeader, "base64").toString("utf-8");
+      return JSON.parse(decoded);
+    }
+  } catch {
+    // Header not available — fall through to admin client fallback
+  }
+
+  // Fallback: use admin client (service_role) to bypass RLS
+  // This works in server actions where request headers aren't propagated
+  const supabase = await createServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return null;
+
+  const admin = createAdminClient();
+  if (!admin) return null;
+
+  const { data: memberships, error } = await admin
+    .from("memberships")
+    .select(
+      "id, organization_id, user_id, role, status, created_at, organizations(id, name, slug, created_by, created_at, updated_at)"
+    )
+    .eq("user_id", user.id)
+    .eq("status", "active")
+    .limit(1);
+
+  if (error || !memberships || memberships.length === 0) return null;
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const m = memberships[0] as any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const org = m.organizations as any;
+  if (!org) return null;
+
+  const orgData: UserOrganization = {
+    id: org.id,
+    name: org.name,
+    slug: org.slug,
+    created_by: org.created_by,
+    created_at: org.created_at,
+    updated_at: org.updated_at,
+    membership: {
+      id: m.id,
+      organization_id: m.organization_id,
+      user_id: m.user_id,
+      role: m.role as UserRole,
+      status: (m.status as "active" | "suspended") ?? "active",
+      created_at: m.created_at,
+    },
+  };
+
+  return { org: orgData, allOrgs: [orgData] };
 }
 
 /**

@@ -29,7 +29,7 @@ import type {
 // ============================================================================
 
 async function getCtx() {
- const supabase = await createClient();
+ const supabase = requireAdminClient();
  const adminSupabase = requireAdminClient();
  const { data: { user } } = await supabase.auth.getUser();
  if (!user) throw new Error("Não autenticado");
@@ -114,7 +114,7 @@ export async function getPlanEntitlements(planVersionId: string): Promise<PlanEn
  * Chamado automaticamente durante o onboarding (createOrganization).
  */
 export async function activateSubscription(organizationId: string) {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
 
   // Buscar a versão atual do plano PRO (published, sem valid_until)
   const { data: proPlan } = await supabase

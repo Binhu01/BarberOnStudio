@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import type { EffectivePermissions, PermissionModule } from "@/types/team";
 
 /**
@@ -131,7 +131,7 @@ export async function getUserPermissions(): Promise<EffectivePermissions> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return {};
 
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return {};
 
   const orgId = activeData.org.id;

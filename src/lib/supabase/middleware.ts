@@ -165,6 +165,8 @@ export async function updateSession(request: NextRequest) {
         }],
       };
       const encoded = Buffer.from(JSON.stringify(orgData)).toString('base64');
+      // Set on BOTH request (for Server Components via headers()) and response (for DashboardAuthGate)
+      request.headers.set('x-barber-org-data', encoded);
       supabaseResponse.headers.set('x-barber-org-data', encoded);
     }
   }

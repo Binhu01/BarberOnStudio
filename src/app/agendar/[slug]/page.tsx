@@ -40,11 +40,11 @@ export default async function PublicBookingPage({ params }: Props) {
     notFound();
   }
 
+  // Always fetch barbers — the booking form needs at least one barber ID to query available slots,
+  // even when barber selection UI is hidden from the customer
   const [services, barbers] = await Promise.all([
     getPublicServices(settings.organization_id),
-    settings.allow_barber_selection
-      ? getPublicBarbers(settings.organization_id)
-      : Promise.resolve([]),
+    getPublicBarbers(settings.organization_id),
   ]);
 
   return (

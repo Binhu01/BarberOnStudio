@@ -11,7 +11,7 @@ import {
   ArrowUpRight,
   ArrowDownRight,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { requireAdminClient } from "@/lib/supabase/admin";
 import {
   getMySubscription,
   getMyInvoices,
@@ -47,7 +47,7 @@ const INVOICE_STATUS: Record<string, { label: string; color: string }> = {
 };
 
 export default async function BillingPage() {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/auth/sign-in");
 

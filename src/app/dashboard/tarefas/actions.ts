@@ -32,7 +32,7 @@ import type {
 // ============================================================================
 
 async function getCtx() {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Não autenticado");
 
@@ -128,7 +128,7 @@ const updateEventSchema = z.object({
 // ============================================================================
 
 async function getAdminCtx() {
-  const userClient = await createClient();
+  const userClient = requireAdminClient();
   const { data: { user } } = await userClient.auth.getUser();
   if (!user) throw new Error("Não autenticado");
 

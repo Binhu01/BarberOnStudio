@@ -19,7 +19,7 @@ import { isAiConfigured } from "@/lib/ai/provider";
 // ============================================================================
 
 async function getCtx() {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Não autenticado");
 
@@ -35,7 +35,7 @@ async function getCtx() {
 }
 
 async function getAdminCtx() {
-  const userSupabase = await createClient();
+  const userSupabase = requireAdminClient();
   const { data: { user } } = await userSupabase.auth.getUser();
   if (!user) throw new Error("Não autenticado");
 

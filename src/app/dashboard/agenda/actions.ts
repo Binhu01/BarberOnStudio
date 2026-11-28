@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import {
   appointmentStatusSchema,
   createAppointmentSchema,
@@ -24,7 +24,7 @@ export type { AppointmentStatus, AppointmentWithDetails, AppointmentStatusHistor
 // ---------------------------------------------------------------------------
 
 async function getOrg() {
-  const result = await getActiveOrganization();
+  const result = await getOrgFromHeader();
   if (!result) throw new Error("Organização não encontrada");
   return result.org;
 }
@@ -272,7 +272,7 @@ export async function createAppointment(
   input: z.infer<typeof createAppointmentSchema>
 ): Promise<{ id: string }> {
   const parsed = createAppointmentSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -367,7 +367,7 @@ export async function changeAppointmentStatus(
   input: z.infer<typeof changeStatusSchema>
 ): Promise<void> {
   const parsed = changeStatusSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -427,7 +427,7 @@ export async function rescheduleAppointment(
   input: z.infer<typeof rescheduleAppointmentSchema>
 ): Promise<{ new_event_id: string }> {
   const parsed = rescheduleAppointmentSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 

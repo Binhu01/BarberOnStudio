@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import {
   createReactivationCampaignSchema,
   updateReactivationCampaignSchema,
@@ -16,7 +16,7 @@ import type {
 } from "@/types/loyalty";
 
 async function getOrg() {
-  const result = await getActiveOrganization();
+  const result = await getOrgFromHeader();
   if (!result) throw new Error("Organização não encontrada");
   return result.org;
 }
@@ -44,7 +44,7 @@ export async function createReactivationCampaign(
   input: CreateReactivationCampaignInput
 ): Promise<string> {
   const parsed = createReactivationCampaignSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -94,7 +94,7 @@ export async function updateReactivationCampaign(
   input: UpdateReactivationCampaignInput
 ): Promise<void> {
   const parsed = updateReactivationCampaignSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
 
   const { error } = await supabase
@@ -107,7 +107,7 @@ export async function updateReactivationCampaign(
 }
 
 export async function deleteReactivationCampaign(campaignId: string): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -192,7 +192,7 @@ export async function getCampaignRecipients(
 export async function populateCampaignRecipients(
   campaignId: string
 ): Promise<number> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();

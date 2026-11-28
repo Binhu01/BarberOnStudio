@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 
 export async function switchOrganization(organizationId: string) {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
 
   const {
     data: { user },

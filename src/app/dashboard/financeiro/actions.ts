@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import { revalidatePath } from "next/cache";
 import {
   createAccountSchema,
@@ -25,10 +25,10 @@ import {
 // ============================================================================
 
 async function getCtx() {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Não autenticado");
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) throw new Error("Nenhuma organização ativa");
   return { supabase, user, orgId: activeData.org.id };
 }
@@ -36,8 +36,8 @@ async function getCtx() {
 async function getAdminCtx() {
   const supabase = createAdminClient();
   if (!supabase) return null;
-  // orgId still needed for filtering; getActiveOrganization reads from cookies/cache, not Supabase
-  const activeData = await getActiveOrganization();
+  // orgId still needed for filtering; getOrgFromHeader reads from cookies/cache, not Supabase
+  const activeData = await getOrgFromHeader();
   if (!activeData) return null;
   return { supabase, orgId: activeData.org.id };
 }

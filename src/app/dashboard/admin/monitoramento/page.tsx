@@ -1,7 +1,7 @@
 // @cache-bust: 2026-11-23T00-00-00 — monitoring dashboard
 
 import { connection } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { requireAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Activity, AlertTriangle, CheckCircle, Clock, Users, Zap } from "lucide-react";
@@ -9,7 +9,7 @@ import { Activity, AlertTriangle, CheckCircle, Clock, Users, Zap } from "lucide-
 export default async function MonitoramentoPage() {
  await connection();
 
- const supabase = await createClient();
+ const supabase = requireAdminClient();
  const { data: { user } } = await supabase.auth.getUser();
 
  if (!user) redirect("/login");

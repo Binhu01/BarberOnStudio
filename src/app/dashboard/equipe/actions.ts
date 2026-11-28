@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import { requirePermission, canManageRole } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import type { UserRole } from "@/types/database";
@@ -43,10 +43,10 @@ import {
 } from "./schemas";
 
 async function getCtx() {
-  const userClient = await createClient();
+  const userClient = requireAdminClient();
   const { data: { user } } = await userClient.auth.getUser();
   if (!user) throw new Error("Não autenticado");
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) throw new Error("Nenhuma organização ativa");
   const supabase = requireAdminClient();
   return { supabase, user, orgId: activeData.org.id, membership: activeData.org.membership };
@@ -64,7 +64,7 @@ export async function getTeamDashboard(): Promise<TeamDashboardStats> {
   const supabase = createAdminClient();
   if (!supabase) return { total_active_members: 0, pending_invitations: 0, owner_count: 0, admin_count: 0, manager_count: 0, employee_count: 0, department_count: 0, recent_activities: [] };
 
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return { total_active_members: 0, pending_invitations: 0, owner_count: 0, admin_count: 0, manager_count: 0, employee_count: 0, department_count: 0, recent_activities: [] };
   const orgId = activeData.org.id;
 
@@ -98,7 +98,7 @@ export async function getMembers(filters?: MemberFilters) {
   const supabase = createAdminClient();
   if (!supabase) return { members: [], total: 0 };
 
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return { members: [], total: 0 };
   const orgId = activeData.org.id;
 
@@ -186,7 +186,7 @@ export async function getMemberById(membershipId: string) {
   const supabase = createAdminClient();
   if (!supabase) return null;
 
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return null;
   const orgId = activeData.org.id;
 
@@ -440,7 +440,7 @@ export async function getDepartments() {
   const supabase = createAdminClient();
   if (!supabase) return [];
 
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return [];
   const orgId = activeData.org.id;
 
@@ -552,7 +552,7 @@ export async function getInvitations(status?: "pending" | "accepted" | "revoked"
   const supabase = createAdminClient();
   if (!supabase) return [];
 
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return [];
   const orgId = activeData.org.id;
 
@@ -709,7 +709,7 @@ export async function getRoles(): Promise<RoleWithMemberCount[]> {
   const supabase = createAdminClient();
   if (!supabase) return [];
 
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return [];
   const orgId = activeData.org.id;
 
@@ -743,7 +743,7 @@ export async function getRolePermissions(roleId: string) {
   const supabase = createAdminClient();
   if (!supabase) return [];
 
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return [];
   const orgId = activeData.org.id;
 
@@ -931,7 +931,7 @@ export async function getApprovalRequests(status?: string): Promise<ApprovalRequ
   const supabase = createAdminClient();
   if (!supabase) return [];
 
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return [];
   const orgId = activeData.org.id;
 
@@ -1113,7 +1113,7 @@ export async function getAuditLogs(filters?: AuditFilters) {
   const supabase = createAdminClient();
   if (!supabase) return { logs: [], total: 0 };
 
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return { logs: [], total: 0 };
   const orgId = activeData.org.id;
   await requirePermission("audit.view");

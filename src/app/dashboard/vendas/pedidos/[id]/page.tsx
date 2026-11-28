@@ -7,8 +7,8 @@ import { getOrderById, getOrderStatusHistory } from "../../actions";
 import type { OrderWithDetails, OrderStatusHistoryEntry, OrderStatus } from "@/types/sales";
 import { StatusChangeForm } from "./_components/status-change-form";
 import { StatusTimeline } from "./_components/status-timeline";
-import { createClient } from "@/lib/supabase/server";
-import { getActiveOrganization } from "@/lib/organizations";
+import { requireAdminClient } from "@/lib/supabase/admin";
+import { getOrgFromHeader } from "@/lib/organizations";
 
 // --- Formatters ---
 
@@ -83,8 +83,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const history = await getOrderStatusHistory(id);
 
   // Fetch receivables linked to this order
-  const supabase = await createClient();
-  const activeData = await getActiveOrganization();
+  const supabase = requireAdminClient();
+  const activeData = await getOrgFromHeader();
   const orgId = activeData?.org?.id;
   let receivables: Array<{
     id: string;

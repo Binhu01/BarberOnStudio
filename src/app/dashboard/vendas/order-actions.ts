@@ -1,7 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import { revalidatePath } from "next/cache";
 import type { OrderWithDetails, OrderStatusHistoryEntry } from "@/types/sales";
 import {
@@ -16,7 +16,7 @@ async function getCtx() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Não autenticado");
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) throw new Error("Nenhuma organização ativa");
   return { supabase, user, orgId: activeData.org.id };
 }

@@ -1,19 +1,19 @@
 // This page uses dynamic server data
 
-import { createClient } from "@/lib/supabase/server";
-import { getActiveOrganization } from "@/lib/organizations";
+import { requireAdminClient } from "@/lib/supabase/admin";
+import { getOrgFromHeader } from "@/lib/organizations";
 import { redirect } from "next/navigation";
 import { User, Mail, Shield, LogOut } from "lucide-react";
 
 export default async function PerfilPage() {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
   if (!user) redirect("/login");
 
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
 
   // Get profile data
   const { data: profile } = await supabase

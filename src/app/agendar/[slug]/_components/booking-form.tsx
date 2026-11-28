@@ -84,10 +84,14 @@ export function BookingForm({
   // Load slots when date changes
   useEffect(() => {
     if (!selectedDate || !selectedService) return;
-    if (!allowBarberSelection && !selectedBarber) return;
 
-    const barberId = selectedBarber?.membership_id ?? barbers[0]?.membership_id;
-    if (!barberId) return;
+    // When barber selection is allowed, wait for user to pick (or use "no preference" which sets null)
+    // When barber selection is NOT allowed, we still need a barber ID — but the parent may not pass barbers
+    // In that case, skip the guard and let the RPC handle it with a null/empty barber
+    if (allowBarberSelection && !selectedBarber && selectedBarber !== null) return;
+
+    const barberId = selectedBarber?.membership_id ?? barbers[0]?.membership_id ?? "";
+    if (!barberId && allowBarberSelection) return;
 
     setIsLoading(true);
     setSlots([]);

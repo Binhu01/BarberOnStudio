@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import { automationRuleSchema, campaignSchema } from "./schemas";
 import type { AutomationRule, Campaign, NotificationLogEntry, AutomationStats } from "./schemas";
 import type { z } from "zod";
@@ -15,7 +15,7 @@ export type { AutomationRule, Campaign, NotificationLogEntry, AutomationStats };
 // ---------------------------------------------------------------------------
 
 async function getOrg() {
-  const result = await getActiveOrganization();
+  const result = await getOrgFromHeader();
   if (!result) throw new Error("Organização não encontrada");
   return result.org;
 }
@@ -51,7 +51,7 @@ export async function createAutomationRule(
   input: z.infer<typeof automationRuleSchema>
 ): Promise<{ id: string }> {
   const parsed = automationRuleSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -91,7 +91,7 @@ export async function updateAutomationRule(
   ruleId: string,
   input: Partial<z.infer<typeof automationRuleSchema>> & { is_active?: boolean }
 ): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
 
   const updates: Record<string, any> = {};
@@ -114,7 +114,7 @@ export async function updateAutomationRule(
 }
 
 export async function deleteAutomationRule(ruleId: string): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
 
   const { error } = await supabase
@@ -171,7 +171,7 @@ export async function createCampaign(
   input: z.infer<typeof campaignSchema>
 ): Promise<{ id: string }> {
   const parsed = campaignSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -210,7 +210,7 @@ export async function createCampaign(
 }
 
 export async function resolveCampaignRecipients(campaignId: string): Promise<number> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
 
@@ -234,7 +234,7 @@ export async function resolveCampaignRecipients(campaignId: string): Promise<num
 }
 
 export async function launchCampaign(campaignId: string): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
@@ -359,7 +359,7 @@ export async function getNotificationLogs(filters?: {
 }
 
 export async function retryFailedNotification(logId: string): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
 
   const { error } = await supabase
@@ -516,7 +516,7 @@ export async function upsertWhatsappConfig(input: {
   reminder_hours_before?: number;
   expiry_reminder_days?: number;
 }): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
 
   const { error } = await supabase.from("whatsapp_config").upsert({

@@ -2,8 +2,8 @@
 
 import { Metadata } from "next";
 import { DashboardShell } from "../shell";
-import { getActiveOrganization } from "@/lib/organizations";
-import { createClient } from "@/lib/supabase/server";
+import { getOrgFromHeader } from "@/lib/organizations";
+import { requireAdminClient } from "@/lib/supabase/admin";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { RecurrenceManager } from "./_components/recurrence-manager";
@@ -15,12 +15,12 @@ export const metadata: Metadata = {
 };
 
 export default async function RecorrenciasPage() {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) redirect("/login");
 
-  const orgResult = await getActiveOrganization();
+  const orgResult = await getOrgFromHeader();
   if (!orgResult) redirect("/onboarding");
 
   // Buscar também lista de clientes para o formulário (admin client para evitar RLS 42501)

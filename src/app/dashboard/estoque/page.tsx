@@ -15,10 +15,10 @@ import {
   getInventoryStats,
   getWarehouses,
 } from "./actions";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 
 export default async function EstoquePage() {
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return null;
 
   const [stats, alerts, balances] = await Promise.all([

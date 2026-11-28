@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Plus, Search, Package, Archive, AlertTriangle, Filter } from "lucide-react";
 import { getProducts, getProductStats, getCategories } from "./actions";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 
 interface PageProps {
   searchParams: Promise<{
@@ -29,7 +29,7 @@ export default async function ProdutosPage({ searchParams }: PageProps) {
   const page = parseInt(params.page || "1", 10);
 
   const [organization, productsData, categories] = await Promise.all([
-    getActiveOrganization(),
+    getOrgFromHeader(),
     getProducts({
       search: search || undefined,
       category_id: category_id || undefined,

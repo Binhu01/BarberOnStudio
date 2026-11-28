@@ -2,8 +2,8 @@
 
 import { Metadata } from "next";
 import { DashboardShell } from "../shell";
-import { getActiveOrganization } from "@/lib/organizations";
-import { createClient } from "@/lib/supabase/server";
+import { getOrgFromHeader } from "@/lib/organizations";
+import { requireAdminClient } from "@/lib/supabase/admin";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { SubscriptionManager } from "./_components/subscription-manager";
@@ -17,12 +17,12 @@ export const metadata: Metadata = {
 };
 
 export default async function AssinaturasPage() {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) redirect("/login");
 
-  const orgResult = await getActiveOrganization();
+  const orgResult = await getOrgFromHeader();
   if (!orgResult) redirect("/onboarding");
 
   const [plans, subscriptions, summary, expiringSubs] = await Promise.all([

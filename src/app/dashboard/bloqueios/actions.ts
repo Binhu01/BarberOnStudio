@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import {
   createScheduleBlockSchema,
   updateScheduleBlockSchema,
@@ -17,7 +17,7 @@ import type {
 } from "@/types/booking";
 
 async function getOrg() {
-  const result = await getActiveOrganization();
+  const result = await getOrgFromHeader();
   if (!result) throw new Error("Organização não encontrada");
   return result.org;
 }
@@ -71,7 +71,7 @@ export async function createScheduleBlock(
   input: CreateScheduleBlockInput
 ): Promise<string> {
   const parsed = createScheduleBlockSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
@@ -123,7 +123,7 @@ export async function updateScheduleBlock(
   input: UpdateScheduleBlockInput
 ): Promise<void> {
   const parsed = updateScheduleBlockSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
 
   const { error } = await supabase
@@ -136,7 +136,7 @@ export async function updateScheduleBlock(
 }
 
 export async function deleteScheduleBlock(blockId: string): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -182,7 +182,7 @@ export async function upsertBarbershopSettings(
   input: UpdateBarbershopSettingsInput
 ): Promise<void> {
   const parsed = updateBarbershopSettingsSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();

@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import {
   createSubscriptionPlanSchema,
   updateSubscriptionPlanSchema,
@@ -23,7 +23,7 @@ import type {
 } from "@/types/subscription";
 
 async function getOrg() {
-  const result = await getActiveOrganization();
+  const result = await getOrgFromHeader();
   if (!result) throw new Error("Organização não encontrada");
   return result.org;
 }
@@ -68,7 +68,7 @@ export async function createSubscriptionPlan(
   input: CreateSubscriptionPlanInput
 ): Promise<string> {
   const parsed = createSubscriptionPlanSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -111,7 +111,7 @@ export async function updateSubscriptionPlan(
   input: UpdateSubscriptionPlanInput
 ): Promise<void> {
   const parsed = updateSubscriptionPlanSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
 
   const { error } = await supabase
@@ -124,7 +124,7 @@ export async function updateSubscriptionPlan(
 }
 
 export async function deleteSubscriptionPlan(planId: string): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -208,7 +208,7 @@ export async function createClientSubscription(
   input: CreateClientSubscriptionInput
 ): Promise<string> {
   const parsed = createClientSubscriptionSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -309,7 +309,7 @@ export async function updateClientSubscription(
   input: UpdateClientSubscriptionInput
 ): Promise<void> {
   const parsed = updateClientSubscriptionSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -363,7 +363,7 @@ export async function updateClientSubscription(
 // =============================================================================
 
 export async function processRenewals(): Promise<RenewalResult> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -485,7 +485,7 @@ export async function upsertPlanBenefit(input: {
   benefit_value: Record<string, any>;
   description?: string | null;
 }): Promise<{ success: true }> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
 
   const { error } = await supabase.from("subscription_plan_benefits").upsert(
@@ -504,7 +504,7 @@ export async function upsertPlanBenefit(input: {
 }
 
 export async function deletePlanBenefit(benefitId: string): Promise<{ success: true }> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
 
   const { error } = await supabase
@@ -595,7 +595,7 @@ export async function processEnhancedRenewals(): Promise<{
   expired_count: number;
   receivables_created: number;
 }> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -644,7 +644,7 @@ export async function processEnhancedRenewals(): Promise<{
 export async function generateSubscriptionReceivable(
   subscriptionId: string
 ): Promise<{ success: true; receivable_id: string }> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
 
   const { data, error } = await supabase.rpc("generate_subscription_receivable", {

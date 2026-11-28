@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import {
   createComandaSchema,
   addComandaItemSchema,
@@ -20,7 +20,7 @@ import type {
 } from "@/types/comanda";
 
 async function getOrg() {
-  const result = await getActiveOrganization();
+  const result = await getOrgFromHeader();
   if (!result) throw new Error("Organização não encontrada");
   return result.org;
 }
@@ -113,7 +113,7 @@ export async function getComandaById(orderId: string): Promise<Comanda | null> {
 // -----------------------------------------------------------------------------
 export async function createComanda(input: CreateComandaInput): Promise<string> {
   const parsed = createComandaSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
@@ -170,7 +170,7 @@ export async function createComanda(input: CreateComandaInput): Promise<string> 
 // -----------------------------------------------------------------------------
 export async function addComandaItem(input: AddComandaItemInput): Promise<void> {
   const parsed = addComandaItemSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
 
@@ -224,7 +224,7 @@ export async function updateComandaItem(
   input: UpdateComandaItemInput
 ): Promise<void> {
   const parsed = updateComandaItemSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
 
@@ -266,7 +266,7 @@ export async function updateComandaItem(
 // REMOVE ITEM — Remover item da comanda
 // -----------------------------------------------------------------------------
 export async function removeComandaItem(itemId: string): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
 
@@ -291,7 +291,7 @@ export async function removeComandaItem(itemId: string): Promise<void> {
 // -----------------------------------------------------------------------------
 export async function completeComanda(input: CompleteComandaInput): Promise<void> {
   const parsed = completeComandaSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
@@ -369,7 +369,7 @@ export async function completeComanda(input: CompleteComandaInput): Promise<void
 // CANCEL — Cancelar comanda
 // -----------------------------------------------------------------------------
 export async function cancelComanda(orderId: string): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
@@ -435,7 +435,7 @@ export async function getComandaStats(): Promise<ComandaStats> {
 // HELPER — Recalcular totais do pedido
 // -----------------------------------------------------------------------------
 async function recalculateOrderTotals(orderId: string): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
 
   const { data: items } = await adminSupabase
@@ -473,7 +473,7 @@ export async function addOrderPayment(input: {
   change_amount?: number;
   reference?: string | null;
 }): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
 
@@ -556,7 +556,7 @@ export async function reserveStockForItem(input: {
   product_id: string;
   quantity: number;
 }): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
 
   const { error } = await supabase.rpc("reserve_stock_for_order_item", {
     p_order_item_id: input.order_item_id,
@@ -576,7 +576,7 @@ export async function reserveStockForItem(input: {
 // STOCK — Liberar estoque ao cancelar comanda
 // -----------------------------------------------------------------------------
 export async function releaseStockForOrder(orderId: string): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
 
   const { error } = await supabase.rpc("release_stock_for_order", {
     p_order_id: orderId,
@@ -594,7 +594,7 @@ export async function linkAppointmentToOrder(input: {
   order_id: string;
   appointment_id: string;
 }): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
 
@@ -641,7 +641,7 @@ export async function cancelComandaWithStock(orderId: string): Promise<void> {
 export async function completeComandaWithPayments(input: CompleteComandaInput & {
   payments?: { payment_method: string; amount: number; change_amount?: number; reference?: string }[];
 }): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
 

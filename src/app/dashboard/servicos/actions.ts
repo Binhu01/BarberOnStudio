@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import {
   createBarberServiceSchema,
   updateBarberServiceSchema,
@@ -14,7 +14,7 @@ import type {
 } from "@/types/barber";
 
 async function getOrg() {
-  const result = await getActiveOrganization();
+  const result = await getOrgFromHeader();
   if (!result) throw new Error("Organização não encontrada");
   return result.org;
 }
@@ -103,7 +103,7 @@ export async function createBarberService(
   input: CreateBarberServiceInput
 ): Promise<BarberServiceWithCategory> {
   const parsed = createBarberServiceSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -158,7 +158,7 @@ export async function updateBarberService(
   input: UpdateBarberServiceInput
 ): Promise<BarberServiceWithCategory> {
   const parsed = updateBarberServiceSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -223,7 +223,7 @@ export async function updateBarberService(
 // DELETE — Desativar serviço (soft delete)
 // -----------------------------------------------------------------------------
 export async function deactivateBarberService(id: string): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 

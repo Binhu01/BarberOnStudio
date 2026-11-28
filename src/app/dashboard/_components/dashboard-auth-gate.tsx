@@ -2,33 +2,24 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { headers } from "next/headers";
-import { createClient } from "@/lib/supabase/server";
+import { requireAdminClient } from "@/lib/supabase/admin";
 import { DashboardShell } from "../shell";
 import { OrganizationProvider, type ClientOrganization } from "../organization-context";
 
 /**
  * Server component that handles auth + org resolution for the dashboard.
  *
- * IMPORTANT: Org data is passed from middleware via x-barber-org-data header
- * to avoid RLS/cookie issues in server components. The middleware already
- * verified the user has an active organization.
+ * IMPORTANT: Org data AND user ID are passed from middleware via x-barber-org-data header.
+ * The middleware already verified the user is authenticated and has an active organization.
+ * We do NOT call auth.getUser() here because neither admin client (no cookies) nor
+ * server client (unreliable cookies in SC) can reliably resolve the user in this context.
  */
 export async function DashboardAuthGate({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/login");
-  }
-
-  // Read org data from middleware header instead of re-querying
+  // Read org data from middleware header — this is our single source of truth
   const headersList = await headers();
   const orgDataHeader = headersList.get("x-barber-org-data");
 
@@ -44,21 +35,32 @@ export async function DashboardAuthGate({
   }
 
   if (!activeData) {
-    redirect("/dashboard/onboarding");
+    // No valid org header means either not authenticated or no org
+    // Middleware should have redirected to /login already, but safety net:
+    redirect("/login");
   }
 
-  // Fetch profile using ANON client (works with RLS for own profile)
+  // Extract user_id from the membership data in the header (set by middleware)
+  const userId = activeData.org.membership?.user_id;
+  if (!userId) {
+    redirect("/login");
+  }
+
+  // Fetch profile using admin client (bypasses RLS, no cookie dependency)
+  const adminSupabase = requireAdminClient();
   let userName: string | null = null;
   let userAvatar: string | null = null;
+  let userEmail: string | null = null;
 
-  const { data: profile } = await supabase
+  const { data: profile } = await adminSupabase
     .from("profiles")
-    .select("full_name, avatar_url")
-    .eq("id", user.id)
+    .select("full_name, avatar_url, email")
+    .eq("id", userId)
     .maybeSingle();
 
   userName = profile?.full_name ?? null;
   userAvatar = profile?.avatar_url ?? null;
+  userEmail = (profile as any)?.email ?? null;
 
   // Force dynamic rendering — ensures RSC payload streams correctly
   await connection();
@@ -74,9 +76,9 @@ export async function DashboardAuthGate({
       >
         <DashboardShell
           user={{
-            id: user.id,
+            id: userId,
             name: userName,
-            email: user.email ?? "",
+            email: userEmail ?? "",
             avatarUrl: userAvatar,
           }}
           activeOrg={{

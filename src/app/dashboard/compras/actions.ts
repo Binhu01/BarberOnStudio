@@ -25,7 +25,7 @@ import type {
 // ============================================================================
 
 async function getCtx() {
-  const userClient = await createClient();
+  const userClient = requireAdminClient();
   const { data: { user } } = await userClient.auth.getUser();
   if (!user) throw new Error("Não autenticado");
 
@@ -169,7 +169,7 @@ export async function getSuppliers(filters?: {
   const supabase = createAdminClient();
   if (!supabase) return { suppliers: [], total: 0, page: filters?.page ?? 1, perPage: filters?.perPage ?? 20 };
 
-  const userClient = await createClient();
+  const userClient = requireAdminClient();
   const { data: { user } } = await userClient.auth.getUser();
   if (!user) return { suppliers: [], total: 0, page: filters?.page ?? 1, perPage: filters?.perPage ?? 20 };
 
@@ -216,7 +216,7 @@ export async function getSupplierById(id: string) {
   const supabase = createAdminClient();
   if (!supabase) return null;
 
-  const userClient = await createClient();
+  const userClient = requireAdminClient();
   const { data: { user } } = await userClient.auth.getUser();
   if (!user) return null;
 
@@ -434,7 +434,7 @@ export async function getPurchaseOrders(filters?: {
   const supabase = createAdminClient();
   if (!supabase) return { orders: [], total: 0, page: filters?.page ?? 1, perPage: filters?.perPage ?? 20 };
 
-  const userClient = await createClient();
+  const userClient = requireAdminClient();
   const { data: { user } } = await userClient.auth.getUser();
   if (!user) return { orders: [], total: 0, page: filters?.page ?? 1, perPage: filters?.perPage ?? 20 };
 
@@ -479,7 +479,7 @@ export async function getPurchaseOrderById(id: string): Promise<PurchaseOrderWit
   const supabase = createAdminClient();
   if (!supabase) return null as unknown as PurchaseOrderWithItems;
 
-  const userClient = await createClient();
+  const userClient = requireAdminClient();
   const { data: { user } } = await userClient.auth.getUser();
   if (!user) return null as unknown as PurchaseOrderWithItems;
 
@@ -1030,7 +1030,7 @@ export async function getPurchasesDashboard(): Promise<PurchasesDashboardStats> 
   const supabase = createAdminClient();
   if (!supabase) return null as unknown as PurchasesDashboardStats;
 
-  const userClient = await createClient();
+  const userClient = requireAdminClient();
   const { data: { user } } = await userClient.auth.getUser();
   if (!user) return null as unknown as PurchasesDashboardStats;
 
@@ -1148,7 +1148,7 @@ export async function getPurchasesBySupplier(dateRange: { from: string; to: stri
   const supabase = createAdminClient();
   if (!supabase) return [];
 
-  const userClient = await createClient();
+  const userClient = requireAdminClient();
   const { data: { user } } = await userClient.auth.getUser();
   if (!user) return [];
 
@@ -1196,7 +1196,7 @@ export async function getPurchasesByPeriod(dateRange: { from: string; to: string
   const supabase = createAdminClient();
   if (!supabase) return [];
 
-  const userClient = await createClient();
+  const userClient = requireAdminClient();
   const { data: { user } } = await userClient.auth.getUser();
   if (!user) return [];
 
@@ -1238,7 +1238,7 @@ export async function getMostPurchasedProducts(dateRange: { from: string; to: st
   const supabase = createAdminClient();
   if (!supabase) return [];
 
-  const userClient = await createClient();
+  const userClient = requireAdminClient();
   const { data: { user } } = await userClient.auth.getUser();
   if (!user) return [];
 

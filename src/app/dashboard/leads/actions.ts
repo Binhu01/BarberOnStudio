@@ -72,7 +72,7 @@ export async function getLeads(params: {
   page?: number;
   pageSize?: number;
 }) {
-  const supabaseUser = await createClient();
+  const supabaseUser = requireAdminClient();
   const {
     data: { user },
   } = await supabaseUser.auth.getUser();
@@ -144,7 +144,7 @@ export async function getLeads(params: {
  * Get leads grouped by pipeline stage for Kanban board display.
  */
 export async function getLeadsByStage(pipelineId: string) {
-  const supabaseUser = await createClient();
+  const supabaseUser = requireAdminClient();
   const {
     data: { user },
   } = await supabaseUser.auth.getUser();
@@ -191,7 +191,7 @@ export async function getLeadsByStage(pipelineId: string) {
  * Fetch the default pipeline and its stages for the active organization.
  */
 export async function getPipelineAndStages() {
-  const supabaseUser = await createClient();
+  const supabaseUser = requireAdminClient();
   const {
     data: { user },
   } = await supabaseUser.auth.getUser();
@@ -231,7 +231,7 @@ export async function getPipelineAndStages() {
  * Fetch a single lead by ID with stage info.
  */
 export async function getLeadById(id: string) {
-  const supabaseUser = await createClient();
+  const supabaseUser = requireAdminClient();
   const {
     data: { user },
   } = await supabaseUser.auth.getUser();
@@ -263,7 +263,7 @@ export async function createLead(data: CreateLeadInput) {
     return { error: parsed.error.errors[0].message };
   }
 
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -313,7 +313,7 @@ export async function updateLead(id: string, data: UpdateLeadInput) {
     return { error: parsed.error.errors[0].message };
   }
 
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -351,7 +351,7 @@ export async function updateLead(id: string, data: UpdateLeadInput) {
  * Move a lead to a different pipeline stage, updating status accordingly.
  */
 export async function moveLeadStage(leadId: string, newStageId: string) {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -405,7 +405,7 @@ export async function moveLeadStage(leadId: string, newStageId: string) {
  * Archive a lead by setting archived_at and status.
  */
 export async function archiveLead(id: string) {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();

@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import { integrationConnectionSchema } from "./schemas";
 import type { IntegrationConnection, WebhookEvent, DashboardKPIs } from "./schemas";
 import type { z } from "zod";
@@ -15,7 +15,7 @@ export type { IntegrationConnection, WebhookEvent, DashboardKPIs };
 // ---------------------------------------------------------------------------
 
 async function getOrg() {
-  const result = await getActiveOrganization();
+  const result = await getOrgFromHeader();
   if (!result) throw new Error("Organização não encontrada");
   return result.org;
 }
@@ -47,7 +47,7 @@ export async function createIntegrationConnection(
   input: z.infer<typeof integrationConnectionSchema>
 ): Promise<{ id: string }> {
   const parsed = integrationConnectionSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -81,7 +81,7 @@ export async function createIntegrationConnection(
 }
 
 export async function disconnectIntegration(connectionId: string): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -104,7 +104,7 @@ export async function disconnectIntegration(connectionId: string): Promise<void>
 }
 
 export async function testIntegrationConnection(connectionId: string): Promise<{ success: boolean; message: string }> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
 
   const { data: conn } = await supabase

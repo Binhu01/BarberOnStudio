@@ -2,12 +2,12 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import { upsertBarberScheduleSchema, bulkUpsertBarberScheduleSchema } from "./schemas";
 import type { BarberScheduleWithName, UpsertBarberScheduleInput } from "@/types/barber";
 
 async function getOrg() {
-  const result = await getActiveOrganization();
+  const result = await getOrgFromHeader();
   if (!result) throw new Error("Organização não encontrada");
   return result.org;
 }
@@ -86,7 +86,7 @@ export async function upsertBarberSchedule(
   input: UpsertBarberScheduleInput
 ): Promise<void> {
   const parsed = upsertBarberScheduleSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -132,7 +132,7 @@ export async function bulkUpsertBarberSchedules(
     membership_id: membershipId,
     schedules,
   });
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -171,7 +171,7 @@ export async function deleteBarberSchedule(
   membershipId: string,
   dayOfWeek: number
 ): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 

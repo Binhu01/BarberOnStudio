@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import {
   createLoyaltyProgramSchema,
   updateLoyaltyProgramSchema,
@@ -23,7 +23,7 @@ import type {
 } from "@/types/loyalty";
 
 async function getOrg() {
-  const result = await getActiveOrganization();
+  const result = await getOrgFromHeader();
   if (!result) throw new Error("Organização não encontrada");
   return result.org;
 }
@@ -51,7 +51,7 @@ export async function createLoyaltyProgram(
   input: CreateLoyaltyProgramInput
 ): Promise<string> {
   const parsed = createLoyaltyProgramSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -93,7 +93,7 @@ export async function updateLoyaltyProgram(
   input: UpdateLoyaltyProgramInput
 ): Promise<void> {
   const parsed = updateLoyaltyProgramSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
 
   const { error } = await supabase
@@ -106,7 +106,7 @@ export async function updateLoyaltyProgram(
 }
 
 export async function deleteLoyaltyProgram(programId: string): Promise<void> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
@@ -189,7 +189,7 @@ export async function createLoyaltyCard(
   input: CreateLoyaltyCardInput
 ): Promise<string> {
   const parsed = createLoyaltyCardSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -221,7 +221,7 @@ export async function createLoyaltyCard(
 
 export async function addLoyaltyPoints(input: AddPointsInput): Promise<void> {
   const parsed = addPointsSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 
@@ -249,7 +249,7 @@ export async function addLoyaltyPoints(input: AddPointsInput): Promise<void> {
 
 export async function redeemLoyaltyPoints(input: RedeemPointsInput): Promise<void> {
   const parsed = redeemPointsSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
   const user = await supabase.auth.getUser();
 

@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import { revalidatePath } from "next/cache";
 import type { ProductWithDetails, ProductCategory, ProductStats } from "@/types/inventory";
 import {
@@ -17,11 +17,11 @@ import {
 } from "./schemas";
 
 async function getCtx() {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Não autenticado");
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) throw new Error("Nenhuma organização ativa");
   return { supabase: adminSupabase, user, orgId: activeData.org.id };
 }
@@ -33,7 +33,7 @@ async function getCtx() {
 export async function getCategories(): Promise<ProductCategory[]> {
   const supabase = createAdminClient();
   if (!supabase) return [];
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return [];
   const orgId = activeData.org.id;
   const { data, error } = await supabase
@@ -126,7 +126,7 @@ export async function getProducts(params?: {
 }) {
   const supabase = createAdminClient();
   if (!supabase) return { products: [] as unknown as Array<ProductWithDetails>, total: 0 };
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return { products: [] as unknown as Array<ProductWithDetails>, total: 0 };
   const orgId = activeData.org.id;
   const page = params?.page ?? 1;
@@ -167,7 +167,7 @@ export async function getProducts(params?: {
 export async function getProductById(id: string) {
   const supabase = createAdminClient();
   if (!supabase) return null as any;
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return null as any;
   const orgId = activeData.org.id;
   const { data, error } = await supabase

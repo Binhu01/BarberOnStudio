@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import { updateBarberProfileSchema } from "./schemas";
 import type {
  BarberProfileWithUser,
@@ -10,7 +10,7 @@ import type {
 } from "@/types/barber";
 
 async function getOrg() {
- const result = await getActiveOrganization();
+ const result = await getOrgFromHeader();
  if (!result) throw new Error("Organização não encontrada");
  return result.org;
 }
@@ -107,7 +107,7 @@ export async function updateBarberProfile(
  input: UpdateBarberProfileInput
 ): Promise<BarberProfileWithUser> {
  const parsed = updateBarberProfileSchema.parse(input);
- const supabase = await createClient();
+ const supabase = requireAdminClient();
  const org = await getOrg();
  const user = await supabase.auth.getUser();
 

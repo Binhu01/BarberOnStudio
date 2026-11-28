@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getActiveOrganization } from "@/lib/organizations";
+import { getOrgFromHeader } from "@/lib/organizations";
 import { revalidatePath } from "next/cache";
 import type {
   Warehouse,
@@ -27,11 +27,11 @@ import {
 } from "./schemas";
 
 async function getCtx() {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const admin = requireAdminClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Não autenticado");
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) throw new Error("Nenhuma organização ativa");
   return { supabase, admin, user, orgId: activeData.org.id };
 }
@@ -43,7 +43,7 @@ async function getCtx() {
 export async function getWarehouses(): Promise<Warehouse[]> {
   const admin = createAdminClient();
   if (!admin) return [];
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return [];
   const orgId = activeData.org.id;
   const { data, error } = await admin
@@ -151,7 +151,7 @@ export async function deleteWarehouse(id: string) {
 export async function getInventoryBalances(warehouseId?: string) {
   const admin = createAdminClient();
   if (!admin) return [];
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return [];
   const orgId = activeData.org.id;
 
@@ -382,7 +382,7 @@ export async function getInventoryMovements(params?: {
 }) {
   const admin = createAdminClient();
   if (!admin) return { movements: [] as unknown as MovementWithDetails[], total: 0 };
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return { movements: [] as unknown as MovementWithDetails[], total: 0 };
   const orgId = activeData.org.id;
   const page = params?.page ?? 1;
@@ -426,7 +426,7 @@ export async function getInventoryMovements(params?: {
 export async function getInventoryAlerts(): Promise<InventoryAlert[]> {
   const admin = createAdminClient();
   if (!admin) return [];
-  const activeData = await getActiveOrganization();
+  const activeData = await getOrgFromHeader();
   if (!activeData) return [];
   const orgId = activeData.org.id;
 
