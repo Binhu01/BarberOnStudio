@@ -2,6 +2,7 @@
 
 import { connection } from "next/server";
 import { requireAdminClient } from "@/lib/supabase/admin";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Activity, AlertTriangle, CheckCircle, Clock, Users, Zap } from "lucide-react";
@@ -10,15 +11,18 @@ export default async function MonitoramentoPage() {
  await connection();
 
  const supabase = requireAdminClient();
- const { data: { user } } = await supabase.auth.getUser();
-
- if (!user) redirect("/login");
+ let userId: string;
+ try {
+ userId = await getUserIdFromHeader();
+ } catch {
+ redirect("/login");
+ }
 
  // Verificar se é admin (OWNER da organização ativa)
  const { data: membership } = await supabase
  .from("organization_members")
  .select("role, organization_id")
- .eq("user_id", user.id)
+ .eq("user_id", userId)
  .eq("is_active", true)
  .maybeSingle();
 

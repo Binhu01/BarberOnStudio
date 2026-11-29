@@ -5,6 +5,7 @@ import { DashboardShell } from "../shell";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { requireAdminClient } from "@/lib/supabase/admin";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import { redirect } from "next/navigation";
 import { RecurrenceManager } from "./_components/recurrence-manager";
 import { getSubscriptionPlans, getClientSubscriptions, getSubscriptionSummary } from "../assinaturas/actions";
@@ -16,12 +17,21 @@ export const metadata: Metadata = {
 
 export default async function RecorrenciasPage() {
   const supabase = requireAdminClient();
-  const { data: { user } } = await supabase.auth.getUser();
-
-  if (!user) redirect("/login");
+  let userId: string;
+  try {
+    userId = await getUserIdFromHeader();
+  } catch {
+    redirect("/login");
+  }
 
   const orgResult = await getOrgFromHeader();
   if (!orgResult) redirect("/onboarding");
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("full_name, email, avatar_url")
+    .eq("id", userId)
+    .single();
 
   // Buscar também lista de clientes para o formulário (admin client para evitar RLS 42501)
   const admin = createAdminClient();
@@ -43,10 +53,10 @@ export default async function RecorrenciasPage() {
   return (
     <DashboardShell
       user={{
-        id: user.id,
-        name: user.user_metadata?.full_name ?? null,
-        email: user.email!,
-        avatarUrl: user.user_metadata?.avatar_url ?? null,
+        id: userId,
+        name: profile?.full_name ?? null,
+        email: profile?.email ?? "",
+        avatarUrl: profile?.avatar_url ?? null,
       }}
       activeOrg={{
         id: orgResult.org.id,

@@ -1,17 +1,19 @@
 // This page uses dynamic server data
 
 import { requireAdminClient } from "@/lib/supabase/admin";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { redirect } from "next/navigation";
 import { User, Mail, Shield, LogOut } from "lucide-react";
 
 export default async function PerfilPage() {
   const supabase = requireAdminClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) redirect("/login");
+  let userId: string;
+  try {
+    userId = await getUserIdFromHeader();
+  } catch {
+    redirect("/login");
+  }
 
   const activeData = await getOrgFromHeader();
 
@@ -19,7 +21,7 @@ export default async function PerfilPage() {
   const { data: profile } = await supabase
     .from("profiles")
     .select("full_name, email, avatar_url")
-    .eq("id", user.id)
+    .eq("id", userId)
     .single();
 
   const roleName: Record<string, string> = {
@@ -52,7 +54,7 @@ export default async function PerfilPage() {
               />
             ) : (
               <span className="font-display text-2xl font-bold">
-                {(profile?.full_name ?? user.email)?.charAt(0).toUpperCase()}
+                {(profile?.full_name ?? profile?.email ?? "U")?.charAt(0).toUpperCase()}
               </span>
             )}
           </div>
@@ -60,7 +62,7 @@ export default async function PerfilPage() {
             <h2 className="font-display text-xl font-semibold text-barber-white">
               {profile?.full_name || "Usuário"}
             </h2>
-            <p className="text-sm text-barber-muted">{user.email}</p>
+            <p className="text-sm text-barber-muted">{profile?.email ?? ""}</p>
             {activeData && (
               <span className="inline-flex items-center gap-1 rounded-full bg-barber-gold/10 px-2.5 py-0.5 text-xs font-medium text-barber-gold">
                 <Shield className="h-3 w-3" />
@@ -86,7 +88,7 @@ export default async function PerfilPage() {
             <div>
               <p className="text-xs text-barber-muted">E-mail</p>
               <p className="text-sm font-medium text-barber-light">
-                {user.email}
+                {profile?.email ?? ""}
               </p>
             </div>
           </div>

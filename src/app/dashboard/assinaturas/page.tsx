@@ -5,6 +5,7 @@ import { DashboardShell } from "../shell";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { requireAdminClient } from "@/lib/supabase/admin";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import { redirect } from "next/navigation";
 import { SubscriptionManager } from "./_components/subscription-manager";
 import { getSubscriptionPlans, getClientSubscriptions, getSubscriptionSummary, getExpiringSubscriptions } from "./actions";
@@ -18,12 +19,21 @@ export const metadata: Metadata = {
 
 export default async function AssinaturasPage() {
   const supabase = requireAdminClient();
-  const { data: { user } } = await supabase.auth.getUser();
-
-  if (!user) redirect("/login");
+  let userId: string;
+  try {
+    userId = await getUserIdFromHeader();
+  } catch {
+    redirect("/login");
+  }
 
   const orgResult = await getOrgFromHeader();
   if (!orgResult) redirect("/onboarding");
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("full_name, email, avatar_url")
+    .eq("id", userId)
+    .single();
 
   const [plans, subscriptions, summary, expiringSubs] = await Promise.all([
     getSubscriptionPlans(),
@@ -35,10 +45,10 @@ export default async function AssinaturasPage() {
   return (
     <DashboardShell
       user={{
-        id: user.id,
-        name: user.user_metadata?.full_name ?? null,
-        email: user.email!,
-        avatarUrl: user.user_metadata?.avatar_url ?? null,
+        id: userId,
+        name: profile?.full_name ?? null,
+        email: profile?.email ?? "",
+        avatarUrl: profile?.avatar_url ?? null,
       }}
       activeOrg={{
         id: orgResult.org.id,

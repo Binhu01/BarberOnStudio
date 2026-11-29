@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, CreditCard, CheckCircle2, AlertTriangle } from "lucide-react";
-import { requireAdminClient } from "@/lib/supabase/admin";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import { getMySubscription, getActivePlans } from "../actions";
 
 const BRL = new Intl.NumberFormat("pt-BR", {
@@ -16,9 +16,12 @@ export default async function RenewSubscriptionPage() {
   // Opt out of static prerendering — required when cacheComponents: true
   await connection();
 
-  const supabase = requireAdminClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
+  let userId: string;
+  try {
+    userId = await getUserIdFromHeader();
+  } catch {
+    redirect("/auth/sign-in");
+  }
 
   const [subscription, plans] = await Promise.all([
     getMySubscription().catch(() => null),

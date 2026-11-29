@@ -4,6 +4,7 @@ import { Metadata } from "next";
 import { DashboardShell } from "../shell";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { requireAdminClient } from "@/lib/supabase/admin";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import { redirect } from "next/navigation";
 import { LoyaltyManager } from "./_components/loyalty-manager";
 import { getLoyaltyPrograms, getLoyaltyCards, getLoyaltySummary } from "./actions";
@@ -15,12 +16,21 @@ export const metadata: Metadata = {
 
 export default async function FidelidadePage() {
   const supabase = requireAdminClient();
-  const { data: { user } } = await supabase.auth.getUser();
-
-  if (!user) redirect("/login");
+  let userId: string;
+  try {
+    userId = await getUserIdFromHeader();
+  } catch {
+    redirect("/login");
+  }
 
   const orgResult = await getOrgFromHeader();
   if (!orgResult) redirect("/onboarding");
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("full_name, email, avatar_url")
+    .eq("id", userId)
+    .single();
 
   // Buscar clientes para formulário de criação de cartão
   const { data: customers } = await supabase
@@ -37,10 +47,10 @@ export default async function FidelidadePage() {
   return (
     <DashboardShell
       user={{
-        id: user.id,
-        name: user.user_metadata?.full_name ?? null,
-        email: user.email!,
-        avatarUrl: user.user_metadata?.avatar_url ?? null,
+        id: userId,
+        name: profile?.full_name ?? null,
+        email: profile?.email ?? "",
+        avatarUrl: profile?.avatar_url ?? null,
       }}
       activeOrg={{
         id: orgResult.org.id,
