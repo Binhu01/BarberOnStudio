@@ -63,7 +63,7 @@ export default async function RelatoriosCRMPage() {
           label="Valor do pipeline"
           value={brl.format(kpis.pipelineValue)}
           icon={<ArrowRightLeft className="h-5 w-5" />}
-          accentColor="bg-amber-50 text-amber-600"
+          accentColor="bg-amber-500/10 text-amber-500"
         />
       </div>
 

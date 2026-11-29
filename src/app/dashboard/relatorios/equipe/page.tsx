@@ -52,7 +52,7 @@ export default async function RelatoriosEquipePage() {
           label="Convites pendentes"
           value={kpis.pendingInvitations}
           icon={<Mail className="h-5 w-5" />}
-          accentColor="bg-amber-50 text-amber-600"
+          accentColor="bg-amber-500/10 text-amber-500"
           subtitle={`${kpis.acceptedInvitations} aceitos`}
         />
         <KPICard

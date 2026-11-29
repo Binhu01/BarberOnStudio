@@ -815,9 +815,10 @@ export async function getCashFlow(params: {
 // ============================================================================
 
 export async function getFinancialDashboard() {
-  const ctx = await getAdminCtx();
-  if (!ctx) return { total_balance: 0, income_this_month: 0, expense_this_month: 0, net_flow_this_month: 0, receivables_open: 0, receivables_overdue: 0, payables_open: 0, payables_overdue: 0, receivables_amount_open: 0, payables_amount_open: 0, projected_balance: 0 };
-  const { supabase, orgId } = ctx;
+  try {
+    const ctx = await getAdminCtx();
+    if (!ctx) return { total_balance: 0, income_this_month: 0, expense_this_month: 0, net_flow_this_month: 0, receivables_open: 0, receivables_overdue: 0, payables_open: 0, payables_overdue: 0, receivables_amount_open: 0, payables_amount_open: 0, projected_balance: 0 };
+    const { supabase, orgId } = ctx;
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
   const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString();
@@ -893,6 +894,9 @@ export async function getFinancialDashboard() {
     payables_amount_open: payablesAmountOpen,
     projected_balance: totalBalance + receivablesAmountOpen - payablesAmountOpen,
   };
+  } catch {
+    return { total_balance: 0, income_this_month: 0, expense_this_month: 0, net_flow_this_month: 0, receivables_open: 0, receivables_overdue: 0, payables_open: 0, payables_overdue: 0, receivables_amount_open: 0, payables_amount_open: 0, projected_balance: 0 };
+  }
 }
 
 // ============================================================================

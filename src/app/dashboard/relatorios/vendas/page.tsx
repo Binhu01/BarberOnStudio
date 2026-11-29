@@ -74,7 +74,7 @@ export default async function RelatoriosVendasPage() {
           change={kpis.ordersChange}
           changeLabel="período anterior"
           icon={<Package className="h-5 w-5" />}
-          accentColor="bg-amber-50 text-amber-600"
+          accentColor="bg-amber-500/10 text-amber-500"
         />
       </div>
 
