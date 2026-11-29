@@ -415,8 +415,9 @@ export async function getLeadsBySource(dateRange: DateRange): Promise<LeadsBySou
 // ============================================================================
 
 export async function getFinancialKPIs(dateRange: DateRange, previousRange?: DateRange): Promise<FinancialKPIs> {
+  try {
   const ctx = await getCtx();
-  if (!ctx) return null as unknown as FinancialKPIs;
+  if (!ctx) return { totalReceived: 0, totalPaid: 0, accountBalance: 0, openReceivables: 0, openPayables: 0, overdueReceivables: 0, overduePayables: 0, netCashflow: 0, previousReceived: null, previousPaid: null, receivedChange: null, paidChange: null };
   const { supabase, orgId } = ctx;
 
   // Total received (inbound payments in period)
@@ -545,32 +546,40 @@ export async function getFinancialKPIs(dateRange: DateRange, previousRange?: Dat
     receivedChange,
     paidChange,
   };
+  } catch {
+    return { totalReceived: 0, totalPaid: 0, accountBalance: 0, openReceivables: 0, openPayables: 0, overdueReceivables: 0, overduePayables: 0, netCashflow: 0, previousReceived: null, previousPaid: null, receivedChange: null, paidChange: null };
+  }
 }
 
 export async function getCashflowMonthly(months = 12): Promise<CashflowMonthlyRow[]> {
-  const ctx = await getCtx();
-  if (!ctx) return [];
-  const { supabase, orgId } = ctx;
+  try {
+    const ctx = await getCtx();
+    if (!ctx) return [];
+    const { supabase, orgId } = ctx;
 
-  const { data, error } = await supabase
-    .from("v_cashflow_monthly")
-    .select("*")
-    .eq("organization_id", orgId)
-    .order("month_start", { ascending: false })
-    .limit(months);
+    const { data, error } = await supabase
+      .from("v_cashflow_monthly")
+      .select("*")
+      .eq("organization_id", orgId)
+      .order("month_start", { ascending: false })
+      .limit(months);
 
-  if (error) throw error;
+    if (error) return [];
 
-  return (data ?? []).reverse().map((row) => ({
-    organization_id: row.organization_id,
-    month_start: row.month_start,
-    total_income: row.total_income,
-    total_expense: row.total_expense,
-    net_flow: row.net_flow,
-  }));
+    return (data ?? []).reverse().map((row) => ({
+      organization_id: row.organization_id,
+      month_start: row.month_start,
+      total_income: row.total_income,
+      total_expense: row.total_expense,
+      net_flow: row.net_flow,
+    }));
+  } catch {
+    return [];
+  }
 }
 
 export async function getReceivablesAging(): Promise<AgingBucket[]> {
+  try {
   const ctx = await getCtx();
   if (!ctx) return [];
   const { supabase, orgId } = ctx;
@@ -580,7 +589,7 @@ export async function getReceivablesAging(): Promise<AgingBucket[]> {
     .select("aging_bucket, outstanding_amount")
     .eq("organization_id", orgId);
 
-  if (error) throw error;
+  if (error) return [];
 
   const buckets: Record<string, { count: number; total: number }> = {
     current: { count: 0, total: 0 },
@@ -612,9 +621,13 @@ export async function getReceivablesAging(): Promise<AgingBucket[]> {
     count,
     totalAmount: total,
   }));
+  } catch {
+    return [];
+  }
 }
 
 export async function getPayablesAging(): Promise<AgingBucket[]> {
+  try {
   const ctx = await getCtx();
   if (!ctx) return [];
   const { supabase, orgId } = ctx;
@@ -624,7 +637,7 @@ export async function getPayablesAging(): Promise<AgingBucket[]> {
     .select("aging_bucket, outstanding_amount")
     .eq("organization_id", orgId);
 
-  if (error) throw error;
+  if (error) return [];
 
   const buckets: Record<string, { count: number; total: number }> = {
     current: { count: 0, total: 0 },
@@ -656,9 +669,13 @@ export async function getPayablesAging(): Promise<AgingBucket[]> {
     count,
     totalAmount: total,
   }));
+  } catch {
+  return [];
+  }
 }
 
 export async function getExpensesByCategory(dateRange: DateRange): Promise<ExpenseByCategory[]> {
+  try {
   const ctx = await getCtx();
   if (!ctx) return [];
   const { supabase, orgId } = ctx;
@@ -672,7 +689,7 @@ export async function getExpensesByCategory(dateRange: DateRange): Promise<Expen
     .gte("occurred_at", dateToISO(dateRange.from))
     .lte("occurred_at", dateToEndISO(dateRange.to));
 
-  if (error) throw error;
+  if (error) return [];
 
   const map = new Map<string, number>();
   for (const row of data ?? []) {
@@ -690,9 +707,13 @@ export async function getExpensesByCategory(dateRange: DateRange): Promise<Expen
       percentage: total > 0 ? (totalAmount / total) * 100 : 0,
     }))
     .sort((a, b) => b.totalAmount - a.totalAmount);
+  } catch {
+    return [];
+  }
 }
 
 export async function getAccountBalances(): Promise<AccountBalanceSummary[]> {
+  try {
   const ctx = await getCtx();
   if (!ctx) return [];
   const { supabase, orgId } = ctx;
@@ -704,7 +725,7 @@ export async function getAccountBalances(): Promise<AccountBalanceSummary[]> {
     .eq("is_active", true)
     .order("name");
 
-  if (error) throw error;
+  if (error) return [];
 
   const result: AccountBalanceSummary[] = [];
   for (const acc of accounts ?? []) {
@@ -724,6 +745,9 @@ export async function getAccountBalances(): Promise<AccountBalanceSummary[]> {
   }
 
   return result;
+ } catch {
+ return [];
+ }
 }
 
 // ============================================================================
