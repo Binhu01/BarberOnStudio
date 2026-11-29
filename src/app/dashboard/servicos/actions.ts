@@ -16,7 +16,7 @@ import type {
 
 async function getOrg() {
   const result = await getOrgFromHeader();
-  if (!result) throw new Error("Organização não encontrada");
+  if (!result) return null;
   return result.org;
 }
 
@@ -30,6 +30,7 @@ export async function getBarberServices(options?: {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   let query = supabase
     .from("barber_services")
@@ -71,6 +72,7 @@ export async function getBarberServiceById(
   const supabase = createAdminClient();
   if (!supabase) return null as any;
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("barber_services")
@@ -106,6 +108,7 @@ export async function createBarberService(
   const parsed = createBarberServiceSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
@@ -161,6 +164,7 @@ export async function updateBarberService(
   const parsed = updateBarberServiceSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const existing = await getBarberServiceById(id);
@@ -226,6 +230,7 @@ export async function updateBarberService(
 export async function deactivateBarberService(id: string): Promise<void> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const { error } = await supabase
@@ -259,6 +264,7 @@ export async function getBarberServiceStats(): Promise<{
   const supabase = createAdminClient();
   if (!supabase) return { total: 0, active: 0, inactive: 0, avg_price: 0, avg_duration: 0 };
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("barber_services")
@@ -294,6 +300,7 @@ export async function getServiceCategories(): Promise<
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("product_categories")

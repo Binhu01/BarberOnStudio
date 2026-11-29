@@ -2,6 +2,7 @@ import { cookies, headers } from "next/headers";
 import { createClient as createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import type { Organization, Membership, UserRole } from "@/types/database";
 
 export interface UserOrganization extends Organization {
@@ -269,11 +270,15 @@ export async function getOrgFromHeader(): Promise<{
     // Header not available — fall through to admin client fallback
   }
 
-  // Fallback: use admin client (service_role) to bypass RLS
-  // This works in server actions where request headers aren't propagated
-  const supabase = await createServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return null;
+  // Fallback: extract user_id from header via getUserIdFromHeader (safe, no cookies)
+  // This avoids supabase.auth.getUser() which causes React error #441 in Server Components
+  let userId: string | null = null;
+  try {
+    userId = await getUserIdFromHeader();
+  } catch {
+    return null;
+  }
+  if (!userId) return null;
 
   const admin = createAdminClient();
   if (!admin) return null;
@@ -283,7 +288,7 @@ export async function getOrgFromHeader(): Promise<{
     .select(
       "id, organization_id, user_id, role, status, created_at, organizations(id, name, slug, created_by, created_at, updated_at)"
     )
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .eq("status", "active")
     .limit(1);
 

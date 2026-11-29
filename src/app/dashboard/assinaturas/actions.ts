@@ -25,7 +25,7 @@ import type {
 
 async function getOrg() {
   const result = await getOrgFromHeader();
-  if (!result) throw new Error("Organização não encontrada");
+  if (!result) return null;
   return result.org;
 }
 
@@ -37,6 +37,7 @@ export async function getSubscriptionPlans(): Promise<SubscriptionPlan[]> {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("subscription_plans")
@@ -53,6 +54,7 @@ export async function getActiveSubscriptionPlans(): Promise<SubscriptionPlan[]> 
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("subscription_plans")
@@ -71,6 +73,7 @@ export async function createSubscriptionPlan(
   const parsed = createSubscriptionPlanSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
@@ -114,6 +117,7 @@ export async function updateSubscriptionPlan(
   const parsed = updateSubscriptionPlanSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { error } = await supabase
     .from("subscription_plans")
@@ -127,6 +131,7 @@ export async function updateSubscriptionPlan(
 export async function deleteSubscriptionPlan(planId: string): Promise<void> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   // Verificar se há assinaturas ativas neste plano
@@ -172,6 +177,7 @@ export async function getClientSubscriptions(filters?: {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   let query = supabase
     .from("client_subscriptions")
@@ -211,6 +217,7 @@ export async function createClientSubscription(
   const parsed = createClientSubscriptionSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   // Buscar dados do plano
@@ -312,6 +319,7 @@ export async function updateClientSubscription(
   const parsed = updateClientSubscriptionSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const updates: Record<string, any> = { ...parsed };
@@ -366,6 +374,7 @@ export async function updateClientSubscription(
 export async function processRenewals(): Promise<RenewalResult> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase.rpc("process_subscription_renewals");
@@ -403,6 +412,7 @@ export async function getSubscriptionHistory(
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("subscription_history")
@@ -428,6 +438,7 @@ export async function getSubscriptionSummary(): Promise<SubscriptionSummary> {
   const supabase = createAdminClient();
   if (!supabase) return null as any;
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase.rpc("get_subscription_summary", {
     p_org_id: org.id,
@@ -461,6 +472,7 @@ export async function getPlanBenefits(planId: string): Promise<{
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("subscription_plan_benefits")
@@ -488,6 +500,7 @@ export async function upsertPlanBenefit(input: {
 }): Promise<{ success: true }> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { error } = await supabase.from("subscription_plan_benefits").upsert(
     {
@@ -507,6 +520,7 @@ export async function upsertPlanBenefit(input: {
 export async function deletePlanBenefit(benefitId: string): Promise<{ success: true }> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { error } = await supabase
     .from("subscription_plan_benefits")
@@ -533,6 +547,7 @@ export async function getSubscriptionServiceUsage(
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("subscription_service_usage")
@@ -562,6 +577,7 @@ export async function getSubscriptionUsageSummary(
   const supabase = createAdminClient();
   if (!supabase) return null;
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("v_subscription_usage_summary")
@@ -598,6 +614,7 @@ export async function processEnhancedRenewals(): Promise<{
 }> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase.rpc("process_subscription_renewals_enhanced");
@@ -647,6 +664,7 @@ export async function generateSubscriptionReceivable(
 ): Promise<{ success: true; receivable_id: string }> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase.rpc("generate_subscription_receivable", {
     p_subscription_id: subscriptionId,
@@ -667,6 +685,7 @@ export async function getExpiringSubscriptions(
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   // Calcular data limite (hoje + N dias)
   const today = new Date();

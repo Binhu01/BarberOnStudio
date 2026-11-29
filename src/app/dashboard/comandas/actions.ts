@@ -22,7 +22,7 @@ import type {
 
 async function getOrg() {
   const result = await getOrgFromHeader();
-  if (!result) throw new Error("Organização não encontrada");
+  if (!result) return null;
   return result.org;
 }
 
@@ -38,6 +38,7 @@ export async function getComandas(filters?: {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   let query = supabase
     .from("orders")
@@ -81,6 +82,7 @@ export async function getComandaById(orderId: string): Promise<Comanda | null> {
   const supabase = createAdminClient();
   if (!supabase) return null as any;
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("orders")
@@ -117,6 +119,7 @@ export async function createComanda(input: CreateComandaInput): Promise<string> 
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   // Buscar sessão de caixa aberta
@@ -174,6 +177,7 @@ export async function addComandaItem(input: AddComandaItemInput): Promise<void> 
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   // Verificar se a comanda existe e está aberta
   const { data: order } = await adminSupabase
@@ -228,6 +232,7 @@ export async function updateComandaItem(
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   // Buscar item atual
   const { data: item } = await adminSupabase
@@ -270,6 +275,7 @@ export async function removeComandaItem(itemId: string): Promise<void> {
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data: item } = await adminSupabase
     .from("order_items")
@@ -295,6 +301,7 @@ export async function completeComanda(input: CompleteComandaInput): Promise<void
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const { data: order } = await adminSupabase
@@ -373,6 +380,7 @@ export async function cancelComanda(orderId: string): Promise<void> {
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const { error } = await adminSupabase
@@ -401,6 +409,7 @@ export async function getComandaStats(): Promise<ComandaStats> {
   const supabase = createAdminClient();
   if (!supabase) return null as any;
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const today = new Date().toISOString().slice(0, 10);
 
@@ -477,6 +486,7 @@ export async function addOrderPayment(input: {
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   // Verificar se a comanda existe e pertence à org
   const { data: order } = await adminSupabase
@@ -529,6 +539,7 @@ export async function getOrderPayments(orderId: string): Promise<{
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("order_payments")
@@ -598,6 +609,7 @@ export async function linkAppointmentToOrder(input: {
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   // Verificar se ambos existem na org
   const [{ data: order }, { data: appointment }] = await Promise.all([
@@ -645,6 +657,7 @@ export async function completeComandaWithPayments(input: CompleteComandaInput & 
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   // Se houver pagamentos combinados, usar fluxo novo
   if (input.payments && input.payments.length > 0) {

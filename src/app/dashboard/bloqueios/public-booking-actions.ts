@@ -281,7 +281,7 @@ export async function getPublicBookings(filters?: {
 }): Promise<PublicBooking[]> {
   const supabase = requireAdminClient();
   const result = await (await import("@/lib/organizations")).getOrgFromHeader();
-  if (!result) throw new Error("Organização não encontrada");
+  if (!result) return [];
   const org = result.org;
 
   let query = supabase

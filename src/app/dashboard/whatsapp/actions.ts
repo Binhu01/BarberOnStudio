@@ -17,7 +17,7 @@ export type { AutomationRule, Campaign, NotificationLogEntry, AutomationStats };
 
 async function getOrg() {
   const result = await getOrgFromHeader();
-  if (!result) throw new Error("Organização não encontrada");
+  if (!result) return null;
   return result.org;
 }
 
@@ -29,6 +29,7 @@ export async function getAutomationRules(): Promise<AutomationRule[]> {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("automation_rules")
@@ -54,6 +55,7 @@ export async function createAutomationRule(
   const parsed = automationRuleSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
@@ -94,6 +96,7 @@ export async function updateAutomationRule(
 ): Promise<void> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const updates: Record<string, any> = {};
   if (input.name !== undefined) updates.name = input.name;
@@ -117,6 +120,7 @@ export async function updateAutomationRule(
 export async function deleteAutomationRule(ruleId: string): Promise<void> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { error } = await supabase
     .from("automation_rules")
@@ -138,6 +142,7 @@ export async function getCampaigns(filters?: {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   let query = supabase
     .from("campaigns")
@@ -174,6 +179,7 @@ export async function createCampaign(
   const parsed = campaignSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
@@ -214,6 +220,7 @@ export async function resolveCampaignRecipients(campaignId: string): Promise<num
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   // Verificar propriedade
   const { data: campaign } = await adminSupabase
@@ -238,6 +245,7 @@ export async function launchCampaign(campaignId: string): Promise<void> {
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   // Verificar propriedade
@@ -335,6 +343,7 @@ export async function getNotificationLogs(filters?: {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   let query = supabase
     .from("notification_logs")
@@ -362,6 +371,7 @@ export async function getNotificationLogs(filters?: {
 export async function retryFailedNotification(logId: string): Promise<void> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { error } = await supabase
     .from("notification_logs")
@@ -393,6 +403,7 @@ export async function getNotificationTemplates(category?: string): Promise<{
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   let query = supabase
     .from("notification_templates")
@@ -421,6 +432,7 @@ export async function getAutomationStats(): Promise<AutomationStats> {
   const supabase = createAdminClient();
   if (!supabase) return null as any;
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("v_automation_stats")
@@ -484,6 +496,7 @@ export async function getWhatsappConfig(): Promise<{
   const supabase = createAdminClient();
   if (!supabase) return null as any;
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("whatsapp_config")
@@ -519,6 +532,7 @@ export async function upsertWhatsappConfig(input: {
 }): Promise<void> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { error } = await supabase.from("whatsapp_config").upsert({
     organization_id: org.id,
@@ -541,6 +555,7 @@ export async function upsertWhatsappConfig(input: {
 export async function processPendingAutomationEvents(): Promise<{ queued: number }> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data: events, error } = await supabase.rpc("get_pending_automation_events", {
     p_org_id: org.id,

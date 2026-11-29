@@ -220,7 +220,7 @@ export async function getSupplierById(id: string) {
     .eq("user_id", userId)
     .eq("status", "active")
     .single();
-  if (!membership) return null;
+  if (!membership) throw new Error("Organização não encontrada");
 
   const orgId = membership.organization_id;
 

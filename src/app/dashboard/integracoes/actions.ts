@@ -17,7 +17,7 @@ export type { IntegrationConnection, WebhookEvent, DashboardKPIs };
 
 async function getOrg() {
   const result = await getOrgFromHeader();
-  if (!result) throw new Error("Organização não encontrada");
+  if (!result) return null;
   return result.org;
 }
 
@@ -29,6 +29,7 @@ export async function getIntegrationConnections(): Promise<IntegrationConnection
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("integration_connections")
@@ -50,6 +51,7 @@ export async function createIntegrationConnection(
   const parsed = integrationConnectionSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
@@ -84,6 +86,7 @@ export async function createIntegrationConnection(
 export async function disconnectIntegration(connectionId: string): Promise<void> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const { error } = await supabase
@@ -107,6 +110,7 @@ export async function disconnectIntegration(connectionId: string): Promise<void>
 export async function testIntegrationConnection(connectionId: string): Promise<{ success: boolean; message: string }> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data: conn } = await supabase
     .from("integration_connections")
@@ -148,6 +152,7 @@ export async function getWebhookEvents(filters?: {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   let query = supabase
     .from("webhook_events")
@@ -180,6 +185,7 @@ export async function getDashboardKPIs(): Promise<DashboardKPIs> {
   const supabase = createAdminClient();
   if (!supabase) return null as any;
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase.rpc("get_dashboard_kpis", {
     p_org_id: org.id,
@@ -235,6 +241,7 @@ export async function getAppointmentsReport(period?: string): Promise<any[]> {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   let query = supabase
     .from("v_report_appointments_summary")
@@ -266,6 +273,7 @@ export async function getBarberRanking(period?: string): Promise<any[]> {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   let query = supabase
     .from("v_report_barber_ranking")
@@ -296,6 +304,7 @@ export async function getServicePopularity(period?: string): Promise<any[]> {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   let query = supabase
     .from("v_report_service_popularity")
@@ -325,6 +334,7 @@ export async function getCustomerRetention(): Promise<any[]> {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("v_report_customer_retention")
@@ -350,6 +360,7 @@ export async function getProductSalesReport(period?: string): Promise<any[]> {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   let query = supabase
     .from("v_report_product_sales")

@@ -24,7 +24,7 @@ import type {
 
 async function getOrg() {
   const result = await getOrgFromHeader();
-  if (!result) throw new Error("Organização não encontrada");
+  if (!result) return null;
   return result.org;
 }
 
@@ -36,6 +36,7 @@ export async function getCashRegisters(): Promise<CashRegister[]> {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("cash_registers")
@@ -56,6 +57,7 @@ export async function getOpenCashSession(): Promise<CashSession | null> {
   const supabase = createAdminClient();
   if (!supabase) return null;
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("cash_sessions")
@@ -92,6 +94,7 @@ export async function getCashSessions(filters?: {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   let query = supabase
     .from("cash_sessions")
@@ -132,6 +135,7 @@ export async function openCashSession(input: OpenCashSessionInput): Promise<stri
   const supabase = await createClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const user = await supabase.auth.getUser();
 
   // Verificar se já existe sessão aberta neste caixa (admin client para evitar RLS)
@@ -190,6 +194,7 @@ export async function closeCashSession(input: CloseCashSessionInput): Promise<vo
   const supabase = await createClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const user = await supabase.auth.getUser();
 
   // Buscar sessão (admin client para evitar RLS)
@@ -253,6 +258,7 @@ export async function getCashMovements(
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("cash_movements")
@@ -281,6 +287,7 @@ export async function createCashMovement(
   const supabase = await createClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const user = await supabase.auth.getUser();
 
   // Verificar se a sessão está aberta (admin client para evitar RLS)
@@ -340,6 +347,7 @@ export async function getDailyCashSummary(
     };
   }
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const targetDate = date ?? new Date().toISOString().slice(0, 10);
 
@@ -377,6 +385,7 @@ export async function getBarberCommissions(filters?: {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   let query = supabase
     .from("barber_commissions")
@@ -415,6 +424,7 @@ export async function markCommissionPaid(input: MarkCommissionPaidInput): Promis
   const parsed = markCommissionPaidSchema.parse(input);
   const supabase = await createClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const user = await supabase.auth.getUser();
 
   const { error } = await supabase
@@ -448,6 +458,7 @@ export async function getCommissionStats(): Promise<CommissionStats> {
     };
   }
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();

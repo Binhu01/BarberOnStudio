@@ -26,7 +26,7 @@ export type { AppointmentStatus, AppointmentWithDetails, AppointmentStatusHistor
 
 async function getOrg() {
   const result = await getOrgFromHeader();
-  if (!result) throw new Error("Organização não encontrada");
+  if (!result) return null;
   return result.org;
 }
 
@@ -43,6 +43,7 @@ export async function getAppointments(params?: {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   // Query direta com admin client (bypassa RLS completamente)
   let query = supabase
@@ -156,6 +157,7 @@ export async function getAppointmentById(
   const supabase = createAdminClient();
   if (!supabase) return null;
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("calendar_events")
@@ -275,6 +277,7 @@ export async function createAppointment(
   const parsed = createAppointmentSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   // Verificar conflito se barbeiro foi atribuído
@@ -370,6 +373,7 @@ export async function changeAppointmentStatus(
   const parsed = changeStatusSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   // Usar RPC que valida transições e registra histórico automaticamente
@@ -430,6 +434,7 @@ export async function rescheduleAppointment(
   const parsed = rescheduleAppointmentSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   // Buscar agendamento original
@@ -519,6 +524,7 @@ export async function getAppointmentStatusHistory(
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("appointment_status_history")
@@ -568,6 +574,7 @@ export async function getAppointmentStats(): Promise<{
   const supabase = createAdminClient();
   if (!supabase) return null as any;
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const now = new Date();
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();

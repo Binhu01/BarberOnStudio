@@ -12,7 +12,7 @@ import type {
 
 async function getOrg() {
  const result = await getOrgFromHeader();
- if (!result) throw new Error("Organização não encontrada");
+ if (!result) return null;
  return result.org;
 }
 
@@ -23,6 +23,7 @@ export async function getBarbers(): Promise<BarberProfileWithUser[]> {
  const supabase = createAdminClient();
  if (!supabase) return [];
  const org = await getOrg();
+  if (!org) return [] as any;
 
  const { data, error } = await supabase
  .from("employee_profiles")
@@ -64,6 +65,7 @@ export async function getBarberById(
  const supabase = createAdminClient();
  if (!supabase) return null as any;
  const org = await getOrg();
+  if (!org) return [] as any;
 
  const { data, error } = await supabase
  .from("employee_profiles")
@@ -110,6 +112,7 @@ export async function updateBarberProfile(
  const parsed = updateBarberProfileSchema.parse(input);
  const supabase = requireAdminClient();
  const org = await getOrg();
+  if (!org) return [] as any;
  const userId = await getUserIdFromHeader();
 
  const existing = await getBarberById(id);
@@ -199,6 +202,7 @@ export async function getBarberPerformance(membershipId: string): Promise<{
  const supabase = createAdminClient();
  if (!supabase) return null as any;
  const org = await getOrg();
+  if (!org) return [] as any;
 
  const { data, error } = await supabase
  .from("v_barber_performance")
@@ -224,6 +228,7 @@ export async function getBarberStats(): Promise<{
  const supabase = createAdminClient();
  if (!supabase) return null as any;
  const org = await getOrg();
+  if (!org) return [] as any;
 
  const { data, error } = await supabase
  .from("employee_profiles")

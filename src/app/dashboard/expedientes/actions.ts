@@ -9,7 +9,7 @@ import type { BarberScheduleWithName, UpsertBarberScheduleInput } from "@/types/
 
 async function getOrg() {
   const result = await getOrgFromHeader();
-  if (!result) throw new Error("Organização não encontrada");
+  if (!result) return null;
   return result.org;
 }
 
@@ -42,6 +42,7 @@ export async function getBarberSchedules(
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   // Buscar nome do membro
   const { data: memberData } = await supabase
@@ -77,6 +78,7 @@ export async function getAvailableBarbers(): Promise<
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("memberships")
@@ -109,6 +111,7 @@ export async function upsertBarberSchedule(
   const parsed = upsertBarberScheduleSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const { error } = await supabase.from("barber_schedules").upsert(
@@ -155,6 +158,7 @@ export async function bulkUpsertBarberSchedules(
   });
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const rows = parsed.schedules.map((s) => ({
@@ -194,6 +198,7 @@ export async function deleteBarberSchedule(
 ): Promise<void> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const { error } = await supabase

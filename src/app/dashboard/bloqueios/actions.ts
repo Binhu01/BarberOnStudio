@@ -19,7 +19,7 @@ import type {
 
 async function getOrg() {
   const result = await getOrgFromHeader();
-  if (!result) throw new Error("Organização não encontrada");
+  if (!result) return null;
   return result.org;
 }
 
@@ -35,6 +35,7 @@ export async function getScheduleBlocks(filters?: {
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   let query = supabase
     .from("schedule_blocks")
@@ -75,6 +76,7 @@ export async function createScheduleBlock(
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   // Buscar membership_id do usuário (admin client para evitar RLS 42501)
@@ -126,6 +128,7 @@ export async function updateScheduleBlock(
   const parsed = updateScheduleBlockSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { error } = await supabase
     .from("schedule_blocks")
@@ -139,6 +142,7 @@ export async function updateScheduleBlock(
 export async function deleteScheduleBlock(blockId: string): Promise<void> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const { error } = await supabase
@@ -168,6 +172,7 @@ export async function getBarbershopSettings(): Promise<BarbershopSettings | null
   const supabase = createAdminClient();
   if (!supabase) return null as any;
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("barbershop_settings")
@@ -186,6 +191,7 @@ export async function upsertBarbershopSettings(
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   // Verificar se já existe settings (admin client para evitar RLS 42501)

@@ -18,7 +18,7 @@ import type {
 
 async function getOrg() {
   const result = await getOrgFromHeader();
-  if (!result) throw new Error("Organização não encontrada");
+  if (!result) return null;
   return result.org;
 }
 
@@ -30,6 +30,7 @@ export async function getReactivationCampaigns(): Promise<ReactivationCampaign[]
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("reactivation_campaigns")
@@ -47,6 +48,7 @@ export async function createReactivationCampaign(
   const parsed = createReactivationCampaignSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   // Buscar membership do usuário (admin client para evitar RLS 42501)
@@ -97,6 +99,7 @@ export async function updateReactivationCampaign(
   const parsed = updateReactivationCampaignSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { error } = await supabase
     .from("reactivation_campaigns")
@@ -110,6 +113,7 @@ export async function updateReactivationCampaign(
 export async function deleteReactivationCampaign(campaignId: string): Promise<void> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   const { error } = await supabase
@@ -141,6 +145,7 @@ export async function getInactiveCustomers(
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase.rpc("get_inactive_customers", {
     p_org_id: org.id,
@@ -170,6 +175,7 @@ export async function getCampaignRecipients(
 ): Promise<ReactivationRecipient[]> {
   const supabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
 
   const { data, error } = await supabase
     .from("reactivation_recipients")
@@ -196,6 +202,7 @@ export async function populateCampaignRecipients(
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
+  if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
   // Buscar dados da campanha (admin client to bypass RLS on reads)
