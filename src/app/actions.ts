@@ -450,7 +450,10 @@ export async function createPublicBookingFromLanding(input: {
 
   try {
     // Buscar user_id do barbeiro para created_by (FK para profiles.id)
-    let createdBy = membershipId; // fallback
+    // IMPORTANTE: created_by é FK para profiles.id, NÃO memberships.id.
+    // Se não conseguirmos resolver o user_id, passamos null (a RPC aceita).
+    // O fallback anterior usava membershipId, causando violação de FK 23503.
+    let createdBy: string | null = null;
     if (membershipId) {
       const { data: memberRow } = await supabase
         .from("memberships")
@@ -459,6 +462,8 @@ export async function createPublicBookingFromLanding(input: {
         .maybeSingle();
       if (memberRow?.user_id) {
         createdBy = memberRow.user_id;
+      } else {
+        console.warn("[createPublicBooking] Não foi possível resolver user_id para membership", membershipId, "- created_by será null");
       }
     }
 
