@@ -589,7 +589,9 @@ export function LandingBookingWidget({
                       ) : (
                         <div className="grid grid-cols-4 gap-2">
                           {availableSlots.map((slot) => {
-                            const timeLabel = new Date(slot.slot_start).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+                            // Extrair hora diretamente da string ISO para evitar conversão de timezone
+                            // slot_start vem como "2026-12-01T09:00:00+00:00" — substring garante hora UTC
+                            const timeLabel = slot.slot_start.substring(11, 16);
                             return (
                               <button
                                 key={slot.slot_start}

@@ -324,12 +324,19 @@ export async function getNextAvailableSlots(barberIds: string[]) {
       const futureSlots = slots.filter((s: any) => s.slot_start > nowISO);
       const pick = futureSlots.length > 0 ? futureSlots[0] : slots[0];
 
-      const slotStart = new Date(pick.slot_start);
-      const day = String(slotStart.getDate()).padStart(2, "0");
-      const month = String(slotStart.getMonth() + 1).padStart(2, "0");
-      const year = String(slotStart.getFullYear()).slice(-2);
-      const hours = String(slotStart.getHours()).padStart(2, "0");
-      const minutes = String(slotStart.getMinutes()).padStart(2, "0");
+      // Extrair data/hora diretamente da string ISO para evitar conversão de timezone
+      // O timestamp vem como "2026-12-01T09:00:00+00:00" — usar substring garante
+      // que exibimos a hora UTC (que corresponde ao horário local do banco/barbearia)
+      // em vez de converter para o timezone do servidor Vercel (que pode ser UTC-3).
+      const isoStr = pick.slot_start; // ex: "2026-12-01T09:00:00+00:00"
+      const datePart = isoStr.substring(0, 10); // "2026-12-01"
+      const timePart = isoStr.substring(11, 16); // "09:00"
+      const [yearFull, monthRaw, dayRaw] = datePart.split("-");
+      const day = dayRaw;
+      const month = monthRaw;
+      const year = yearFull.slice(-2);
+      const hours = timePart.substring(0, 2);
+      const minutes = timePart.substring(3, 5);
 
       result[barberId] = {
         date: `${day}/${month}/${year}`,
