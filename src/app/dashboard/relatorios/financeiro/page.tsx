@@ -26,14 +26,43 @@ export default async function RelatoriosFinanceiroPage() {
     preset: "last_30_days" as const,
   };
 
-  const [kpis, cashflow, receivablesAging, payablesAging, expensesByCat, accounts] = await Promise.all([
-    getFinancialKPIs(dateRange),
-    getCashflowMonthly(6),
-    getReceivablesAging(),
-    getPayablesAging(),
-    getExpensesByCategory(dateRange),
-    getAccountBalances(),
-  ]);
+  let kpis: Awaited<ReturnType<typeof getFinancialKPIs>>;
+  let cashflow: Awaited<ReturnType<typeof getCashflowMonthly>>;
+  let receivablesAging: Awaited<ReturnType<typeof getReceivablesAging>>;
+  let payablesAging: Awaited<ReturnType<typeof getPayablesAging>>;
+  let expensesByCat: Awaited<ReturnType<typeof getExpensesByCategory>>;
+  let accounts: Awaited<ReturnType<typeof getAccountBalances>>;
+
+  try {
+    [kpis, cashflow, receivablesAging, payablesAging, expensesByCat, accounts] = await Promise.all([
+      getFinancialKPIs(dateRange),
+      getCashflowMonthly(6),
+      getReceivablesAging(),
+      getPayablesAging(),
+      getExpensesByCategory(dateRange),
+      getAccountBalances(),
+    ]);
+  } catch {
+    kpis = {
+      totalReceived: 0,
+      totalPaid: 0,
+      accountBalance: 0,
+      openReceivables: 0,
+      openPayables: 0,
+      overdueReceivables: 0,
+      overduePayables: 0,
+      netCashflow: 0,
+      previousReceived: null,
+      previousPaid: null,
+      receivedChange: null,
+      paidChange: null,
+    };
+    cashflow = [];
+    receivablesAging = [];
+    payablesAging = [];
+    expensesByCat = [];
+    accounts = [];
+  }
 
   return (
     <div className="space-y-8">
