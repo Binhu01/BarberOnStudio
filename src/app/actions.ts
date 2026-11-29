@@ -384,7 +384,9 @@ export async function createPublicBookingFromLanding(input: {
 
   if (!service) throw new Error("Serviço não encontrado");
 
-  const scheduledAt = `${input.date}T${input.timeSlot}:00`;
+  // Adicionar timezone UTC explícito para evitar interpretação ambígua pelo PostgreSQL
+  // Os slots da RPC vêm em UTC, então o horário escolhido pelo usuário já está em UTC
+  const scheduledAt = `${input.date}T${input.timeSlot}:00+00:00`;
 
   // A RPC e a tabela public_bookings usam membership_id, não user_id
   let membershipId: string | null = null;
@@ -460,7 +462,7 @@ export async function createPublicBookingFromLanding(input: {
       }
     }
 
-    await supabase.rpc("create_public_calendar_event", {
+    const rpcResult = await supabase.rpc("create_public_calendar_event", {
       p_organization_id: org.id,
       p_title: `${service.name} — ${input.customerName}`,
       p_description: input.notes ?? null,
@@ -473,9 +475,14 @@ export async function createPublicBookingFromLanding(input: {
       p_notes: `Agendamento público via landing page\nTelefone: ${input.customerPhone}${input.customerEmail ? `\nEmail: ${input.customerEmail}` : ""}`,
       p_created_by: createdBy,
     });
+    if (rpcResult.error) {
+      console.error("[createPublicBooking] RPC create_public_calendar_event falhou:", rpcResult.error.message, "| scheduledAt:", scheduledAt, "| membershipId:", membershipId, "| createdBy:", createdBy);
+    } else {
+      console.log("[createPublicBooking] calendar_event criado com sucesso:", rpcResult.data);
+    }
   } catch (calErr: any) {
     // Não bloqueia a confirmação do booking se calendar_events falhar
-    console.error("[createPublicBooking] Falha ao criar calendar_event:", calErr?.message);
+    console.error("[createPublicBooking] Exceção ao criar calendar_event:", calErr?.message);
   }
 
   try {
