@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import type {
   AiConversation,
   AiMessage,
@@ -21,7 +22,6 @@ import { isAiConfigured } from "@/lib/ai/provider";
 async function getCtx() {
   const supabase = requireAdminClient();
   const userId = await getUserIdFromHeader();
-  if (!user) throw new Error("Não autenticado");
 
   const { data: membership } = await supabase
     .from("memberships")
@@ -31,13 +31,11 @@ async function getCtx() {
     .single();
   if (!membership) throw new Error("Organização não encontrada");
 
-  return { supabase, user, orgId: membership.organization_id, role: membership.role, membershipId: membership.id };
+  return { supabase, userId, orgId: membership.organization_id, role: membership.role, membershipId: membership.id };
 }
 
 async function getAdminCtx() {
-  const userSupabase = requireAdminClient();
-  const { data: { user } } = await userSupabase.auth.getUser();
-  if (!user) throw new Error("Não autenticado");
+  const userId = await getUserIdFromHeader();
 
   const adminSupabase = createAdminClient();
   if (!adminSupabase) return null;
@@ -50,7 +48,7 @@ async function getAdminCtx() {
     .single();
   if (!membership) throw new Error("Organização não encontrada");
 
-  return { supabase: adminSupabase, user, orgId: membership.organization_id, role: membership.role, membershipId: membership.id };
+  return { supabase: adminSupabase, userId, orgId: membership.organization_id, role: membership.role, membershipId: membership.id };
 }
 
 function reval() {
@@ -64,7 +62,7 @@ function reval() {
 export async function getConversations(): Promise<AiConversation[]> {
   const ctx = await getAdminCtx();
   if (!ctx) return [];
-  const { supabase, user, orgId } = ctx;
+  const { supabase, userId, orgId } = ctx;
 
   const { data, error } = await supabase
     .from("ai_conversations")
@@ -80,7 +78,7 @@ export async function getConversations(): Promise<AiConversation[]> {
 }
 
 export async function createConversation(title?: string): Promise<{ id: string }> {
-  const { supabase, user, orgId } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { data, error } = await supabase
     .from("ai_conversations")
@@ -98,7 +96,7 @@ export async function createConversation(title?: string): Promise<{ id: string }
 }
 
 export async function updateConversationTitle(conversationId: string, title: string) {
-  const { supabase, user } = await getCtx();
+  const { supabase, userId } = await getCtx();
 
   const { error } = await supabase
     .from("ai_conversations")
@@ -111,7 +109,7 @@ export async function updateConversationTitle(conversationId: string, title: str
 }
 
 export async function archiveConversation(conversationId: string) {
-  const { supabase, user } = await getCtx();
+  const { supabase, userId } = await getCtx();
 
   const { error } = await supabase
     .from("ai_conversations")
@@ -124,7 +122,7 @@ export async function archiveConversation(conversationId: string) {
 }
 
 export async function deleteConversation(conversationId: string) {
-  const { supabase, user } = await getCtx();
+  const { supabase, userId } = await getCtx();
 
   // Delete messages first (cascade should handle this, but explicit for safety)
   await supabase
@@ -149,7 +147,7 @@ export async function deleteConversation(conversationId: string) {
 export async function getMessages(conversationId: string): Promise<AiMessage[]> {
   const ctx = await getAdminCtx();
   if (!ctx) return [];
-  const { supabase, user } = ctx;
+  const { supabase, userId } = ctx;
 
   // Verify conversation ownership
   const { data: conv } = await supabase
@@ -172,7 +170,7 @@ export async function getMessages(conversationId: string): Promise<AiMessage[]> 
 }
 
 export async function saveUserMessage(conversationId: string, content: string): Promise<{ id: string }> {
-  const { supabase, user, orgId } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   // Verify conversation ownership
   const { data: conv } = await supabase
@@ -225,7 +223,7 @@ export async function saveAssistantMessage(
   content: string,
   metadata?: Record<string, unknown>,
 ): Promise<{ id: string }> {
-  const { supabase, user, orgId } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   // Verify conversation ownership
   const { data: conv } = await supabase
@@ -280,7 +278,7 @@ export async function getAiSettings(): Promise<AiSettings | null> {
 }
 
 export async function updateAiSettings(input: UpdateAiSettingsInput) {
-  const { supabase, user, orgId, role } = await getCtx();
+  const { supabase, userId, orgId, role } = await getCtx();
 
   // Only OWNER and ADMIN can manage settings
   if (!["OWNER", "ADMIN"].includes(role)) {

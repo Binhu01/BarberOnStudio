@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import type {
   Task,
   TaskWithDetails,
@@ -34,7 +35,6 @@ import type {
 async function getCtx() {
   const supabase = requireAdminClient();
   const userId = await getUserIdFromHeader();
-  if (!user) throw new Error("Não autenticado");
 
   const { data: membership } = await supabase
     .from("memberships")
@@ -44,7 +44,7 @@ async function getCtx() {
     .single();
   if (!membership) throw new Error("Organização não encontrada");
 
-  return { supabase, user, orgId: membership.organization_id };
+  return { supabase, userId, orgId: membership.organization_id };
 }
 
 function reval() {
@@ -128,12 +128,10 @@ const updateEventSchema = z.object({
 // ============================================================================
 
 async function getAdminCtx() {
-  const userClient = requireAdminClient();
-  const { data: { user } } = await userClient.auth.getUser();
-  if (!user) throw new Error("Não autenticado");
+  const userId = await getUserIdFromHeader();
 
   const supabase = createAdminClient();
-  if (!supabase) return { supabase: null, user, orgId: null };
+  if (!supabase) return { supabase: null, userId, orgId: null };
 
   const { data: membership } = await supabase
     .from("memberships")
@@ -143,7 +141,7 @@ async function getAdminCtx() {
     .single();
   if (!membership) throw new Error("Organização não encontrada");
 
-  return { supabase, user, orgId: membership.organization_id };
+  return { supabase, userId, orgId: membership.organization_id };
 }
 
 // ============================================================================
@@ -336,7 +334,7 @@ export async function getTaskChecklists(taskId: string): Promise<TaskChecklist[]
 export async function getTasksDashboardStats(): Promise<TasksDashboardStats> {
   const ctx = await getAdminCtx();
   if (!ctx.supabase) return { total_tasks: 0, todo_count: 0, in_progress_count: 0, done_count: 0, overdue_count: 0, urgent_count: 0, my_tasks_count: 0 };
-  const { supabase, user, orgId } = ctx;
+  const { supabase, userId, orgId } = ctx;
 
   const { data: membership } = await supabase
     .from("memberships")
@@ -445,7 +443,7 @@ export async function getKanbanData(): Promise<KanbanColumn[]> {
 // ============================================================================
 
 export async function createTask(input: CreateTaskInput) {
-  const { supabase, user, orgId } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
   const parsed = createTaskSchema.parse(input);
 
   const { data, error } = await supabase
@@ -494,7 +492,7 @@ export async function createTask(input: CreateTaskInput) {
 }
 
 export async function updateTask(taskId: string, input: UpdateTaskInput) {
-  const { supabase, user, orgId } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
   const parsed = updateTaskSchema.parse(input);
 
   const { data: existing } = await supabase
@@ -543,7 +541,7 @@ export async function updateTask(taskId: string, input: UpdateTaskInput) {
 }
 
 export async function deleteTask(taskId: string) {
-  const { supabase, user, orgId } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { error } = await supabase
     .from("tasks").delete().eq("id", taskId).eq("organization_id", orgId);
@@ -559,7 +557,7 @@ export async function deleteTask(taskId: string) {
 }
 
 export async function completeTask(taskId: string) {
-  const { supabase, user, orgId } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { error } = await supabase.rpc("complete_task", {
     p_task_id: taskId, p_org_id: orgId, p_user_id: userId,
@@ -763,7 +761,7 @@ export async function getEventReminders(eventId: string): Promise<EventReminder[
 // ============================================================================
 
 export async function createCalendarEvent(input: CreateEventInput) {
-  const { supabase, user, orgId } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
   const parsed = createEventSchema.parse(input);
 
   // Verificar conflitos de horário se houver barbeiro atribuído e não for evento de dia inteiro
@@ -845,7 +843,7 @@ export async function createCalendarEvent(input: CreateEventInput) {
 }
 
 export async function updateCalendarEvent(eventId: string, input: UpdateEventInput) {
-  const { supabase, user, orgId } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
   const parsed = updateEventSchema.parse(input);
 
   const { data: existing } = await supabase
@@ -881,7 +879,7 @@ export async function updateCalendarEvent(eventId: string, input: UpdateEventInp
 }
 
 export async function deleteCalendarEvent(eventId: string) {
-  const { supabase, user, orgId } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { error } = await supabase
     .from("calendar_events").delete()
@@ -898,7 +896,7 @@ export async function deleteCalendarEvent(eventId: string) {
 }
 
 export async function respondToEvent(eventId: string, rsvpStatus: "accepted" | "declined" | "tentative") {
-  const { supabase, user, orgId } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { data: membership } = await supabase
     .from("memberships").select("id")
@@ -926,7 +924,7 @@ export async function respondToEvent(eventId: string, rsvpStatus: "accepted" | "
 export async function getNotifications(page = 1, perPage = 20): Promise<NotificationCenterData> {
   const ctx = await getAdminCtx();
   if (!ctx.supabase) return { notifications: [], unread_count: 0, has_more: false };
-  const { supabase, user } = ctx;
+  const { supabase, userId } = ctx;
   const offset = (page - 1) * perPage;
 
   const { data, error, count } = await supabase
@@ -954,7 +952,7 @@ export async function getNotifications(page = 1, perPage = 20): Promise<Notifica
 export async function getUnreadNotificationCount(): Promise<number> {
   const ctx = await getAdminCtx();
   if (!ctx.supabase) return 0;
-  const { supabase, user } = ctx;
+  const { supabase, userId } = ctx;
 
   const { data, error } = await supabase.rpc("get_unread_notification_count", {
     p_user_id: userId,
@@ -965,7 +963,7 @@ export async function getUnreadNotificationCount(): Promise<number> {
 }
 
 export async function markNotificationRead(notificationId: string) {
-  const { supabase, user } = await getCtx();
+  const { supabase, userId } = await getCtx();
 
   const { error } = await supabase
     .from("notifications")
@@ -978,7 +976,7 @@ export async function markNotificationRead(notificationId: string) {
 }
 
 export async function markAllNotificationsRead() {
-  const { supabase, user } = await getCtx();
+  const { supabase, userId } = await getCtx();
 
   const { error } = await supabase.rpc("mark_all_notifications_read", {
     p_user_id: userId,
@@ -989,7 +987,7 @@ export async function markAllNotificationsRead() {
 }
 
 export async function deleteNotification(notificationId: string) {
-  const { supabase, user } = await getCtx();
+  const { supabase, userId } = await getCtx();
 
   const { error } = await supabase
     .from("notifications")
@@ -1008,7 +1006,7 @@ export async function deleteNotification(notificationId: string) {
 export async function getNotificationPreferences(): Promise<NotificationPreferences[]> {
   const ctx = await getAdminCtx();
   if (!ctx.supabase) return [];
-  const { supabase, user, orgId } = ctx;
+  const { supabase, userId, orgId } = ctx;
 
   const { data, error } = await supabase
     .from("notification_preferences")
@@ -1023,7 +1021,7 @@ export async function getNotificationPreferences(): Promise<NotificationPreferen
 }
 
 export async function updateNotificationPreference(input: UpdateNotificationPrefsInput) {
-  const { supabase, user, orgId } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { error } = await supabase
     .from("notification_preferences")

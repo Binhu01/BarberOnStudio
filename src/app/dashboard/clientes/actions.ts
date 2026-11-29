@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import type { Customer, CustomerType, CustomerStatus } from "@/types/crm";
 import {
   createCustomerSchema,
@@ -18,10 +19,6 @@ import {
 
 async function getActiveOrg(supabase: Awaited<ReturnType<typeof createClient>>) {
   const userId = await getUserIdFromHeader();
-
-  if (!user) {
-    return { error: "Usuário não autenticado." };
-  }
 
   const cookieStore = await cookies();
   const activeOrgCookie = cookieStore.get("barber_active_org")?.value;

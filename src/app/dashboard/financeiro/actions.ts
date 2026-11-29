@@ -28,10 +28,9 @@ import {
 async function getCtx() {
   const supabase = requireAdminClient();
   const userId = await getUserIdFromHeader();
-  if (!user) throw new Error("Não autenticado");
   const activeData = await getOrgFromHeader();
   if (!activeData) throw new Error("Nenhuma organização ativa");
-  return { supabase, user, orgId: activeData.org.id };
+  return { supabase, userId, orgId: activeData.org.id };
 }
 
 async function getAdminCtx() {
@@ -79,7 +78,7 @@ export async function getAccountBalance(accountId: string) {
 
 export async function createAccount(input: unknown) {
   const parsed = createAccountSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { data: account, error } = await supabase
     .from("financial_accounts")
@@ -115,7 +114,7 @@ export async function createAccount(input: unknown) {
 
 export async function updateAccount(id: string, input: unknown) {
   const parsed = updateAccountSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { error } = await supabase
     .from("financial_accounts")
@@ -136,7 +135,7 @@ export async function updateAccount(id: string, input: unknown) {
 }
 
 export async function archiveAccount(id: string) {
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   // Check balance before archiving
   const { data: txns } = await supabase
@@ -182,7 +181,7 @@ export async function getCategories(type?: "income" | "expense") {
 
 export async function createCategory(input: unknown) {
   const parsed = createCategorySchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { data, error } = await supabase.from("financial_categories").insert({
     organization_id: orgId,
@@ -199,7 +198,7 @@ export async function createCategory(input: unknown) {
 
 export async function updateCategory(id: string, input: unknown) {
   const parsed = updateCategorySchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { error } = await supabase
     .from("financial_categories")
@@ -219,7 +218,7 @@ export async function updateCategory(id: string, input: unknown) {
 }
 
 export async function archiveCategory(id: string) {
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
   const { error } = await supabase
     .from("financial_categories")
     .update({ is_active: false })
@@ -292,7 +291,7 @@ export async function getReceivableById(id: string) {
 
 export async function createReceivable(input: unknown) {
   const parsed = createReceivableSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { data, error } = await supabase
     .from("receivables")
@@ -318,7 +317,7 @@ export async function createReceivable(input: unknown) {
 
 export async function createInstallmentReceivables(input: unknown) {
   const parsed = installmentReceivableSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const groupId = crypto.randomUUID();
   const baseAmount = Math.trunc((parsed.total_amount / parsed.installments_count) * 100) / 100;
@@ -354,7 +353,7 @@ export async function createInstallmentReceivables(input: unknown) {
 }
 
 export async function cancelReceivable(id: string) {
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { data: current } = await supabase
     .from("receivables")
@@ -437,7 +436,7 @@ export async function getPayableById(id: string) {
 
 export async function createPayable(input: unknown) {
   const parsed = createPayableSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { data, error } = await supabase
     .from("payables")
@@ -462,7 +461,7 @@ export async function createPayable(input: unknown) {
 
 export async function createInstallmentPayables(input: unknown) {
   const parsed = installmentPayableSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const groupId = crypto.randomUUID();
   const baseAmount = Math.trunc((parsed.total_amount / parsed.installments_count) * 100) / 100;
@@ -497,7 +496,7 @@ export async function createInstallmentPayables(input: unknown) {
 }
 
 export async function cancelPayable(id: string) {
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { data: current } = await supabase
     .from("payables")
@@ -528,7 +527,7 @@ export async function cancelPayable(id: string) {
 
 export async function registerInboundPayment(input: unknown) {
   const parsed = registerPaymentSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { data, error } = await supabase.rpc("register_payment", {
     p_org_id: orgId,
@@ -551,7 +550,7 @@ export async function registerInboundPayment(input: unknown) {
 
 export async function registerOutboundPayment(input: unknown) {
   const parsed = registerPaymentSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { data, error } = await supabase.rpc("register_payment", {
     p_org_id: orgId,
@@ -605,7 +604,7 @@ export async function allocateToPayable(paymentId: string, payableId: string, am
 }
 
 export async function reversePayment(paymentId: string, reason: string) {
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { data, error } = await supabase.rpc("reverse_payment", {
     p_org_id: orgId,
@@ -643,7 +642,7 @@ export async function getPaymentHistory(targetId: string, targetType: "receivabl
 
 export async function transferBetweenAccounts(input: unknown) {
   const parsed = transferSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { data, error } = await supabase.rpc("transfer_between_accounts", {
     p_org_id: orgId,
@@ -665,7 +664,7 @@ export async function transferBetweenAccounts(input: unknown) {
 
 export async function generateReceivablesFromOrder(input: unknown) {
   const parsed = generateFromOrderSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { data, error } = await supabase.rpc("generate_receivables_from_order", {
     p_org_id: orgId,
@@ -976,7 +975,7 @@ export async function closeMonthlyPeriod(params: {
   closing_id: string;
   notes?: string | null;
 }): Promise<{ success: true }> {
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { error } = await supabase
     .from("financial_monthly_closings")
@@ -1005,7 +1004,7 @@ export async function closeMonthlyPeriod(params: {
 }
 
 export async function reopenMonthlyPeriod(closingId: string): Promise<{ success: true }> {
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { error } = await supabase
     .from("financial_monthly_closings")

@@ -26,10 +26,7 @@ import type {
 // ============================================================================
 
 async function getCtx() {
-  const userClient = requireAdminClient();
-  const { data: { user } } = await userClient.auth.getUser();
-  if (!user) throw new Error("Não autenticado");
-
+  const userId = await getUserIdFromHeader();
   const adminClient = requireAdminClient();
 
   const { data: membership } = await adminClient
@@ -40,7 +37,7 @@ async function getCtx() {
     .single();
   if (!membership) throw new Error("Organização não encontrada");
 
-  return { supabase: adminClient, user, orgId: membership.organization_id };
+  return { supabase: adminClient, userId, orgId: membership.organization_id };
 }
 
 function reval() {
@@ -170,9 +167,7 @@ export async function getSuppliers(filters?: {
   const supabase = createAdminClient();
   if (!supabase) return { suppliers: [], total: 0, page: filters?.page ?? 1, perPage: filters?.perPage ?? 20 };
 
-  const userClient = requireAdminClient();
-  const { data: { user } } = await userClient.auth.getUser();
-  if (!user) return { suppliers: [], total: 0, page: filters?.page ?? 1, perPage: filters?.perPage ?? 20 };
+  const userId = await getUserIdFromHeader();
 
   const { data: membership } = await supabase
     .from("memberships")
@@ -217,9 +212,7 @@ export async function getSupplierById(id: string) {
   const supabase = createAdminClient();
   if (!supabase) return null;
 
-  const userClient = requireAdminClient();
-  const { data: { user } } = await userClient.auth.getUser();
-  if (!user) return null;
+  const userId = await getUserIdFromHeader();
 
   const { data: membership } = await supabase
     .from("memberships")
@@ -261,7 +254,7 @@ export async function getSupplierById(id: string) {
 
 export async function createSupplier(input: unknown) {
   const parsed = createSupplierSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { data, error } = await supabase
     .from("suppliers")
@@ -280,7 +273,7 @@ export async function createSupplier(input: unknown) {
 
 export async function updateSupplier(id: string, input: unknown) {
   const parsed = updateSupplierSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { error } = await supabase
     .from("suppliers")
@@ -298,7 +291,7 @@ export async function updateSupplier(id: string, input: unknown) {
 }
 
 export async function archiveSupplier(id: string) {
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   // Archive supplier (preserve history regardless of existing orders)
   const { error } = await supabase
@@ -435,9 +428,7 @@ export async function getPurchaseOrders(filters?: {
   const supabase = createAdminClient();
   if (!supabase) return { orders: [], total: 0, page: filters?.page ?? 1, perPage: filters?.perPage ?? 20 };
 
-  const userClient = requireAdminClient();
-  const { data: { user } } = await userClient.auth.getUser();
-  if (!user) return { orders: [], total: 0, page: filters?.page ?? 1, perPage: filters?.perPage ?? 20 };
+  const userId = await getUserIdFromHeader();
 
   const { data: membership } = await supabase
     .from("memberships")
@@ -480,9 +471,7 @@ export async function getPurchaseOrderById(id: string): Promise<PurchaseOrderWit
   const supabase = createAdminClient();
   if (!supabase) return null as unknown as PurchaseOrderWithItems;
 
-  const userClient = requireAdminClient();
-  const { data: { user } } = await userClient.auth.getUser();
-  if (!user) return null as unknown as PurchaseOrderWithItems;
+  const userId = await getUserIdFromHeader();
 
   const { data: membership } = await supabase
     .from("memberships")
@@ -521,7 +510,7 @@ export async function getPurchaseOrderById(id: string): Promise<PurchaseOrderWit
 
 export async function createPurchaseOrder(input: unknown) {
   const parsed = createPurchaseOrderSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   // Get next purchase number atomically
   const { data: numResult, error: numError } = await supabase.rpc("next_purchase_number", { p_org_id: orgId });
@@ -603,7 +592,7 @@ export async function createPurchaseOrder(input: unknown) {
 }
 
 export async function approvePurchaseOrder(id: string) {
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   // Atomic update: only succeeds if status is still 'draft' (prevents TOCTOU race)
   const { error, count } = await supabase
@@ -624,7 +613,7 @@ export async function approvePurchaseOrder(id: string) {
 }
 
 export async function sendPurchaseOrder(id: string) {
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   // Atomic update: only succeeds if status is 'approved' or 'draft' (prevents TOCTOU race)
   // Note: auto-approving drafts on send is intentional per business rule
@@ -654,7 +643,7 @@ export async function sendPurchaseOrder(id: string) {
 }
 
 export async function cancelPurchaseOrder(id: string, reason?: string) {
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   // Read current state for audit metadata and to determine cancellation type
   const { data: po } = await supabase
@@ -706,7 +695,7 @@ export async function cancelPurchaseOrder(id: string, reason?: string) {
 
 export async function confirmGoodsReceipt(input: unknown) {
   const parsed = confirmReceiptSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   // Validate PO exists and is in a receivable state
   const { data: po } = await supabase
@@ -890,7 +879,7 @@ export async function getGoodsReceiptById(id: string): Promise<GoodsReceiptWithI
 
 export async function generatePayableFromPurchase(input: unknown) {
   const parsed = generatePayableFromPurchaseSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   // Get PO and supplier info
   const { data: po } = await supabase
@@ -995,7 +984,7 @@ export async function generatePayableFromPurchase(input: unknown) {
 
 export async function updateProductCostFromPurchase(input: unknown) {
   const parsed = updateProductCostSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   // Update cost on product or variant
   if (parsed.variant_id) {
@@ -1031,9 +1020,7 @@ export async function getPurchasesDashboard(): Promise<PurchasesDashboardStats> 
   const supabase = createAdminClient();
   if (!supabase) return null as unknown as PurchasesDashboardStats;
 
-  const userClient = requireAdminClient();
-  const { data: { user } } = await userClient.auth.getUser();
-  if (!user) return null as unknown as PurchasesDashboardStats;
+  const userId = await getUserIdFromHeader();
 
   const { data: membership } = await supabase
     .from("memberships")
@@ -1149,9 +1136,7 @@ export async function getPurchasesBySupplier(dateRange: { from: string; to: stri
   const supabase = createAdminClient();
   if (!supabase) return [];
 
-  const userClient = requireAdminClient();
-  const { data: { user } } = await userClient.auth.getUser();
-  if (!user) return [];
+  const userId = await getUserIdFromHeader();
 
   const { data: membership } = await supabase
     .from("memberships")
@@ -1197,9 +1182,7 @@ export async function getPurchasesByPeriod(dateRange: { from: string; to: string
   const supabase = createAdminClient();
   if (!supabase) return [];
 
-  const userClient = requireAdminClient();
-  const { data: { user } } = await userClient.auth.getUser();
-  if (!user) return [];
+  const userId = await getUserIdFromHeader();
 
   const { data: membership } = await supabase
     .from("memberships")
@@ -1239,9 +1222,7 @@ export async function getMostPurchasedProducts(dateRange: { from: string; to: st
   const supabase = createAdminClient();
   if (!supabase) return [];
 
-  const userClient = requireAdminClient();
-  const { data: { user } } = await userClient.auth.getUser();
-  if (!user) return [];
+  const userId = await getUserIdFromHeader();
 
   const { data: membership } = await supabase
     .from("memberships")

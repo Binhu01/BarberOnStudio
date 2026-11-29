@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import { cookies } from "next/headers";
 import type {
   Lead,
@@ -72,13 +73,7 @@ export async function getLeads(params: {
   page?: number;
   pageSize?: number;
 }) {
-  const supabaseUser = requireAdminClient();
-  const {
-    data: { user },
-  } = await supabaseUser.auth.getUser();
-
-  if (!user) throw new Error("Not authenticated");
-
+  const userId = await getUserIdFromHeader();
   const orgId = await getActiveOrgId(userId);
   const supabase = createAdminClient();
   if (!supabase) return { leads: [], total: 0, page: params.page ?? 1, pageSize: params.pageSize ?? 20 };
@@ -144,13 +139,7 @@ export async function getLeads(params: {
  * Get leads grouped by pipeline stage for Kanban board display.
  */
 export async function getLeadsByStage(pipelineId: string) {
-  const supabaseUser = requireAdminClient();
-  const {
-    data: { user },
-  } = await supabaseUser.auth.getUser();
-
-  if (!user) throw new Error("Not authenticated");
-
+  const userId = await getUserIdFromHeader();
   const orgId = await getActiveOrgId(userId);
   const supabase = createAdminClient();
   if (!supabase) return [];
@@ -191,13 +180,7 @@ export async function getLeadsByStage(pipelineId: string) {
  * Fetch the default pipeline and its stages for the active organization.
  */
 export async function getPipelineAndStages() {
-  const supabaseUser = requireAdminClient();
-  const {
-    data: { user },
-  } = await supabaseUser.auth.getUser();
-
-  if (!user) throw new Error("Not authenticated");
-
+  const userId = await getUserIdFromHeader();
   const orgId = await getActiveOrgId(userId);
   const supabase = createAdminClient();
   if (!supabase) return null as any;
@@ -231,13 +214,7 @@ export async function getPipelineAndStages() {
  * Fetch a single lead by ID with stage info.
  */
 export async function getLeadById(id: string) {
-  const supabaseUser = requireAdminClient();
-  const {
-    data: { user },
-  } = await supabaseUser.auth.getUser();
-
-  if (!user) throw new Error("Not authenticated");
-
+  const userId = await getUserIdFromHeader();
   const orgId = await getActiveOrgId(userId);
   const supabase = createAdminClient();
   if (!supabase) return null as any;
@@ -265,9 +242,6 @@ export async function createLead(data: CreateLeadInput) {
 
   const supabase = requireAdminClient();
   const userId = await getUserIdFromHeader();
-
-  if (!user) return { error: "Not authenticated" };
-
   const orgId = await getActiveOrgId(userId);
 
   // Resolve default pipeline (use admin client to bypass RLS on reads)
@@ -313,9 +287,6 @@ export async function updateLead(id: string, data: UpdateLeadInput) {
 
   const supabase = requireAdminClient();
   const userId = await getUserIdFromHeader();
-
-  if (!user) return { error: "Not authenticated" };
-
   const orgId = await getActiveOrgId(userId);
 
   // Verify lead belongs to user's org (use admin client to bypass RLS on reads)
@@ -349,9 +320,6 @@ export async function updateLead(id: string, data: UpdateLeadInput) {
 export async function moveLeadStage(leadId: string, newStageId: string) {
   const supabase = requireAdminClient();
   const userId = await getUserIdFromHeader();
-
-  if (!user) return { error: "Not authenticated" };
-
   const orgId = await getActiveOrgId(userId);
 
   // Use admin client for reads to bypass RLS
@@ -401,9 +369,6 @@ export async function moveLeadStage(leadId: string, newStageId: string) {
 export async function archiveLead(id: string) {
   const supabase = requireAdminClient();
   const userId = await getUserIdFromHeader();
-
-  if (!user) return { error: "Not authenticated" };
-
   const orgId = await getActiveOrgId(userId);
 
   // Use admin client for reads to bypass RLS

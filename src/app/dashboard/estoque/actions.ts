@@ -31,10 +31,9 @@ async function getCtx() {
   const supabase = requireAdminClient();
   const admin = requireAdminClient();
   const userId = await getUserIdFromHeader();
-  if (!user) throw new Error("Não autenticado");
   const activeData = await getOrgFromHeader();
   if (!activeData) throw new Error("Nenhuma organização ativa");
-  return { supabase, admin, user, orgId: activeData.org.id };
+  return { supabase, admin, userId, orgId: activeData.org.id };
 }
 
 // ============================================================================
@@ -186,7 +185,7 @@ export async function getInventoryBalances(warehouseId?: string) {
 
 export async function recordStockEntry(input: StockEntryInput) {
   const parsed = stockEntrySchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   // Verify product tracks inventory
   const { data: product } = await supabase
@@ -220,7 +219,7 @@ export async function recordStockEntry(input: StockEntryInput) {
 
 export async function recordStockExit(input: StockExitInput) {
   const parsed = stockExitSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { data: product } = await supabase
     .from("products")
@@ -270,7 +269,7 @@ export async function recordStockExit(input: StockExitInput) {
 
 export async function recordStockAdjustment(input: StockAdjustmentInput) {
   const parsed = stockAdjustmentSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   // Get current on-hand quantity
   const { data: balance } = await supabase
@@ -311,7 +310,7 @@ export async function recordStockAdjustment(input: StockAdjustmentInput) {
 
 export async function transferStock(input: StockTransferInput) {
   const parsed = stockTransferSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   if (parsed.source_warehouse_id === parsed.destination_warehouse_id) {
     throw new Error("Depósitos de origem e destino devem ser diferentes");

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 import type {
  SubscriptionPlan,
  SubscriptionPlanVersion,
@@ -32,7 +33,6 @@ async function getCtx() {
  const supabase = requireAdminClient();
  const adminSupabase = requireAdminClient();
  const userId = await getUserIdFromHeader();
- if (!user) throw new Error("Não autenticado");
 
  // Usar admin client para evitar recursão infinita RLS na tabela memberships
  const { data: membership } = await adminSupabase
@@ -43,7 +43,7 @@ async function getCtx() {
  .single();
  if (!membership) throw new Error("Organização não encontrada");
 
- return { supabase, user, orgId: membership.organization_id, role: membership.role };
+ return { supabase, userId, orgId: membership.organization_id, role: membership.role };
 }
 
 async function getPlatformAdminCtx() {
@@ -344,7 +344,7 @@ export async function getMyUsageSummary(): Promise<UsageSummary[]> {
 // ============================================================================
 
 export async function requestPlanChange(input: RequestPlanChangeInput) {
- const { supabase, user, orgId, role } = await getCtx();
+ const { supabase, userId, orgId, role } = await getCtx();
 
  if (!["OWNER", "ADMIN"].includes(role)) {
  throw new Error("Apenas proprietários e administradores podem alterar o plano.");
@@ -430,7 +430,7 @@ export async function requestPlanChange(input: RequestPlanChangeInput) {
 // ============================================================================
 
 export async function createSupportTicket(input: CreateSupportTicketInput) {
- const { supabase, user, orgId } = await getCtx();
+ const { supabase, userId, orgId } = await getCtx();
 
  const { error } = await supabase.from("support_tickets").insert({
  organization_id: orgId,
@@ -560,7 +560,7 @@ export async function getAllPlans(): Promise<PlanWithCurrentVersion[]> {
 }
 
 export async function createPlan(input: CreatePlanInput) {
- const { supabase, user } = await getPlatformAdminCtx();
+ const { supabase, userId } = await getPlatformAdminCtx();
 
  // Create plan
  const { data: plan, error: planError } = await supabase
@@ -621,7 +621,7 @@ export async function createPlan(input: CreatePlanInput) {
 }
 
 export async function updatePlan(planId: string, input: UpdatePlanInput) {
- const { supabase, user } = await getPlatformAdminCtx();
+ const { supabase, userId } = await getPlatformAdminCtx();
 
  const updateData: Record<string, unknown> = {};
  if (input.name !== undefined) updateData.name = input.name;
@@ -649,7 +649,7 @@ export async function updatePlan(planId: string, input: UpdatePlanInput) {
 }
 
 export async function createPlanVersion(input: CreatePlanVersionInput) {
- const { supabase, user } = await getPlatformAdminCtx();
+ const { supabase, userId } = await getPlatformAdminCtx();
 
  // Get next version number
  const { data: latest } = await supabase
@@ -805,7 +805,7 @@ export async function adminUpdateTicketStatus(
  status: string,
  assignedAdminId?: string | null,
 ) {
- const { supabase, user } = await getPlatformAdminCtx();
+ const { supabase, userId } = await getPlatformAdminCtx();
 
  const updateData: Record<string, unknown> = { status };
  if (assignedAdminId !== undefined) updateData.assigned_admin_id = assignedAdminId;

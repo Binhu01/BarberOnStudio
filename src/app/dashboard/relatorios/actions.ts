@@ -34,11 +34,15 @@ import type {
 async function getCtx() {
   const supabase = createAdminClient();
   if (!supabase) return null;
-  const userId = await getUserIdFromHeader();
-  if (!user) return null;
+  let userId: string;
+  try {
+    userId = await getUserIdFromHeader();
+  } catch {
+    return null;
+  }
   const activeData = await getOrgFromHeader();
   if (!activeData) return null;
-  return { supabase, user, orgId: activeData.org.id };
+  return { supabase, userId, orgId: activeData.org.id };
 }
 
 // ============================================================================

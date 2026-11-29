@@ -21,10 +21,9 @@ async function getCtx() {
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const userId = await getUserIdFromHeader();
-  if (!user) throw new Error("Não autenticado");
   const activeData = await getOrgFromHeader();
   if (!activeData) throw new Error("Nenhuma organização ativa");
-  return { supabase: adminSupabase, user, orgId: activeData.org.id };
+  return { supabase: adminSupabase, userId, orgId: activeData.org.id };
 }
 
 // ============================================================================

@@ -44,13 +44,11 @@ import {
 } from "./schemas";
 
 async function getCtx() {
-  const userClient = requireAdminClient();
-  const { data: { user } } = await userClient.auth.getUser();
-  if (!user) throw new Error("Não autenticado");
+  const userId = await getUserIdFromHeader();
   const activeData = await getOrgFromHeader();
   if (!activeData) throw new Error("Nenhuma organização ativa");
   const supabase = requireAdminClient();
-  return { supabase, user, orgId: activeData.org.id, membership: activeData.org.membership };
+  return { supabase, userId, orgId: activeData.org.id, membership: activeData.org.membership };
 }
 
 function reval() {
@@ -249,7 +247,7 @@ export async function getMemberById(membershipId: string) {
 
 export async function updateMemberProfile(membershipId: string, input: UpdateMemberProfileInput) {
   const parsed = updateMemberProfileSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
   await requirePermission("team.edit_profile");
 
   // Verify membership belongs to this org
@@ -289,7 +287,7 @@ export async function updateMemberProfile(membershipId: string, input: UpdateMem
 
 export async function updateMemberRole(membershipId: string, input: UpdateMemberRoleInput) {
   const parsed = updateMemberRoleSchema.parse(input);
-  const { supabase, orgId, user, membership } = await getCtx();
+  const { supabase, userId, orgId, membership } = await getCtx();
   await requirePermission("team.edit_role");
 
   // Get target member
@@ -341,7 +339,7 @@ export async function updateMemberRole(membershipId: string, input: UpdateMember
 }
 
 export async function suspendMember(membershipId: string) {
-  const { supabase, orgId, user, membership } = await getCtx();
+  const { supabase, userId, orgId, membership } = await getCtx();
   await requirePermission("team.suspend");
 
   const { data: target } = await supabase
@@ -374,7 +372,7 @@ export async function suspendMember(membershipId: string) {
 }
 
 export async function reactivateMember(membershipId: string) {
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
   await requirePermission("team.suspend");
 
   const { error } = await supabase
@@ -398,7 +396,7 @@ export async function reactivateMember(membershipId: string) {
 }
 
 export async function removeMember(membershipId: string) {
-  const { supabase, orgId, user, membership } = await getCtx();
+  const { supabase, userId, orgId, membership } = await getCtx();
   await requirePermission("team.remove");
 
   const { data: target } = await supabase
@@ -462,7 +460,7 @@ export async function getDepartments() {
 
 export async function createDepartment(input: CreateDepartmentInput) {
   const parsed = createDepartmentSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
   await requirePermission("departments.manage");
 
   const { data, error } = await supabase
@@ -487,7 +485,7 @@ export async function createDepartment(input: CreateDepartmentInput) {
 
 export async function updateDepartment(id: string, input: UpdateDepartmentInput) {
   const parsed = updateDepartmentSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
   await requirePermission("departments.manage");
 
   const { error } = await supabase
@@ -511,7 +509,7 @@ export async function updateDepartment(id: string, input: UpdateDepartmentInput)
 }
 
 export async function archiveDepartment(id: string) {
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
   await requirePermission("departments.manage");
 
   // Check for active members
@@ -592,7 +590,7 @@ export async function getInvitations(status?: "pending" | "accepted" | "revoked"
 
 export async function createInvitation(input: CreateInvitationInput) {
   const parsed = createInvitationSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
   await requirePermission("team.invite");
 
   // Check if email already a member
@@ -678,7 +676,7 @@ export async function createInvitation(input: CreateInvitationInput) {
 }
 
 export async function revokeInvitation(invitationId: string) {
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
   await requirePermission("team.invite");
 
   const { error } = await supabase
@@ -760,7 +758,7 @@ export async function getRolePermissions(roleId: string) {
 
 export async function createCustomRole(input: CreateCustomRoleInput) {
   const parsed = createCustomRoleSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
   await requirePermission("roles.manage");
 
   // Create role
@@ -803,7 +801,7 @@ export async function createCustomRole(input: CreateCustomRoleInput) {
 
 export async function updateRolePermissions(roleId: string, input: UpdateRolePermissionsInput) {
   const parsed = updateRolePermissionsSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
   await requirePermission("roles.manage");
 
   // Verify role is not a system role
@@ -851,7 +849,7 @@ export async function updateRolePermissions(roleId: string, input: UpdateRolePer
 
 export async function updateMemberPermissions(membershipId: string, input: UpdateMemberPermissionsInput) {
   const parsed = updateMemberPermissionsSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
   await requirePermission("roles.manage");
 
   // Remove existing overrides
@@ -901,7 +899,7 @@ export async function updateMemberPermissions(membershipId: string, input: Updat
 }
 
 export async function resetMemberPermissions(membershipId: string) {
-  const { supabase, orgId, user } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
   await requirePermission("roles.manage");
 
   const { error } = await supabase
@@ -968,7 +966,7 @@ export async function getApprovalRequests(status?: string): Promise<ApprovalRequ
 
 export async function createApprovalRequest(input: CreateApprovalRequestInput) {
   const parsed = createApprovalRequestSchema.parse(input);
-  const { supabase, orgId, user, membership } = await getCtx();
+  const { supabase, userId, orgId, membership } = await getCtx();
 
   // Only OWNERs can create approval requests
   if (membership.role !== "OWNER") throw new Error("Apenas proprietários podem criar solicitações de aprovação");
@@ -1031,7 +1029,7 @@ export async function createApprovalRequest(input: CreateApprovalRequestInput) {
 
 export async function voteOnApproval(requestId: string, input: VoteOnApprovalInput) {
   const parsed = voteOnApprovalSchema.parse(input);
-  const { supabase, orgId, user, membership } = await getCtx();
+  const { supabase, userId, orgId, membership } = await getCtx();
 
   if (membership.role !== "OWNER") throw new Error("Apenas proprietários podem votar");
 
@@ -1081,7 +1079,7 @@ export async function voteOnApproval(requestId: string, input: VoteOnApprovalInp
 }
 
 export async function cancelApprovalRequest(requestId: string) {
-  const { supabase, orgId, user, membership } = await getCtx();
+  const { supabase, userId, orgId, membership } = await getCtx();
 
   if (membership.role !== "OWNER") throw new Error("Apenas proprietários podem cancelar solicitações");
 

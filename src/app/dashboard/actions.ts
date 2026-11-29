@@ -3,15 +3,12 @@
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
+import { getUserIdFromHeader } from "@/lib/auth-user";
 
 export async function switchOrganization(organizationId: string) {
   const supabase = requireAdminClient();
 
   const userId = await getUserIdFromHeader();
-
-  if (!user) {
-    return { error: "Usuário não autenticado." };
-  }
 
   // Verify membership — tenta admin client primeiro, fallback para anon
   let membership: { id: string } | null = null;
