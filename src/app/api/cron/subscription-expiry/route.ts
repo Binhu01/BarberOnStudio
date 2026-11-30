@@ -77,7 +77,7 @@ async function handleExpiryCheck(request: Request) {
         current_period_end,
         auto_renew,
         subscription_plan_id,
-        customer:customer_profile_id(full_name, phone, email),
+        customer:customer_profile_id(full_name),
         plan:subscription_plan_id(name, price)
       `
       )
@@ -85,7 +85,13 @@ async function handleExpiryCheck(request: Request) {
       .gte("current_period_end", todayStr)
       .lte("current_period_end", thresholdStr);
 
-    if (queryError) throw queryError;
+    if (queryError) {
+      throw new Error(
+        typeof queryError === "object" && queryError !== null && "message" in queryError
+          ? String((queryError as { message: unknown }).message)
+          : JSON.stringify(queryError)
+      );
+    }
 
     let adminNotificationsCreated = 0;
     let customerNotificationsCreated = 0;
@@ -102,8 +108,19 @@ async function handleExpiryCheck(request: Request) {
 
       const customerData = sub.customer as any;
       const customerName = customerData?.full_name ?? "Cliente";
-      const customerPhone = customerData?.phone ?? null;
-      const customerEmail = customerData?.email ?? null;
+
+      // Buscar phone/email da tabela customers (o join só retorna full_name)
+      let customerPhone: string | null = null;
+      let customerEmail: string | null = null;
+      if (sub.customer_profile_id) {
+        const { data: custRow } = await supabase
+          .from("customers")
+          .select("phone, email")
+          .eq("id", sub.customer_profile_id)
+          .maybeSingle();
+        customerPhone = custRow?.phone ?? null;
+        customerEmail = custRow?.email ?? null;
+      }
       const planData = sub.plan as any;
       const planName = planData?.name ?? "Plano";
       const planPrice = planData?.price ?? 0;
