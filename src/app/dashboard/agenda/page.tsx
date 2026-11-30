@@ -90,6 +90,7 @@ export default async function AgendaPage() {
   await connection();
 
   const now = new Date();
+  // Mostrar do início do mês atual até 3 meses à frente
   const startDate = new Date(
     now.getFullYear(),
     now.getMonth(),
@@ -97,7 +98,7 @@ export default async function AgendaPage() {
   ).toISOString();
   const endDate = new Date(
     now.getFullYear(),
-    now.getMonth() + 1,
+    now.getMonth() + 4,
     0,
     23,
     59,
@@ -117,10 +118,8 @@ export default async function AgendaPage() {
     })),
   ]);
 
-  const monthName = now.toLocaleDateString("pt-BR", {
-    month: "long",
-    year: "numeric",
-  });
+  const endMonthDate = new Date(now.getFullYear(), now.getMonth() + 3, 0);
+  const periodLabel = `${now.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })} — ${endMonthDate.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}`;
 
   // Group by day
   const groupedByDay = appointments.reduce<
@@ -141,7 +140,7 @@ export default async function AgendaPage() {
             Agenda
           </h1>
           <p className="mt-1 text-sm capitalize text-barber-muted">
-            {monthName}
+            {periodLabel}
           </p>
         </div>
         <Link
@@ -182,7 +181,7 @@ export default async function AgendaPage() {
         <div className="rounded-xl border-2 border-dashed border-barber-border p-12 text-center">
           <CalendarDays className="mx-auto h-12 w-12 text-barber-muted opacity-40" />
           <p className="mt-4 text-sm font-medium text-barber-white">
-            Nenhum agendamento neste mês
+            Nenhum agendamento neste período
           </p>
           <p className="mt-1 text-xs text-barber-muted">
             Crie um agendamento para começar a organizar sua agenda.
