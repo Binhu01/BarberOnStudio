@@ -53,13 +53,17 @@ export function ScheduleManager({
  });
  }
 
- // Initialize all 7 days
- const [schedules, setSchedules] = useState<DaySchedule[]>(
- DAYS_OF_WEEK.map((day) => ({
- day_of_week: day.value,
- ...(scheduleMap.get(day.value) ?? { ...DEFAULT_SCHEDULE, is_working_day: day.value !== 0 }),
- }))
- );
+  // Initialize all 7 days — dias sem registro prévio começam como folga
+  // para evitar upsert acidental de horários padrão inválidos (ex: domingo 00:00/00:00)
+  const [schedules, setSchedules] = useState<DaySchedule[]>(
+    DAYS_OF_WEEK.map((day) => ({
+      day_of_week: day.value,
+      ...(scheduleMap.get(day.value) ?? {
+        ...DEFAULT_SCHEDULE,
+        is_working_day: false, // novo dia sem dados = folga até o usuário marcar
+      }),
+    }))
+  );
 
  function updateDay(dayOfWeek: number, field: keyof DaySchedule, value: any) {
  setSchedules((prev) =>

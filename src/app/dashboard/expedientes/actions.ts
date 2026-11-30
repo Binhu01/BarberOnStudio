@@ -161,7 +161,15 @@ export async function bulkUpsertBarberSchedules(
   if (!org) return [] as any;
   const userId = await getUserIdFromHeader();
 
-  const rows = parsed.schedules.map((s) => ({
+  // Filtrar apenas dias de trabalho válidos (end_time > start_time já validado pelo Zod)
+  // Dias com is_working_day=false NÃO devem ser upsertados — são deletados separadamente
+  const workingSchedules = parsed.schedules.filter((s) => s.is_working_day);
+
+  if (workingSchedules.length === 0) {
+    throw new Error("Configure pelo menos um dia de trabalho");
+  }
+
+  const rows = workingSchedules.map((s) => ({
     organization_id: org.id,
     membership_id: membershipId,
     day_of_week: s.day_of_week,
@@ -169,7 +177,7 @@ export async function bulkUpsertBarberSchedules(
     end_time: s.end_time,
     lunch_start: s.lunch_start ?? null,
     lunch_end: s.lunch_end ?? null,
-    is_working_day: s.is_working_day,
+    is_working_day: true,
   }));
 
   const { error } = await supabase.from("barber_schedules").upsert(rows, {
