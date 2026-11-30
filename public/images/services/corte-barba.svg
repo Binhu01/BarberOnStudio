@@ -1,27 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
-  <defs>
-    <linearGradient id="bg2" x1="0" y1="0" x2="400" y2="300" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1a1a2e"/>
-      <stop offset="100%" stop-color="#16213e"/>
-    </linearGradient>
-    <linearGradient id="gold2" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#d4a853"/>
-      <stop offset="100%" stop-color="#f0c674"/>
-    </linearGradient>
-  </defs>
-  <rect width="400" height="300" fill="url(#bg2)" rx="16"/>
-  <!-- Scissors + Razor -->
-  <g transform="translate(150,120) scale(2.2)" stroke="url(#gold2)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
-    <circle cx="-10" cy="8" r="5"/>
-    <circle cx="10" cy="8" r="5"/>
-    <line x1="-6" y1="4" x2="6" y2="-14"/>
-    <line x1="6" y1="4" x2="-6" y2="-14"/>
-  </g>
-  <g transform="translate(250,120) scale(2.2)" stroke="url(#gold2)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
-    <rect x="-8" y="-12" width="16" height="24" rx="3"/>
-    <line x1="0" y1="12" x2="0" y2="20"/>
-    <line x1="-6" y1="20" x2="6" y2="20"/>
-  </g>
-  <text x="200" y="240" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" font-size="20" fill="#f0c674" letter-spacing="3">CORTE &amp; BARBA</text>
-  <text x="200" y="268" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="400" font-size="13" fill="#8899aa" letter-spacing="1">COMPLETO &amp; REFINADO</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+ <defs>
+ <linearGradient id="cb-bg" x1="0" y1="0" x2="400" y2="300" gradientUnits="userSpaceOnUse">
+ <stop offset="0%" stop-color="#1e293b"/>
+ <stop offset="100%" stop-color="#0f172a"/>
+ </linearGradient>
+ <linearGradient id="cb-gold" x1="0" y1="0" x2="1" y2="1">
+ <stop offset="0%" stop-color="#f59e0b"/>
+ <stop offset="100%" stop-color="#fbbf24"/>
+ </linearGradient>
+ </defs>
+ <rect width="400" height="300" fill="url(#cb-bg)" rx="16"/>
+ <!-- Scissors + Razor -->
+ <g transform="translate(160,115) scale(3.5)" stroke="url(#cb-gold)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+ <circle cx="-8" cy="6" r="4.5" fill="#f59e0b" fill-opacity="0.2"/>
+ <circle cx="8" cy="6" r="4.5" fill="#f59e0b" fill-opacity="0.2"/>
+ <line x1="-5" y1="3" x2="5" y2="-12"/>
+ <line x1="5" y1="3" x2="-5" y2="-12"/>
+ </g>
+ <g transform="translate(250,120) scale(3.5)" stroke="url(#cb-gold)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+ <rect x="-6" y="-14" width="12" height="28" rx="2" fill="#f59e0b" fill-opacity="0.15"/>
+ <line x1="-6" y1="-4" x2="6" y2="-4"/>
+ <line x1="0" y1="-14" x2="0" y2="-8"/>
+ </g>
+ <text x="200" y="230" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="800" font-size="24" fill="#fbbf24" letter-spacing="3">CORTE &amp; BARBA</text>
+ <text x="200" y="260" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="500" font-size="14" fill="#94a3b8" letter-spacing="2">COMBO CLÁSSICO</text>
 </svg>

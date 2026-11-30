@@ -1,27 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
   <defs>
-    <linearGradient id="bg3" x1="0" y1="0" x2="400" y2="300" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1a1a2e"/>
-      <stop offset="100%" stop-color="#16213e"/>
+    <linearGradient id="trat-bg" x1="0" y1="0" x2="400" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
     </linearGradient>
-    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#2dd4bf"/>
+    <linearGradient id="trat-teal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#14b8a6"/>
       <stop offset="100%" stop-color="#5eead4"/>
     </linearGradient>
   </defs>
-  <rect width="400" height="300" fill="url(#bg3)" rx="16"/>
-  <!-- Water drop / hydration -->
-  <g transform="translate(200,120) scale(3)" stroke="url(#teal)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">
-    <path d="M0,-18 C-8,-6 -12,2 -12,8 C-12,15 -7,20 0,20 C7,20 12,15 12,8 C12,2 8,-6 0,-18Z"/>
-    <path d="M-4,8 Q0,4 4,8" opacity="0.6"/>
+  <rect width="400" height="300" fill="url(#trat-bg)" rx="16"/>
+  <g transform="translate(200,110) scale(4)" stroke="url(#trat-teal)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M0,-18 C-12,0 -14,10 -14,14 C-14,22 -8,26 0,26 C8,26 14,22 14,14 C14,10 12,0 0,-18Z" fill="#14b8a6" fill-opacity="0.2"/>
+    <path d="M-4,14 Q0,10 4,14" opacity="0.6"/>
   </g>
-  <!-- Sparkles -->
-  <g fill="#5eead4" opacity="0.5">
-    <circle cx="130" cy="90" r="2"/>
-    <circle cx="270" cy="85" r="2.5"/>
-    <circle cx="150" cy="160" r="1.5"/>
-    <circle cx="250" cy="155" r="2"/>
-  </g>
-  <text x="200" y="240" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" font-size="20" fill="#5eead4" letter-spacing="3">TRATAMENTOS</text>
-  <text x="200" y="268" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="400" font-size="13" fill="#8899aa" letter-spacing="1">CUIDADO &amp; RENOVACAO</text>
+  <text x="200" y="230" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="800" font-size="24" fill="#5eead4" letter-spacing="3">TRATAMENTOS</text>
+  <text x="200" y="260" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="500" font-size="14" fill="#94a3b8" letter-spacing="2">HIDRATAÇÃO &amp; CUIDADO</text>
 </svg>
