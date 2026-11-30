@@ -39,6 +39,22 @@ interface LandingBookingWidgetProps {
 
 type Step = "services" | "datetime" | "summary" | "info";
 
+// Mapeia nomes de serviços para categorias de imagem SVG
+function getServiceCategoryImage(serviceName: string): string {
+  const name = serviceName.toLowerCase();
+  if (name.includes("club on") || name.includes("club")) return "/images/services/clubes.svg";
+  if (name.includes("reflexo") || name.includes("alisamento") || name.includes("progressiva")) return "/images/services/quimica.svg";
+  if ((name.includes("barba") && (name.includes("corte") || name.includes("cabelo"))) || name.includes("corte + barba") || name.includes("cabelo e barba")) {
+    if (name.includes("alisamento") || name.includes("progressiva") || name.includes("pigmentacao")) return "/images/services/combos.svg";
+    return "/images/services/corte-barba.svg";
+  }
+  if (name.includes("hidratacao") || name.includes("limpeza") || name.includes("pigmentacao") || name.includes("sobrancelha")) return "/images/services/tratamentos.svg";
+  if (name.includes("corte") && !name.includes("barba") && !name.includes("alisamento") && !name.includes("progressiva") && !name.includes("pigmentacao") && !name.includes("hidratacao") && !name.includes("limpeza")) return "/images/services/corte.svg";
+  // Combos com múltiplos serviços
+  if (name.includes("+") && name.split("+").length >= 3) return "/images/services/combos.svg";
+  return "/images/services/corte.svg";
+}
+
 // =============================================================================
 // COMPONENT
 // =============================================================================
@@ -295,27 +311,39 @@ export function LandingBookingWidget({
           <p className="text-bo-gray">Nenhum serviço disponível no momento.</p>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {services.map((svc) => (
-              <button
-                key={svc.id}
-                onClick={() => openWithService(svc)}
-                className="group flex items-center justify-between rounded-xl border border-bo-border bg-[#383838] p-4 text-left transition-all hover:border-bo-blue/50 hover:bg-[#424242]"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-bold text-white">{svc.name}</p>
-                  <div className="mt-1 flex items-center gap-1.5 text-xs text-[#BDBDBD]">
-                    <Clock className="h-3.5 w-3.5" />
-                    <span>{svc.duration_minutes} min</span>
+            {services.map((svc) => {
+              const categoryImage = getServiceCategoryImage(svc.name);
+              return (
+                <button
+                  key={svc.id}
+                  onClick={() => openWithService(svc)}
+                  className="group flex items-center gap-3 rounded-xl border border-bo-border bg-[#383838] p-3 text-left transition-all hover:border-bo-blue/50 hover:bg-[#424242]"
+                >
+                  {/* Imagem ilustrativa da categoria */}
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#2A2A2A]">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={categoryImage}
+                      alt={svc.name}
+                      className="h-full w-full object-contain p-1 opacity-80 transition-opacity group-hover:opacity-100"
+                    />
                   </div>
-                </div>
-                <div className="flex flex-col items-end gap-1 pl-3">
-                  <span className="text-sm font-bold text-white">{formatPrice(Number(svc.price))}</span>
-                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#4A4A4A] text-[#9E9E9E] transition-colors group-hover:bg-bo-blue group-hover:text-white">
-                    <Plus className="h-4 w-4" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold text-white">{svc.name}</p>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-[#BDBDBD]">
+                      <Clock className="h-3.5 w-3.5" />
+                      <span>{svc.duration_minutes} min</span>
+                    </div>
                   </div>
-                </div>
-              </button>
-            ))}
+                  <div className="flex flex-col items-end gap-1 pl-1">
+                    <span className="text-sm font-bold text-white">{formatPrice(Number(svc.price))}</span>
+                    <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#4A4A4A] text-[#9E9E9E] transition-colors group-hover:bg-bo-blue group-hover:text-white">
+                      <Plus className="h-4 w-4" />
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         )}
       </div>

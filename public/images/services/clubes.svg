@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+ <defs>
+ <linearGradient id="bg6" x1="0" y1="0" x2="400" y2="300" gradientUnits="userSpaceOnUse">
+ <stop offset="0%" stop-color="#1a1a2e"/>
+ <stop offset="100%" stop-color="#16213e"/>
+ </linearGradient>
+ <linearGradient id="rose" x1="0" y1="0" x2="1" y2="1">
+ <stop offset="0%" stop-color="#f43f5e"/>
+ <stop offset="100%" stop-color="#fb7185"/>
+ </linearGradient>
+ </defs>
+ <rect width="400" height="300" fill="url(#bg6)" rx="16"/>
+ <!-- Shield / membership badge -->
+ <g transform="translate(200,110) scale(2.8)" stroke="url(#rose)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">
+ <path d="M0,-18 L14,-10 L14,4 C14,14 0,22 0,22 C0,22 -14,14 -14,4 L-14,-10 Z"/>
+ <path d="M-5,0 L-2,4 L6,-6" stroke-width="2.5"/>
+ </g>
+ <!-- Sparkle accents -->
+ <g fill="#fb7185" opacity="0.4">
+ <circle cx="115" cy="75" r="2.5"/>
+ <circle cx="285" cy="80" r="2"/>
+ <circle cx="135" cy="175" r="1.8"/>
+ <circle cx="265" cy="170" r="2.2"/>
+ </g>
+ <text x="200" y="240" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" font-size="20" fill="#fb7185" letter-spacing="3">CLUB ON</text>
+ <text x="200" y="268" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="400" font-size="13" fill="#8899aa" letter-spacing="1">MEMBRO EXCLUSIVO</text>
+</svg>

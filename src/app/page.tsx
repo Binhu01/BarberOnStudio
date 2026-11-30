@@ -44,7 +44,7 @@ async function LandingContent() {
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
           <Link href="/" className="flex items-center gap-3 group">
             <Image
-              src="/logo-bo.svg"
+              src="/images/logo-barberon.png"
               alt="Barber On Studio"
               width={120}
               height={36}
@@ -399,12 +399,16 @@ async function LandingContent() {
                 @barberonstudio
               </a>
 
-              {/* QR Code placeholder */}
+              {/* QR Code */}
               <div className="mt-8 flex justify-end">
-                <div className="h-32 w-32 rounded-xl border border-bo-border bg-bo-white p-2">
-                  <div className="flex h-full w-full items-center justify-center rounded-lg bg-bo-black">
-                    <span className="text-[10px] text-bo-gray">QR Code</span>
-                  </div>
+                <div className="h-32 w-32 overflow-hidden rounded-xl border border-bo-border bg-bo-white p-2">
+                  <Image
+                    src="/images/qrcode-instagram.png"
+                    alt="QR Code Instagram @barberonstudio"
+                    width={128}
+                    height={128}
+                    className="h-full w-full rounded-lg object-contain"
+                  />
                 </div>
               </div>
             </div>
@@ -419,7 +423,7 @@ async function LandingContent() {
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-6 px-6 md:flex-row">
           <div className="flex items-center gap-3">
             <Image
-              src="/logo-bo.svg"
+              src="/images/logo-barberon.png"
               alt="Barber On Studio"
               width={100}
               height={30}
