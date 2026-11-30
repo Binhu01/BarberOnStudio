@@ -105,7 +105,8 @@ export default async function AgendaPage() {
     59
   ).toISOString();
 
-  const [appointments, stats] = await Promise.all([
+  // Buscar todos os agendamentos do período e filtrar fora os cancelados/concluídos/no_show
+  const [allAppointments, stats] = await Promise.all([
     getAppointments({ startDate, endDate }),
     getAppointmentStats().catch(() => ({
       today: 0,
@@ -117,6 +118,12 @@ export default async function AgendaPage() {
       revenue_this_month: 0,
     })),
   ]);
+
+  // Filtrar fora agendamentos com status terminal (cancelado, concluído, não compareceu)
+  const TERMINAL_STATUSES = new Set(["cancelled", "completed", "no_show"]);
+  const appointments = allAppointments.filter(
+    (appt) => !TERMINAL_STATUSES.has(appt.status)
+  );
 
   const endMonthDate = new Date(now.getFullYear(), now.getMonth() + 3, 0);
   const periodLabel = `${now.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })} — ${endMonthDate.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}`;
