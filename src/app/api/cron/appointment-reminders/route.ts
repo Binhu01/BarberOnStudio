@@ -50,8 +50,8 @@ interface ReminderWindow {
 }
 
 const REMINDER_WINDOWS: ReminderWindow[] = [
-  { eventType: "appointment_reminder_1h", hoursBefore: 1, windowMinutes: 20 },
-  { eventType: "appointment_reminder_24h", hoursBefore: 24, windowMinutes: 20 },
+  { eventType: "appointment_reminder_1h", hoursBefore: 1, windowMinutes: 1440 },
+  { eventType: "appointment_reminder_24h", hoursBefore: 24, windowMinutes: 1440 },
 ];
 
 /**
