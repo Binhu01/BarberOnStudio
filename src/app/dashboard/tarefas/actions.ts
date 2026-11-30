@@ -1053,7 +1053,10 @@ export async function getActiveMembers() {
     .eq("status", "active")
     .order("profiles(full_name)", { ascending: true });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    console.error("[getActiveMembers] Supabase error:", error.message);
+    return [];
+  }
 
   return (data ?? []).map((row: Record<string, unknown>) => {
     const prof = row.profiles as { id: string; full_name: string | null; email: string; avatar_url: string | null };
