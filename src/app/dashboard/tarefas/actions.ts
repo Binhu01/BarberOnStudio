@@ -138,8 +138,8 @@ async function getAdminCtx() {
     .select("organization_id")
     .eq("user_id", userId)
     .eq("status", "active")
-    .single();
-  if (!membership) throw new Error("Organização não encontrada");
+    .maybeSingle();
+  if (!membership) return { supabase, userId, orgId: null };
 
   return { supabase, userId, orgId: membership.organization_id };
 }
