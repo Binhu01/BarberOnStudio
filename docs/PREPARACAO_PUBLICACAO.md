@@ -1,5 +1,9 @@
 # Correções essenciais — revisão para publicação
 
+Atualização: a aplicação e o banco foram publicados após os passos abaixo.
+Veja o resultado em `PUBLICACAO_2026-12-02.md`. As instruções deste documento
+continuam sendo pré-requisitos para futuras migrações e integrações.
+
 Este conjunto reúne as correções de segurança e funcionamento verificadas no
 ambiente local durante a auditoria. Inclui autorização no servidor, isolamento
 entre organizações, proteção de credenciais, webhooks, integridade de valores,
@@ -23,7 +27,7 @@ Referência: https://vercel.com/docs/project-configuration/git-configuration#git
    As migrações novas usam o prefixo `20261201`/`20261202`. Os testes reconstruíram
    o banco local; não provaram equivalência com o banco atualmente publicado.
 2. Fazer backup e revisar/aplicar apenas as migrações corretivas ausentes no alvo
-   escolhido. Esta entrega não executa migrações remotas.
+   escolhido. A execução de 02/12/2026 consta no relatório de publicação.
 3. Configurar as variáveis do servidor conforme `.env.example`. Chaves secretas
    não podem usar prefixo `NEXT_PUBLIC_`. Conferir revogação/rotação de credenciais
    encontradas no histórico Git pela auditoria; removê-las do código não as revoga.

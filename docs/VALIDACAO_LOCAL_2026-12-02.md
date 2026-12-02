@@ -1,5 +1,9 @@
 # Validação local — 2 de dezembro de 2026
 
+Atualização posterior: a publicação e a reconciliação do banco estão registradas
+em `PUBLICACAO_2026-12-02.md`. Este relatório preserva a cobertura e as limitações
+da etapa de testes local, anterior à autorização para commit e deploy.
+
 Testes em Chrome instalado, Supabase Docker isolado e localhost. Nenhum commit,
 push, deploy, teste em produção, cobrança ou envio externo foi realizado.
 
