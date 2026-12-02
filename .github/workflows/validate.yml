@@ -15,6 +15,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
+      # Root regression tests also exercise the mobile authentication context.
+      - run: npm --prefix apps/mobile ci --ignore-scripts
       - run: npm run type-check
       - run: npm run db:types:check
       - run: npm run lint

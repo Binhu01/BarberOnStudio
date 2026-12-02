@@ -5,7 +5,7 @@ $destinationPath=[System.IO.Path]::GetFullPath($Destination)
 if(Test-Path -LiteralPath $destinationPath){throw 'O destino já existe. Escolha um novo arquivo.'}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $allowedRoots=@('src','apps','supabase','public','docs','scripts','tests','.github')
-$allowedFiles=@('package.json','package-lock.json','AGENTS.md','README.md','next.config.ts','tsconfig.json','eslint.config.mjs','vitest.config.mts','playwright.config.ts','vercel.json','components.json','.gitignore','.env.example')
+$allowedFiles=@('package.json','package-lock.json','AGENTS.md','README.md','next.config.ts','tsconfig.json','tsconfig.build.json','eslint.config.mjs','vitest.config.mts','playwright.config.ts','vercel.json','components.json','.gitignore','.env.example')
 $archive=[System.IO.Compression.ZipFile]::Open($destinationPath,[System.IO.Compression.ZipArchiveMode]::Create)
 try{
  foreach($file in Get-ChildItem -LiteralPath $projectRoot -Recurse -File -Force){
