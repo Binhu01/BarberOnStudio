@@ -1,26 +1,9 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import {
-  Plus,
-  Search,
-  LayoutGrid,
-  List as ListIcon,
-  Filter,
-  MoreHorizontal,
-  Calendar,
-  DollarSign,
-  User,
-  ChevronDown,
-  AlertCircle,
-} from "lucide-react";
+import { Plus, Search, LayoutGrid, List as ListIcon, Filter, MoreHorizontal, Calendar, DollarSign, User, ChevronDown, AlertCircle } from "lucide-react";
 import Link from "next/link";
-import {
-  getLeads,
-  getLeadsByStage,
-  getPipelineAndStages,
-  moveLeadStage,
-} from "./actions";
+import { getLeads, getLeadsByStage, getPipelineAndStages, moveLeadStage } from "./actions";
 import type { LeadWithStage, PipelineStage, Pipeline } from "@/types/crm";
 
 // ---------------------------------------------------------------------------
@@ -142,7 +125,7 @@ export default function LeadsPage() {
   // Data
   const [leads, setLeads] = useState<LeadWithStage[]>([]);
   const [stages, setStages] = useState<PipelineStage[]>([]);
-  const [pipeline, setPipeline] = useState<Pipeline | null>(null);
+  const [, setPipeline] = useState<Pipeline | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Filters

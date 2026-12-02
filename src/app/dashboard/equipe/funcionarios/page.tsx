@@ -1,5 +1,6 @@
 // This page uses dynamic server data
 
+import { checkPermission } from "@/lib/permissions";
 import { connection } from "next/server";
 import Link from "next/link";
 import { Search, Users, MoreHorizontal } from "lucide-react";
@@ -53,14 +54,21 @@ export default async function FuncionariosPage({ searchParams }: PageProps) {
       page,
       perPage: 20,
     }),
-    getDepartments(),
+    (await checkPermission("departments.view")) ? getDepartments() : Promise.resolve([]),
   ]);
 
   const totalPages = Math.max(1, Math.ceil(total / 20));
 
   function buildFilterUrl(overrides: Record<string, string>) {
     const p = new URLSearchParams();
-    const merged = { search, role, department_id: departmentId, status, page: String(page), ...overrides };
+    const merged = {
+      search,
+      role,
+      department_id: departmentId,
+      status,
+      page: String(page),
+      ...overrides,
+    };
     for (const [k, v] of Object.entries(merged)) {
       if (v && v !== "all" && v !== "1") p.set(k, v);
     }
@@ -82,7 +90,11 @@ export default async function FuncionariosPage({ searchParams }: PageProps) {
 
       {/* Filters */}
       <div className="rounded-xl border border-barber-border bg-barber-graphite p-4">
-        <form method="GET" action="/dashboard/equipe/funcionarios" className="grid gap-4 md:grid-cols-4">
+        <form
+          method="GET"
+          action="/dashboard/equipe/funcionarios"
+          className="grid gap-4 md:grid-cols-4"
+        >
           <div>
             <label className="mb-1 block text-xs font-medium text-barber-muted">Buscar</label>
             <div className="relative">
@@ -118,9 +130,13 @@ export default async function FuncionariosPage({ searchParams }: PageProps) {
               className="w-full rounded-lg border border-barber-border px-3 py-2 text-sm focus:border-barber-gold focus:outline-none focus:ring-1 focus:ring-barber-gold"
             >
               <option value="">Todos os departamentos</option>
-              {departments.filter((d) => d.is_active).map((d) => (
-                <option key={d.id} value={d.id}>{d.name}</option>
-              ))}
+              {departments
+                .filter((d) => d.is_active)
+                .map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
             </select>
           </div>
           <div>
@@ -136,11 +152,17 @@ export default async function FuncionariosPage({ searchParams }: PageProps) {
             </select>
           </div>
           <div className="md:col-span-4 flex items-center gap-2">
-            <button type="submit" className="rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-white hover:opacity-90">
+            <button
+              type="submit"
+              className="rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+            >
               Filtrar
             </button>
             {(search || role || departmentId || status) && (
-              <Link href="/dashboard/equipe/funcionarios" className="rounded-lg border border-barber-border px-4 py-2 text-sm font-medium text-barber-light hover:bg-barber-dark/50">
+              <Link
+                href="/dashboard/equipe/funcionarios"
+                className="rounded-lg border border-barber-border px-4 py-2 text-sm font-medium text-barber-light hover:bg-barber-dark/50"
+              >
                 Limpar
               </Link>
             )}
@@ -165,13 +187,27 @@ export default async function FuncionariosPage({ searchParams }: PageProps) {
             <table className="w-full">
               <thead className="border-b border-barber-border bg-barber-dark">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-barber-muted">Membro</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-barber-muted">Cargo</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-barber-muted">Departamento</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-barber-muted">Papel</th>
-                  <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-barber-muted">Status</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-barber-muted">Entrada</th>
-                  <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-barber-muted">Ações</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-barber-muted">
+                    Membro
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-barber-muted">
+                    Cargo
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-barber-muted">
+                    Departamento
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-barber-muted">
+                    Papel
+                  </th>
+                  <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-barber-muted">
+                    Status
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-barber-muted">
+                    Entrada
+                  </th>
+                  <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-barber-muted">
+                    Ações
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-barber-border">
@@ -182,26 +218,38 @@ export default async function FuncionariosPage({ searchParams }: PageProps) {
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-barber-gold/10 text-sm font-semibold text-barber-gold">
                           {m.avatar_url ? (
                             // eslint-disable-next-line @next/next/no-img-element
-                            <img src={m.avatar_url} alt="" className="h-9 w-9 rounded-full object-cover" />
+                            <img
+                              src={m.avatar_url}
+                              alt=""
+                              className="h-9 w-9 rounded-full object-cover"
+                            />
                           ) : (
                             (m.full_name?.[0] ?? m.email[0]).toUpperCase()
                           )}
                         </div>
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-barber-white">{m.full_name ?? "Sem nome"}</p>
+                          <p className="truncate text-sm font-medium text-barber-white">
+                            {m.full_name ?? "Sem nome"}
+                          </p>
                           <p className="truncate text-xs text-barber-muted">{m.email}</p>
                         </div>
                       </div>
                     </td>
                     <td className="px-4 py-3 text-sm text-barber-light">{m.job_title ?? "—"}</td>
-                    <td className="px-4 py-3 text-sm text-barber-light">{m.department_name ?? "—"}</td>
+                    <td className="px-4 py-3 text-sm text-barber-light">
+                      {m.department_name ?? "—"}
+                    </td>
                     <td className="px-4 py-3">
-                      <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${roleColors[m.role] ?? "bg-barber-muted/10 text-barber-muted"}`}>
+                      <span
+                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${roleColors[m.role] ?? "bg-barber-muted/10 text-barber-muted"}`}
+                      >
                         {roleLabels[m.role] ?? m.role}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${statusConfig[m.status]?.className ?? "bg-barber-muted/10 text-barber-muted"}`}>
+                      <span
+                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${statusConfig[m.status]?.className ?? "bg-barber-muted/10 text-barber-muted"}`}
+                      >
                         {statusConfig[m.status]?.label ?? m.status}
                       </span>
                     </td>
@@ -233,12 +281,18 @@ export default async function FuncionariosPage({ searchParams }: PageProps) {
           </p>
           <div className="flex gap-2">
             {page > 1 && (
-              <Link href={buildFilterUrl({ page: String(page - 1) })} className="rounded-lg border border-barber-border px-3 py-1.5 text-sm font-medium text-barber-light hover:bg-barber-dark/50">
+              <Link
+                href={buildFilterUrl({ page: String(page - 1) })}
+                className="rounded-lg border border-barber-border px-3 py-1.5 text-sm font-medium text-barber-light hover:bg-barber-dark/50"
+              >
                 Anterior
               </Link>
             )}
             {page < totalPages && (
-              <Link href={buildFilterUrl({ page: String(page + 1) })} className="rounded-lg border border-barber-border px-3 py-1.5 text-sm font-medium text-barber-light hover:bg-barber-dark/50">
+              <Link
+                href={buildFilterUrl({ page: String(page + 1) })}
+                className="rounded-lg border border-barber-border px-3 py-1.5 text-sm font-medium text-barber-light hover:bg-barber-dark/50"
+              >
                 Próxima
               </Link>
             )}

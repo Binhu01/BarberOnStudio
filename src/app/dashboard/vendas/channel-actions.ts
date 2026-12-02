@@ -1,4 +1,6 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import { requirePermission as requireActionPermission } from "@/lib/permissions";
 
 import { createClient } from "@/lib/supabase/server";
 import { getOrgFromHeader } from "@/lib/organizations";
@@ -23,17 +25,22 @@ async function getCtx() {
 }
 
 export async function getSalesChannels(): Promise<SalesChannel[]> {
+  await requireActionPermission("channels.view");
   const { supabase, orgId } = await getCtx();
-  const { data, error } = await supabase
-    .from("sales_channels")
-    .select("*")
-    .eq("organization_id", orgId)
-    .order("name");
-  if (error) throw error;
+  const { data } = await queryAll(
+    supabase
+      .from("sales_channels")
+      .select("*")
+      .eq("organization_id", orgId)
+      .order("name")
+      .order("id"),
+  );
+
   return (data ?? []) as SalesChannel[];
 }
 
 export async function createChannel(input: CreateChannelInput) {
+  await requireActionPermission("channels.manage");
   const parsed = createChannelSchema.parse(input);
   const { supabase, orgId } = await getCtx();
   const { error } = await supabase.from("sales_channels").insert({
@@ -48,6 +55,7 @@ export async function createChannel(input: CreateChannelInput) {
 }
 
 export async function updateChannel(id: string, input: UpdateChannelInput) {
+  await requireActionPermission("channels.manage");
   const parsed = updateChannelSchema.parse(input);
   const { supabase, orgId } = await getCtx();
   const { error } = await supabase
@@ -65,6 +73,7 @@ export async function updateChannel(id: string, input: UpdateChannelInput) {
 }
 
 export async function deleteChannel(id: string) {
+  await requireActionPermission("channels.manage");
   const { supabase, orgId } = await getCtx();
   const { error } = await supabase
     .from("sales_channels")

@@ -1,8 +1,8 @@
 "use server";
 
 import { z } from "zod";
-import { createClient } from "@/lib/supabase/server";
-import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
+
+import { requireAdminClient } from "@/lib/supabase/admin";
 import { getUserIdFromHeader } from "@/lib/auth-user";
 
 const createOrgSchema = z.object({
@@ -31,59 +31,24 @@ export async function createOrganization(input: CreateOrgInput) {
     return { error: "Usuário não autenticado." };
   }
 
-  // Check if slug already exists (use admin client to bypass RLS on read)
-  const adminSupabase = requireAdminClient();
-  const { data: existing } = await adminSupabase
-    .from("organizations")
-    .select("id")
-    .eq("slug", validated.slug)
-    .maybeSingle();
+  const { data: organizationId, error: orgError } = await supabase.rpc('create_organization_with_owner', {
+    p_user_id: userId, p_name: validated.name, p_slug: validated.slug,
+  });
 
-  if (existing) {
-    return { error: "Este identificador já está em uso. Escolha outro." };
-  }
-
-  // Create organization
-  const { data: org, error: orgError } = await supabase
-    .from("organizations")
-    .insert({
-      name: validated.name,
-      slug: validated.slug,
-      created_by: userId,
-    })
-    .select()
-    .single();
-
-  if (orgError || !org) {
+  if (orgError?.code === '23505') return { error: 'Este identificador já está em uso. Escolha outro.' };
+  if (orgError || !organizationId) {
     console.error("[createOrganization] Erro ao inserir organização:", orgError);
     return { error: `Erro ao criar organização: ${orgError?.message ?? "desconhecido"}` };
   }
 
-  // Create OWNER membership
-  const { error: memberError } = await supabase.from("memberships").insert({
-    organization_id: org.id,
-    user_id: userId,
-    role: "OWNER",
-  });
-
-  if (memberError) {
-    // Rollback: delete the org if membership fails
-    await supabase.from("organizations").delete().eq("id", org.id);
-    return { error: "Erro ao vincular usuário à organização." };
-  }
-
   // Ativar assinatura PRO diretamente (cobrança mensal manual)
   try {
-    const { activateSubscription } = await import("@/app/dashboard/billing/actions");
-    const subResult = await activateSubscription(org.id);
-    if (subResult.error) {
-      console.warn("[createOrganization] Assinatura não ativada:", subResult.error);
-      // Não bloquear onboarding se ativação falhar — org já criada com sucesso
-    }
+    const { activateNewOrganizationSubscription } = await import("@/lib/billing/activation");
+    await activateNewOrganizationSubscription(organizationId);
   } catch (subErr) {
     console.warn("[createOrganization] Erro ao ativar assinatura:", subErr);
     // Não bloquear onboarding
   }
 
-  return { organizationId: org.id };
+  return { organizationId };
 }

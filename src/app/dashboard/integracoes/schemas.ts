@@ -10,7 +10,7 @@ export const integrationConnectionSchema = z.object({
     "instagram", "tiktok", "webhook_custom",
   ]),
   name: z.string().min(1).max(200),
-  config: z.record(z.any()).default({}),
+  config: z.record(z.string(), z.json()).default({}),
   is_active: z.boolean().default(true),
 });
 

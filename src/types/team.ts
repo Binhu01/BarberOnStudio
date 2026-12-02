@@ -26,7 +26,19 @@ export type PermissionModule =
   | "audit"
   | "approvals"
   | "settings"
-  | "reports";
+  | "reports"
+  | "appointments"
+  | "client_subscriptions"
+  | "loyalty"
+  | "schedules"
+  | "professionals"
+  | "services"
+  | "tasks"
+  | "integrations"
+  | "ai"
+  | "automations"
+  | "purchases"
+  | "cash";
 
 export type PermissionAction =
   | "view"
@@ -218,7 +230,7 @@ export interface AuditFilters {
   perPage?: number;
 }
 
-export interface InvitationWithDetails extends Invitation {
+export interface InvitationWithDetails extends Omit<Invitation, "token_hash"> {
   role_name: string;
   department_name: string | null;
   inviter_name: string | null;

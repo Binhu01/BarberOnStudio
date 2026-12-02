@@ -4,19 +4,17 @@ import { connection } from "next/server";
 import Link from "next/link";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import { ChatInterface } from "../_components/chat-interface";
-import { getConversations, getAiStatus } from "../actions";
+import { getConversationById, getAiStatus } from "../actions";
 
-export default async function ConversaPage(props: {
-  params: Promise<{ id: string }>;
-}) {
+export default async function ConversaPage(props: { params: Promise<{ id: string }> }) {
   // Opt out of static prerendering — required when cacheComponents: true
   await connection();
   const params = await props.params;
   const conversationId = params.id;
 
-  const [status, conversations] = await Promise.all([
+  const [status, conversation] = await Promise.all([
     getAiStatus(),
-    getConversations().catch(() => []),
+    getConversationById(conversationId),
   ]);
 
   if (!status || status.needs_setup) {
@@ -31,7 +29,7 @@ export default async function ConversaPage(props: {
         </Link>
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-8 text-center">
           <p className="text-sm text-amber-800">
-            Barber-On Intelligence não está configurado. Configure a variável ANTHROPIC_API_KEY no servidor.
+            A inteligência artificial ainda não está disponível para esta barbearia.
           </p>
         </div>
       </div>
@@ -39,7 +37,6 @@ export default async function ConversaPage(props: {
   }
 
   // Verify conversation exists and belongs to user
-  const conversation = conversations.find((c) => c.id === conversationId);
 
   if (!conversation) {
     return (
@@ -80,7 +77,7 @@ export default async function ConversaPage(props: {
       </div>
 
       {/* Chat Interface */}
-      <ChatInterface conversationId={conversationId} />
+      <ChatInterface key={conversationId} conversationId={conversationId} />
     </div>
   );
 }

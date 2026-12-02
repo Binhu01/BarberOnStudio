@@ -1,4 +1,4 @@
-import { Receipt, Search, Filter } from "lucide-react";
+import { Receipt, Filter } from "lucide-react";
 import Link from "next/link";
 import { getTransactions } from "../actions";
 

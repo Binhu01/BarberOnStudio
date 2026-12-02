@@ -1,42 +1,28 @@
 "use server";
+import { getActiveOrganization } from '@/lib/organizations';
+
 
 import { createClient } from "@/lib/supabase/server";
 import { streamChatCompletion, chatCompletion, isAiConfigured } from "./provider";
 import { AI_TOOLS, executeAiTool } from "./tools";
-import type { AiMessage } from "@/types/ai";
+import { requireOrganizationPermission } from "@/lib/permissions";
+import { reserveAiRequest } from "@/lib/ai/quota";
+
 
 // ============================================================================
 // CONTEXT HELPER
 // ============================================================================
 
 async function getCtx() {
+ await requireOrganizationPermission("ai.view");
+ await requireOrganizationPermission("ai.manage");
  const supabase = await createClient();
  const { data: { user } } = await supabase.auth.getUser();
  if (!user) throw new Error("Não autenticado");
 
- const { data: membership } = await supabase
- .from("memberships")
- .select("organization_id, role, id")
- .eq("user_id", user.id)
- .eq("status", "active")
- .single();
- if (!membership) throw new Error("Organização não encontrada");
-
- return { supabase, user, orgId: membership.organization_id };
-}
-
-// ============================================================================
-// QUOTA CHECK
-// ============================================================================
-
-async function checkQuota(orgId: string, userId: string): Promise<boolean> {
- const supabase = await createClient();
- const { data, error } = await supabase.rpc("check_ai_quota", {
- p_org_id: orgId,
- p_user_id: userId,
- });
- if (error || !data) return false;
- return data as boolean;
+ const active = await getActiveOrganization();
+ if (!active) throw new Error('Organização não encontrada');
+ return { supabase, user, orgId: active.org.id };
 }
 
 // ============================================================================
@@ -93,7 +79,7 @@ export async function processChatMessage(
  }
 
  // 2. Check quota
- const hasQuota = await checkQuota(orgId, user.id);
+ const hasQuota = await reserveAiRequest();
  if (!hasQuota) {
  callbacks.onError("Limite diário de uso da IA atingido. Tente novamente amanhã ou entre em contato com o administrador.");
  await recordUsage({ orgId, userId: user.id, operationType: "chat", status: "rate_limited" });
@@ -138,7 +124,6 @@ export async function processChatMessage(
 
  while (iterationCount < MAX_ITERATIONS) {
  iterationCount++;
- let turnComplete = false;
  const pendingToolCalls: Array<{ name: string; id: string; input: Record<string, unknown> }> = [];
 
  await streamChatCompletion({
@@ -155,12 +140,10 @@ export async function processChatMessage(
  callbacks.onToolCall(toolName, input);
  },
  onDone: () => {
- turnComplete = true;
  },
  onError: (error) => {
  callbacks.onError(error);
  recordUsage({ orgId, userId: user.id, operationType: "chat", status: "error", errorMessage: error });
- turnComplete = true;
  },
  },
  });
@@ -227,11 +210,14 @@ export async function processChatMessage(
 // ============================================================================
 
 export async function generateInsight(prompt: string, orgId: string, userId: string): Promise<string> {
+ const ctx = await getCtx();
+ if (orgId !== ctx.orgId || userId !== ctx.user.id)
+   throw new Error("Contexto da IA inválido");
  if (!isAiConfigured()) {
  throw new Error("IA não configurada");
  }
 
- const hasQuota = await checkQuota(orgId, userId);
+ const hasQuota = await reserveAiRequest();
  if (!hasQuota) {
  throw new Error("Limite de uso atingido");
  }

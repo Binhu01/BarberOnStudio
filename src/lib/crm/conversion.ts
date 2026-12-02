@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
-import { cookies } from "next/headers";
+import { getActiveOrganization } from '@/lib/organizations';
 import type { Customer, CustomerType } from "@/types/crm";
 
 // ---------------------------------------------------------------------------
@@ -25,37 +25,9 @@ export type CustomerOverrides = z.infer<typeof customerOverridesSchema>;
 // ---------------------------------------------------------------------------
 
 async function getActiveOrgId(userId: string): Promise<string> {
-  const supabase = await createClient();
-  const cookieStore = await cookies();
-  const activeOrgCookie = cookieStore.get("barber_active_org")?.value;
-
-  if (activeOrgCookie) {
-    const { data: membership } = await supabase
-      .from("organization_members")
-      .select("organization_id")
-      .eq("user_id", userId)
-      .eq("organization_id", activeOrgCookie)
-      .maybeSingle();
-
-    if (membership) {
-      return membership.organization_id;
-    }
-  }
-
-  // Fallback to first membership
-  const { data: fallback } = await supabase
-    .from("organization_members")
-    .select("organization_id")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-
-  if (!fallback) {
-    throw new Error("No organization membership found for user");
-  }
-
-  return fallback.organization_id;
+  const active = await getActiveOrganization();
+  if (!active || active.org.membership.user_id !== userId) throw new Error('Organização não encontrada');
+  return active.org.id;
 }
 
 // ---------------------------------------------------------------------------

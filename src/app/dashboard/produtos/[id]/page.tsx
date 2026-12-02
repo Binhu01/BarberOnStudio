@@ -1,15 +1,7 @@
 // This page uses dynamic server data
 
-import {
-  ArrowLeft,
-  Edit,
-  Archive,
-  Package,
-  Warehouse,
-  Tag,
-  DollarSign,
-  Hash,
-} from "lucide-react";
+// This page uses dynamic server data
+import { ArrowLeft, Edit, Archive, Package, Warehouse, Tag, DollarSign, Hash } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getProductById, archiveProduct } from "../actions";
@@ -27,13 +19,7 @@ function formatBRL(value: number | null | undefined): string {
   }).format(Number(value));
 }
 
-function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-}
+
 
 function formatDateTime(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString("pt-BR", {

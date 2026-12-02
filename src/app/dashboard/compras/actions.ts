@@ -1,8 +1,16 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import { databaseJson } from "@/lib/database-json";
+import { tenantRpc } from "@/lib/tenant-rpc";
+import { getOrgFromHeader } from "@/lib/organizations";
+
+import { firstRelation } from "@/lib/relations";
+
+import { requirePermission as requireActionPermission } from "@/lib/permissions";
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { createClient } from "@/lib/supabase/server";
+
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getUserIdFromHeader } from "@/lib/auth-user";
 import type {
@@ -26,18 +34,9 @@ import type {
 // ============================================================================
 
 async function getCtx() {
-  const userId = await getUserIdFromHeader();
-  const adminClient = requireAdminClient();
-
-  const { data: membership } = await adminClient
-    .from("memberships")
-    .select("organization_id")
-    .eq("user_id", userId)
-    .eq("status", "active")
-    .single();
-  if (!membership) throw new Error("Organização não encontrada");
-
-  return { supabase: adminClient, userId, orgId: membership.organization_id };
+  const [active, userId] = await Promise.all([getOrgFromHeader(), getUserIdFromHeader()]);
+  if (!active) throw new Error("Organização não encontrada");
+  return { supabase: requireAdminClient(), userId, orgId: active.org.id };
 }
 
 function reval() {
@@ -124,17 +123,22 @@ const createPurchaseOrderSchema = z.object({
 });
 
 const confirmReceiptSchema = z.object({
+  request_id: z.string().uuid(),
   purchase_order_id: z.string().uuid("Ordem de compra inválida"),
   warehouse_id: z.string().uuid("Depósito inválido"),
   received_at: z.string().min(1, "Data de recebimento é obrigatória"),
   notes: z.string().max(2000).optional().nullable(),
-  items: z.array(z.object({
-    purchase_order_item_id: z.string().uuid(),
-    quantity_received: z.number().positive("Quantidade deve ser maior que zero"),
-    quantity_accepted: z.number().min(0),
-    quantity_rejected: z.number().min(0),
-    rejection_reason: z.string().max(500).optional().nullable(),
-  })).min(1, "Adicione pelo menos um item recebido"),
+  items: z
+    .array(
+      z.object({
+        purchase_order_item_id: z.string().uuid(),
+        quantity_received: z.number().positive("Quantidade deve ser maior que zero"),
+        quantity_accepted: z.number().min(0),
+        quantity_rejected: z.number().min(0),
+        rejection_reason: z.string().max(500).optional().nullable(),
+      }),
+    )
+    .min(1, "Adicione pelo menos um item recebido"),
 });
 
 const generatePayableFromPurchaseSchema = z.object({
@@ -164,20 +168,14 @@ export async function getSuppliers(filters?: {
   page?: number;
   perPage?: number;
 }) {
+  await requireActionPermission("purchases.view");
   const supabase = createAdminClient();
-  if (!supabase) return { suppliers: [], total: 0, page: filters?.page ?? 1, perPage: filters?.perPage ?? 20 };
+  if (!supabase)
+    return { suppliers: [], total: 0, page: filters?.page ?? 1, perPage: filters?.perPage ?? 20 };
 
-  const userId = await getUserIdFromHeader();
-
-  const { data: membership } = await supabase
-    .from("memberships")
-    .select("organization_id")
-    .eq("user_id", userId)
-    .eq("status", "active")
-    .single();
-  if (!membership) return { suppliers: [], total: 0, page: filters?.page ?? 1, perPage: filters?.perPage ?? 20 };
-
-  const orgId = membership.organization_id;
+  const active = await getOrgFromHeader();
+  if (!active) throw new Error("Organização não encontrada");
+  const orgId = active.org.id;
   const page = filters?.page ?? 1;
   const perPage = filters?.perPage ?? 20;
 
@@ -191,10 +189,12 @@ export async function getSuppliers(filters?: {
   if (filters?.search) {
     // Escape PostgREST special characters to prevent SQL injection via .or() filter
     const escaped = filters.search.replace(/([%_,()])/g, "\\$1");
-    query = query.or(`legal_name.ilike.%${escaped}%,document.ilike.%${escaped}%,email.ilike.%${escaped}%`);
+    query = query.or(
+      `legal_name.ilike.%${escaped}%,document.ilike.%${escaped}%,email.ilike.%${escaped}%`,
+    );
   }
   if (filters?.status) {
-    query = query.eq("status", filters.status);
+    query = query.filter("status", "eq", filters.status);
   }
   if (filters?.category) {
     query = query.eq("category", filters.category);
@@ -209,20 +209,13 @@ export async function getSuppliers(filters?: {
 }
 
 export async function getSupplierById(id: string) {
+  await requireActionPermission("purchases.view");
   const supabase = createAdminClient();
-  if (!supabase) return null;
+  if (!supabase) throw new Error("Configuração indisponível");
 
-  const userId = await getUserIdFromHeader();
-
-  const { data: membership } = await supabase
-    .from("memberships")
-    .select("organization_id")
-    .eq("user_id", userId)
-    .eq("status", "active")
-    .single();
-  if (!membership) throw new Error("Organização não encontrada");
-
-  const orgId = membership.organization_id;
+  const active = await getOrgFromHeader();
+  if (!active) throw new Error("Organização não encontrada");
+  const orgId = active.org.id;
 
   const { data, error } = await supabase
     .from("suppliers")
@@ -234,8 +227,18 @@ export async function getSupplierById(id: string) {
 
   // Fetch related data
   const [addresses, contacts, products] = await Promise.all([
-    supabase.from("supplier_addresses").select("*").eq("supplier_id", id).eq("organization_id", orgId).order("address_type"),
-    supabase.from("supplier_contacts").select("*").eq("supplier_id", id).eq("organization_id", orgId).order("name"),
+    supabase
+      .from("supplier_addresses")
+      .select("*")
+      .eq("supplier_id", id)
+      .eq("organization_id", orgId)
+      .order("address_type"),
+    supabase
+      .from("supplier_contacts")
+      .select("*")
+      .eq("supplier_id", id)
+      .eq("organization_id", orgId)
+      .order("name"),
     supabase
       .from("supplier_products")
       .select("*, products(name, sku), product_variants(name, sku)")
@@ -253,6 +256,7 @@ export async function getSupplierById(id: string) {
 }
 
 export async function createSupplier(input: unknown) {
+  await requireActionPermission("purchases.manage");
   const parsed = createSupplierSchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
 
@@ -263,15 +267,20 @@ export async function createSupplier(input: unknown) {
     .single();
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
-    p_org_id: orgId, p_actor: userId, p_action: "supplier_created",
-    p_module: "suppliers", p_resource_type: "supplier", p_resource_id: data.id,
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "supplier_created",
+    p_module: "suppliers",
+    p_resource_type: "supplier",
+    p_resource_id: data.id,
   });
   reval();
   return { success: true, id: data.id };
 }
 
 export async function updateSupplier(id: string, input: unknown) {
+  await requireActionPermission("purchases.manage");
   const parsed = updateSupplierSchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
 
@@ -282,15 +291,20 @@ export async function updateSupplier(id: string, input: unknown) {
     .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
-    p_org_id: orgId, p_actor: userId, p_action: "supplier_updated",
-    p_module: "suppliers", p_resource_type: "supplier", p_resource_id: id,
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "supplier_updated",
+    p_module: "suppliers",
+    p_resource_type: "supplier",
+    p_resource_id: id,
   });
   reval();
   return { success: true };
 }
 
 export async function archiveSupplier(id: string) {
+  await requireActionPermission("purchases.manage");
   const { supabase, userId, orgId } = await getCtx();
 
   // Archive supplier (preserve history regardless of existing orders)
@@ -301,9 +315,13 @@ export async function archiveSupplier(id: string) {
     .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
-    p_org_id: orgId, p_actor: userId, p_action: "supplier_archived",
-    p_module: "suppliers", p_resource_type: "supplier", p_resource_id: id,
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "supplier_archived",
+    p_module: "suppliers",
+    p_resource_type: "supplier",
+    p_resource_id: id,
   });
   reval();
   return { success: true };
@@ -314,6 +332,7 @@ export async function archiveSupplier(id: string) {
 // ============================================================================
 
 export async function addSupplierAddress(supplierId: string, input: unknown) {
+  await requireActionPermission("purchases.manage");
   const parsed = supplierAddressSchema.parse(input);
   const { supabase, orgId } = await getCtx();
 
@@ -336,6 +355,7 @@ export async function addSupplierAddress(supplierId: string, input: unknown) {
 }
 
 export async function deleteSupplierAddress(addressId: string) {
+  await requireActionPermission("purchases.manage");
   const { supabase, orgId } = await getCtx();
   const { error } = await supabase
     .from("supplier_addresses")
@@ -348,6 +368,7 @@ export async function deleteSupplierAddress(addressId: string) {
 }
 
 export async function addSupplierContact(supplierId: string, input: unknown) {
+  await requireActionPermission("purchases.manage");
   const parsed = supplierContactSchema.parse(input);
   const { supabase, orgId } = await getCtx();
 
@@ -370,6 +391,7 @@ export async function addSupplierContact(supplierId: string, input: unknown) {
 }
 
 export async function deleteSupplierContact(contactId: string) {
+  await requireActionPermission("purchases.manage");
   const { supabase, orgId } = await getCtx();
   const { error } = await supabase
     .from("supplier_contacts")
@@ -386,16 +408,21 @@ export async function deleteSupplierContact(contactId: string) {
 // ============================================================================
 
 export async function linkSupplierProduct(supplierId: string, input: unknown) {
+  await requireActionPermission("purchases.manage");
   const parsed = supplierProductSchema.parse(input);
   const { supabase, orgId } = await getCtx();
 
-  const { error } = await supabase
-    .from("supplier_products")
-    .upsert({
+  const { error } = await supabase.from("supplier_products").upsert(
+    {
       ...parsed,
       supplier_id: supplierId,
       organization_id: orgId,
-    }, { onConflict: "organization_id,supplier_id,product_id,COALESCE(variant_id,'00000000-0000-0000-0000-000000000000')" });
+    },
+    {
+      onConflict:
+        "organization_id,supplier_id,product_id,COALESCE(variant_id,'00000000-0000-0000-0000-000000000000')",
+    },
+  );
   if (error) throw error;
 
   reval();
@@ -403,6 +430,7 @@ export async function linkSupplierProduct(supplierId: string, input: unknown) {
 }
 
 export async function unlinkSupplierProduct(id: string) {
+  await requireActionPermission("purchases.manage");
   const { supabase, orgId } = await getCtx();
   const { error } = await supabase
     .from("supplier_products")
@@ -425,30 +453,27 @@ export async function getPurchaseOrders(filters?: {
   page?: number;
   perPage?: number;
 }) {
+  await requireActionPermission("purchases.view");
   const supabase = createAdminClient();
-  if (!supabase) return { orders: [], total: 0, page: filters?.page ?? 1, perPage: filters?.perPage ?? 20 };
+  if (!supabase)
+    return { orders: [], total: 0, page: filters?.page ?? 1, perPage: filters?.perPage ?? 20 };
 
-  const userId = await getUserIdFromHeader();
-
-  const { data: membership } = await supabase
-    .from("memberships")
-    .select("organization_id")
-    .eq("user_id", userId)
-    .eq("status", "active")
-    .single();
-  if (!membership) return { orders: [], total: 0, page: filters?.page ?? 1, perPage: filters?.perPage ?? 20 };
-
-  const orgId = membership.organization_id;
+  const active = await getOrgFromHeader();
+  if (!active) throw new Error("Organização não encontrada");
+  const orgId = active.org.id;
   const page = filters?.page ?? 1;
   const perPage = filters?.perPage ?? 20;
 
   let query = supabase
     .from("purchase_orders")
-    .select("*, suppliers(legal_name), warehouses(name), profiles(full_name)", { count: "exact" })
+    .select(
+      "*, suppliers(legal_name), warehouses(name), profiles!purchase_orders_created_by_fkey(full_name)",
+      { count: "exact" },
+    )
     .eq("organization_id", orgId)
     .order("issue_date", { ascending: false });
 
-  if (filters?.status) query = query.eq("status", filters.status);
+  if (filters?.status) query = query.filter("status", "eq", filters.status);
   if (filters?.supplier_id) query = query.eq("supplier_id", filters.supplier_id);
   if (filters?.search) query = query.ilike("purchase_number", `%${filters.search}%`);
 
@@ -457,51 +482,55 @@ export async function getPurchaseOrders(filters?: {
   const { data, error, count } = await query;
   if (error) throw error;
 
-  const orders = (data ?? []).map((row: any) => ({
+  const orders = (data ?? []).map((row) => ({
     ...row,
-    supplier_name: Array.isArray(row.suppliers) ? row.suppliers[0]?.legal_name : row.suppliers?.legal_name,
+    supplier_name: Array.isArray(row.suppliers)
+      ? row.suppliers[0]?.legal_name
+      : row.suppliers?.legal_name,
     warehouse_name: Array.isArray(row.warehouses) ? row.warehouses[0]?.name : row.warehouses?.name,
-    creator_name: Array.isArray(row.profiles) ? row.profiles[0]?.full_name : row.profiles?.full_name,
+    creator_name: Array.isArray(row.profiles)
+      ? row.profiles[0]?.full_name
+      : row.profiles?.full_name,
   })) as PurchaseOrder[];
 
   return { orders, total: count ?? 0, page, perPage };
 }
 
 export async function getPurchaseOrderById(id: string): Promise<PurchaseOrderWithItems> {
+  await requireActionPermission("purchases.view");
   const supabase = createAdminClient();
   if (!supabase) return null as unknown as PurchaseOrderWithItems;
 
-  const userId = await getUserIdFromHeader();
-
-  const { data: membership } = await supabase
-    .from("memberships")
-    .select("organization_id")
-    .eq("user_id", userId)
-    .eq("status", "active")
-    .single();
-  if (!membership) return null as unknown as PurchaseOrderWithItems;
-
-  const orgId = membership.organization_id;
+  const active = await getOrgFromHeader();
+  if (!active) throw new Error("Organização não encontrada");
+  const orgId = active.org.id;
 
   const { data, error } = await supabase
     .from("purchase_orders")
-    .select("*, suppliers(legal_name), warehouses(name), profiles(full_name)")
+    .select(
+      "*, suppliers(legal_name), warehouses(name), profiles!purchase_orders_created_by_fkey(full_name)",
+    )
     .eq("id", id)
     .eq("organization_id", orgId)
     .single();
   if (error) throw error;
 
-  const { data: items } = await supabase
-    .from("purchase_order_items")
-    .select("*")
-    .eq("purchase_order_id", id)
-    .eq("organization_id", orgId)
-    .order("created_at");
+  const { data: items } = await queryAll(
+    supabase
+      .from("purchase_order_items")
+      .select("*")
+      .eq("purchase_order_id", id)
+      .eq("organization_id", orgId)
+      .order("created_at")
+      .order("id"),
+  );
 
-  const po = data as any;
+  const po = data;
   return {
     ...po,
-    supplier_name: Array.isArray(po.suppliers) ? po.suppliers[0]?.legal_name : po.suppliers?.legal_name,
+    supplier_name: Array.isArray(po.suppliers)
+      ? po.suppliers[0]?.legal_name
+      : po.suppliers?.legal_name,
     warehouse_name: Array.isArray(po.warehouses) ? po.warehouses[0]?.name : po.warehouses?.name,
     creator_name: Array.isArray(po.profiles) ? po.profiles[0]?.full_name : po.profiles?.full_name,
     items: (items ?? []) as PurchaseOrderItem[],
@@ -509,22 +538,28 @@ export async function getPurchaseOrderById(id: string): Promise<PurchaseOrderWit
 }
 
 export async function createPurchaseOrder(input: unknown) {
+  await requireActionPermission("purchases.manage");
   const parsed = createPurchaseOrderSchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
 
   // Get next purchase number atomically
-  const { data: numResult, error: numError } = await supabase.rpc("next_purchase_number", { p_org_id: orgId });
+  const { data: numResult, error: numError } = await tenantRpc("next_purchase_number", {
+    p_org_id: orgId,
+  });
   if (numError) throw numError;
 
   // Fetch product snapshots
   const productIds = [...new Set(parsed.items.map((i) => i.product_id))];
-  const { data: products } = await supabase
-    .from("products")
-    .select("id, name, sku, unit")
-    .in("id", productIds)
-    .eq("organization_id", orgId);
+  const { data: products } = await queryAll(
+    supabase
+      .from("products")
+      .select("id, name, sku, unit")
+      .in("id", productIds)
+      .eq("organization_id", orgId)
+      .order("id"),
+  );
 
-  const productMap = new Map((products ?? []).map((p: any) => [p.id, p]));
+  const productMap = new Map((products ?? []).map((p) => [p.id, p]));
 
   // Calculate totals
   let subtotal = 0;
@@ -574,51 +609,61 @@ export async function createPurchaseOrder(input: unknown) {
   if (poError) throw poError;
 
   // Insert items
-  const { error: itemsError } = await supabase
-    .from("purchase_order_items")
-    .insert(itemsWithSnapshots.map((item) => ({
+  const { error: itemsError } = await supabase.from("purchase_order_items").insert(
+    itemsWithSnapshots.map(({ quantity, ...item }) => ({
       ...item,
       purchase_order_id: po.id,
-      quantity_ordered: item.quantity,
-    })));
+      quantity_ordered: quantity,
+    })),
+  );
   if (itemsError) throw itemsError;
 
-  await supabase.rpc("log_audit", {
-    p_org_id: orgId, p_actor: userId, p_action: "purchase_order_created",
-    p_module: "purchases", p_resource_type: "purchase_order", p_resource_id: po.id,
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "purchase_order_created",
+    p_module: "purchases",
+    p_resource_type: "purchase_order",
+    p_resource_id: po.id,
   });
   reval();
   return { success: true, id: po.id, purchase_number: numResult };
 }
 
 export async function approvePurchaseOrder(id: string) {
+  await requireActionPermission("purchases.manage");
   const { supabase, userId, orgId } = await getCtx();
 
   // Atomic update: only succeeds if status is still 'draft' (prevents TOCTOU race)
-  const { error, count } = await supabase
+  const { error, data: changed } = await supabase
     .from("purchase_orders")
     .update({ status: "approved", approved_by: userId, approved_at: new Date().toISOString() })
     .eq("id", id)
     .eq("organization_id", orgId)
-    .eq("status", "draft");
+    .eq("status", "draft").select("id");
   if (error) throw error;
-  if (!count || count === 0) throw new Error("Apenas rascunhos podem ser aprovados");
+  if (!changed?.length) throw new Error("Apenas rascunhos podem ser aprovados");
 
-  await supabase.rpc("log_audit", {
-    p_org_id: orgId, p_actor: userId, p_action: "purchase_order_approved",
-    p_module: "purchases", p_resource_type: "purchase_order", p_resource_id: id,
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "purchase_order_approved",
+    p_module: "purchases",
+    p_resource_type: "purchase_order",
+    p_resource_id: id,
   });
   reval();
   return { success: true };
 }
 
 export async function sendPurchaseOrder(id: string) {
+  await requireActionPermission("purchases.manage");
   const { supabase, userId, orgId } = await getCtx();
 
   // Atomic update: only succeeds if status is 'approved' or 'draft' (prevents TOCTOU race)
   // Note: auto-approving drafts on send is intentional per business rule
   const now = new Date().toISOString();
-  const { error, count } = await supabase
+  const { error, data: changed } = await supabase
     .from("purchase_orders")
     .update({
       status: "sent",
@@ -628,21 +673,26 @@ export async function sendPurchaseOrder(id: string) {
     })
     .eq("id", id)
     .eq("organization_id", orgId)
-    .in("status", ["approved", "draft"]);
+    .in("status", ["approved", "draft"]).select("id");
   if (error) throw error;
-  if (!count || count === 0) {
+  if (!changed?.length) {
     throw new Error("Apenas ordens aprovadas ou em rascunho podem ser marcadas como enviadas");
   }
 
-  await supabase.rpc("log_audit", {
-    p_org_id: orgId, p_actor: userId, p_action: "purchase_order_sent",
-    p_module: "purchases", p_resource_type: "purchase_order", p_resource_id: id,
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "purchase_order_sent",
+    p_module: "purchases",
+    p_resource_type: "purchase_order",
+    p_resource_id: id,
   });
   reval();
   return { success: true };
 }
 
 export async function cancelPurchaseOrder(id: string, reason?: string) {
+  await requireActionPermission("purchases.manage");
   const { supabase, userId, orgId } = await getCtx();
 
   // Read current state for audit metadata and to determine cancellation type
@@ -659,30 +709,37 @@ export async function cancelPurchaseOrder(id: string, reason?: string) {
   }
 
   // Check if partially received
-  const { data: items } = await supabase
-    .from("purchase_order_items")
-    .select("quantity_received")
-    .eq("purchase_order_id", id)
-    .eq("organization_id", orgId);
+  const { data: items } = await queryAll(
+    supabase
+      .from("purchase_order_items")
+      .select("quantity_received")
+      .eq("purchase_order_id", id)
+      .eq("organization_id", orgId)
+      .order("id"),
+  );
 
-  const hasReceived = (items ?? []).some((i: any) => Number(i.quantity_received) > 0);
+  const hasReceived = (items ?? []).some((i) => Number(i.quantity_received) > 0);
   const newStatus = hasReceived ? "partially_cancelled" : "cancelled";
 
   // Atomic update: only succeeds if status hasn't changed since our read (prevents TOCTOU race)
-  const { error, count } = await supabase
+  const { error, data: changed } = await supabase
     .from("purchase_orders")
     .update({ status: newStatus })
     .eq("id", id)
     .eq("organization_id", orgId)
-    .eq("status", po.status);
+    .eq("status", po.status).select("id");
   if (error) throw error;
-  if (!count || count === 0) {
+  if (!changed?.length) {
     throw new Error("A ordem foi modificada por outra operação. Tente novamente.");
   }
 
-  await supabase.rpc("log_audit", {
-    p_org_id: orgId, p_actor: userId, p_action: "purchase_order_cancelled",
-    p_module: "purchases", p_resource_type: "purchase_order", p_resource_id: id,
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "purchase_order_cancelled",
+    p_module: "purchases",
+    p_resource_type: "purchase_order",
+    p_resource_id: id,
     p_metadata: { reason, previous_status: po.status },
   });
   reval();
@@ -694,117 +751,25 @@ export async function cancelPurchaseOrder(id: string, reason?: string) {
 // ============================================================================
 
 export async function confirmGoodsReceipt(input: unknown) {
+  await requireActionPermission("purchases.manage");
   const parsed = confirmReceiptSchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
-
-  // Validate PO exists and is in a receivable state
-  const { data: po } = await supabase
-    .from("purchase_orders")
-    .select("status")
-    .eq("id", parsed.purchase_order_id)
-    .eq("organization_id", orgId)
-    .single();
-
-  if (!po) throw new Error("Ordem de compra não encontrada");
-  if (!["approved", "sent", "partially_received"].includes(po.status)) {
-    throw new Error(`Não é possível receber mercadorias de uma ordem com status "${po.status}"`);
-  }
-
-  // Validate each item against pending quantities
-  for (const item of parsed.items) {
-    const { data: poItem } = await supabase
-      .from("purchase_order_items")
-      .select("quantity_ordered, quantity_received, quantity_cancelled")
-      .eq("id", item.purchase_order_item_id)
-      .eq("organization_id", orgId)
-      .single();
-
-    if (!poItem) throw new Error(`Item da ordem não encontrado: ${item.purchase_order_item_id}`);
-
-    const pending = Number(poItem.quantity_ordered) - Number(poItem.quantity_received) - Number(poItem.quantity_cancelled);
-    if (item.quantity_received > pending) {
-      throw new Error(`Quantidade recebida (${item.quantity_received}) excede pendente (${pending}) para este item`);
-    }
-
-    if (item.quantity_accepted + item.quantity_rejected !== item.quantity_received) {
-      throw new Error("Aceitos + rejeitados deve ser igual à quantidade recebida");
-    }
-  }
-
-  // Generate receipt number
-  const { data: receiptNum, error: numErr } = await supabase.rpc("next_receipt_number", { p_org_id: orgId });
-  if (numErr) throw numErr;
-
-  // Insert goods receipt
-  const { data: receipt, error: receiptErr } = await supabase
-    .from("goods_receipts")
-    .insert({
-      organization_id: orgId,
-      purchase_order_id: parsed.purchase_order_id,
-      warehouse_id: parsed.warehouse_id,
-      receipt_number: receiptNum,
-      received_at: parsed.received_at,
-      status: parsed.items.some((i) => i.quantity_rejected > 0) ? "with_discrepancies" : "confirmed",
-      notes: parsed.notes ?? null,
-      received_by: userId,
-    })
-    .select("id")
-    .single();
-  if (receiptErr) throw receiptErr;
-
-  // Insert receipt items
-  const { error: itemsErr } = await supabase
-    .from("goods_receipt_items")
-    .insert(parsed.items.map((item) => ({
-      organization_id: orgId,
-      goods_receipt_id: receipt.id,
-      purchase_order_item_id: item.purchase_order_item_id,
-      product_id: "", // Will be filled by the RPC or we need to look it up
-      variant_id: null,
-      quantity_received: item.quantity_received,
-      quantity_accepted: item.quantity_accepted,
-      quantity_rejected: item.quantity_rejected,
-      rejection_reason: item.rejection_reason ?? null,
-    })));
-
-  // We need product_id for each receipt item — fetch from PO items
-  const poItemIds = parsed.items.map((i) => i.purchase_order_item_id);
-  const { data: poItems } = await supabase
-    .from("purchase_order_items")
-    .select("id, product_id, variant_id")
-    .in("id", poItemIds)
-    .eq("organization_id", orgId);
-
-  const poItemMap = new Map((poItems ?? []).map((p: any) => [p.id, p]));
-
-  // Update receipt items with correct product_id and variant_id
-  for (const item of parsed.items) {
-    const poItem = poItemMap.get(item.purchase_order_item_id);
-    if (poItem) {
-      await supabase
-        .from("goods_receipt_items")
-        .update({ product_id: poItem.product_id, variant_id: poItem.variant_id })
-        .eq("goods_receipt_id", receipt.id)
-        .eq("purchase_order_item_id", item.purchase_order_item_id);
-    }
-  }
-
-  if (itemsErr) throw itemsErr;
-
-  // Call the atomic RPC to update PO items, PO status, and create inventory movements
-  const { error: rpcErr } = await supabase.rpc("confirm_goods_receipt", {
+  // This RPC verifies the purchase order and every item against the authenticated
+  // actor/tenant. The generic tenantRpc p_order_id guard refers to sales orders.
+  const { data, error } = await supabase.rpc("create_purchase_receipt_atomic", {
     p_org_id: orgId,
-    p_receipt_id: receipt.id,
     p_user_id: userId,
+    p_request_id: parsed.request_id,
+    p_order_id: parsed.purchase_order_id,
+    p_warehouse_id: parsed.warehouse_id,
+    p_received_at: parsed.received_at,
+    p_items: databaseJson(parsed.items.map(item => ({ ...item, rejection_reason: item.rejection_reason ?? null }))),
+    p_notes: parsed.notes ?? null,
   });
-  if (rpcErr) throw rpcErr;
-
-  await supabase.rpc("log_audit", {
-    p_org_id: orgId, p_actor: userId, p_action: "goods_receipt_confirmed",
-    p_module: "purchases", p_resource_type: "goods_receipt", p_resource_id: receipt.id,
-  });
+  if (error) throw error;
+  const result = data as { id: string; receipt_number: string };
   reval();
-  return { success: true, id: receipt.id, receipt_number: receiptNum };
+  return { success: true, id: result.id, receipt_number: result.receipt_number };
 }
 
 export async function getGoodsReceipts(filters?: {
@@ -812,13 +777,16 @@ export async function getGoodsReceipts(filters?: {
   page?: number;
   perPage?: number;
 }) {
+  await requireActionPermission("purchases.view");
   const { supabase, orgId } = await getCtx();
   const page = filters?.page ?? 1;
   const perPage = filters?.perPage ?? 20;
 
   let query = supabase
     .from("goods_receipts")
-    .select("*, purchase_orders(purchase_number), warehouses(name), profiles(full_name)", { count: "exact" })
+    .select("*, purchase_orders(purchase_number), warehouses(name), profiles(full_name)", {
+      count: "exact",
+    })
     .eq("organization_id", orgId)
     .order("received_at", { ascending: false });
 
@@ -828,17 +796,22 @@ export async function getGoodsReceipts(filters?: {
   const { data, error, count } = await query;
   if (error) throw error;
 
-  const receipts = (data ?? []).map((row: any) => ({
+  const receipts = (data ?? []).map((row) => ({
     ...row,
-    purchase_number: Array.isArray(row.purchase_orders) ? row.purchase_orders[0]?.purchase_number : row.purchase_orders?.purchase_number,
+    purchase_number: Array.isArray(row.purchase_orders)
+      ? row.purchase_orders[0]?.purchase_number
+      : row.purchase_orders?.purchase_number,
     warehouse_name: Array.isArray(row.warehouses) ? row.warehouses[0]?.name : row.warehouses?.name,
-    receiver_name: Array.isArray(row.profiles) ? row.profiles[0]?.full_name : row.profiles?.full_name,
+    receiver_name: Array.isArray(row.profiles)
+      ? row.profiles[0]?.full_name
+      : row.profiles?.full_name,
   })) as GoodsReceipt[];
 
   return { receipts, total: count ?? 0, page, perPage };
 }
 
 export async function getGoodsReceiptById(id: string): Promise<GoodsReceiptWithItems> {
+  await requireActionPermission("purchases.view");
   const { supabase, orgId } = await getCtx();
 
   const { data, error } = await supabase
@@ -849,25 +822,36 @@ export async function getGoodsReceiptById(id: string): Promise<GoodsReceiptWithI
     .single();
   if (error) throw error;
 
-  const { data: items } = await supabase
-    .from("goods_receipt_items")
-    .select("*, purchase_order_items(quantity_ordered, quantity_received, product_name_snapshot)")
-    .eq("goods_receipt_id", id)
-    .eq("organization_id", orgId);
+  const { data: items } = await queryAll(
+    supabase
+      .from("goods_receipt_items")
+      .select("*, purchase_order_items(quantity_ordered, quantity_received, product_name_snapshot)")
+      .eq("goods_receipt_id", id)
+      .eq("organization_id", orgId)
+      .order("id"),
+  );
 
-  const gr = data as any;
+  const gr = data;
   return {
     ...gr,
-    purchase_number: Array.isArray(gr.purchase_orders) ? gr.purchase_orders[0]?.purchase_number : gr.purchase_orders?.purchase_number,
+    purchase_number: Array.isArray(gr.purchase_orders)
+      ? gr.purchase_orders[0]?.purchase_number
+      : gr.purchase_orders?.purchase_number,
     warehouse_name: Array.isArray(gr.warehouses) ? gr.warehouses[0]?.name : gr.warehouses?.name,
     receiver_name: Array.isArray(gr.profiles) ? gr.profiles[0]?.full_name : gr.profiles?.full_name,
-    items: (items ?? []).map((item: any) => {
-      const poi = Array.isArray(item.purchase_order_items) ? item.purchase_order_items[0] : item.purchase_order_items;
+    items: (items ?? []).map((item) => {
+      const poi = Array.isArray(item.purchase_order_items)
+        ? item.purchase_order_items[0]
+        : item.purchase_order_items;
       return {
         ...item,
         quantity_ordered: poi?.quantity_ordered,
-        quantity_previously_received: poi ? Number(poi.quantity_received) - Number(item.quantity_received) : undefined,
-        quantity_pending: poi ? Number(poi.quantity_ordered) - Number(poi.quantity_received) : undefined,
+        quantity_previously_received: poi
+          ? Number(poi.quantity_received) - Number(item.quantity_received)
+          : undefined,
+        quantity_pending: poi
+          ? Number(poi.quantity_ordered) - Number(poi.quantity_received)
+          : undefined,
       };
     }),
   };
@@ -878,6 +862,7 @@ export async function getGoodsReceiptById(id: string): Promise<GoodsReceiptWithI
 // ============================================================================
 
 export async function generatePayableFromPurchase(input: unknown) {
+  await requireActionPermission("purchases.manage");
   const parsed = generatePayableFromPurchaseSchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
 
@@ -890,18 +875,26 @@ export async function generatePayableFromPurchase(input: unknown) {
     .single();
   if (!po) throw new Error("Ordem de compra não encontrada");
 
-  const supplierName = Array.isArray(po.suppliers) ? po.suppliers[0]?.legal_name : (po.suppliers as any)?.legal_name ?? "Fornecedor";
+  const supplierName = firstRelation(po.suppliers)?.legal_name ?? "Fornecedor";
 
   // Check existing linked payables
-  const { data: existingLinks } = await supabase
-    .from("purchase_payable_links")
-    .select("linked_amount")
-    .eq("purchase_order_id", parsed.purchase_order_id)
-    .eq("organization_id", orgId);
+  const { data: existingLinks } = await queryAll(
+    supabase
+      .from("purchase_payable_links")
+      .select("linked_amount")
+      .eq("purchase_order_id", parsed.purchase_order_id)
+      .eq("organization_id", orgId)
+      .order("id"),
+  );
 
-  const alreadyLinked = (existingLinks ?? []).reduce((sum: number, l: any) => sum + Number(l.linked_amount), 0);
+  const alreadyLinked = (existingLinks ?? []).reduce(
+    (sum: number, l) => sum + Number(l.linked_amount),
+    0,
+  );
   if (alreadyLinked + parsed.amount > Number(po.total_amount) + 0.01) {
-    throw new Error(`Valor total vinculado (${alreadyLinked + parsed.amount}) excede o valor da ordem (${po.total_amount})`);
+    throw new Error(
+      `Valor total vinculado (${alreadyLinked + parsed.amount}) excede o valor da ordem (${po.total_amount})`,
+    );
   }
 
   // Create payable(s) using existing financial infrastructure
@@ -926,17 +919,20 @@ export async function generatePayableFromPurchase(input: unknown) {
         category_id: parsed.category_id ?? null,
         installment_group_id: groupId,
         installment_number: i,
-        status: "open",
+        status: "open" as const,
         created_by: userId,
       });
     }
 
-    const { data: payables, error } = await supabase.from("payables").insert(rows).select("id");
+    const { data: payables, error } = await supabase
+      .from("payables")
+      .insert(rows)
+      .select("id, original_amount");
     if (error) throw error;
 
     // Link each payable to the PO
-    for (const payable of (payables ?? [])) {
-      const linkedAmt = (payable as any).original_amount ?? parsed.amount / parsed.installments;
+    for (const payable of payables ?? []) {
+      const linkedAmt = payable.original_amount ?? parsed.amount / parsed.installments;
       await supabase.from("purchase_payable_links").insert({
         organization_id: orgId,
         purchase_order_id: parsed.purchase_order_id,
@@ -970,9 +966,13 @@ export async function generatePayableFromPurchase(input: unknown) {
     });
   }
 
-  await supabase.rpc("log_audit", {
-    p_org_id: orgId, p_actor: userId, p_action: "payable_generated_from_purchase",
-    p_module: "purchases", p_resource_type: "purchase_order", p_resource_id: parsed.purchase_order_id,
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "payable_generated_from_purchase",
+    p_module: "purchases",
+    p_resource_type: "purchase_order",
+    p_resource_id: parsed.purchase_order_id,
   });
   reval();
   return { success: true };
@@ -983,6 +983,7 @@ export async function generatePayableFromPurchase(input: unknown) {
 // ============================================================================
 
 export async function updateProductCostFromPurchase(input: unknown) {
+  await requireActionPermission("purchases.manage");
   const parsed = updateProductCostSchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
 
@@ -1003,10 +1004,18 @@ export async function updateProductCostFromPurchase(input: unknown) {
     if (error) throw error;
   }
 
-  await supabase.rpc("log_audit", {
-    p_org_id: orgId, p_actor: userId, p_action: "product_cost_updated_from_purchase",
-    p_module: "purchases", p_resource_type: "product", p_resource_id: parsed.product_id,
-    p_metadata: { new_cost: parsed.new_cost, purchase_order_id: parsed.purchase_order_id, variant_id: parsed.variant_id },
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "product_cost_updated_from_purchase",
+    p_module: "purchases",
+    p_resource_type: "product",
+    p_resource_id: parsed.product_id,
+    p_metadata: {
+      new_cost: parsed.new_cost,
+      purchase_order_id: parsed.purchase_order_id,
+      variant_id: parsed.variant_id,
+    },
   });
   reval();
   return { success: true };
@@ -1017,20 +1026,13 @@ export async function updateProductCostFromPurchase(input: unknown) {
 // ============================================================================
 
 export async function getPurchasesDashboard(): Promise<PurchasesDashboardStats> {
+  await requireActionPermission("purchases.view");
   const supabase = createAdminClient();
   if (!supabase) return null as unknown as PurchasesDashboardStats;
 
-  const userId = await getUserIdFromHeader();
-
-  const { data: membership } = await supabase
-    .from("memberships")
-    .select("organization_id")
-    .eq("user_id", userId)
-    .eq("status", "active")
-    .single();
-  if (!membership) return null as unknown as PurchasesDashboardStats;
-
-  const orgId = membership.organization_id;
+  const active = await getOrgFromHeader();
+  if (!active) throw new Error("Organização não encontrada");
+  const orgId = active.org.id;
 
   const now = new Date();
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 86400000);
@@ -1051,14 +1053,49 @@ export async function getPurchasesDashboard(): Promise<PurchasesDashboardStats> 
     recentOrdersResult,
     upcomingResult,
   ] = await Promise.all([
-    supabase.from("suppliers").select("id", { count: "exact", head: true }).eq("organization_id", orgId).eq("status", "active").is("archived_at", null),
-    supabase.from("purchase_orders").select("id", { count: "exact", head: true }).eq("organization_id", orgId).gte("issue_date", dateFrom),
-    supabase.from("purchase_orders").select("id", { count: "exact", head: true }).eq("organization_id", orgId).in("status", ["approved", "sent"]),
-    supabase.from("purchase_orders").select("id", { count: "exact", head: true }).eq("organization_id", orgId).in("status", ["approved", "sent", "partially_received"]),
-    supabase.from("purchase_orders").select("id", { count: "exact", head: true }).eq("organization_id", orgId).eq("status", "partially_received"),
-    supabase.from("purchase_orders").select("id", { count: "exact", head: true }).eq("organization_id", orgId).eq("status", "received").gte("issue_date", dateFrom),
-    supabase.from("purchase_orders").select("id", { count: "exact", head: true }).eq("organization_id", orgId).lt("expected_delivery_date", dateFrom).in("status", ["approved", "sent", "partially_received"]),
-    supabase.from("purchase_orders").select("total_amount").eq("organization_id", orgId).gte("issue_date", dateFrom),
+    supabase
+      .from("suppliers")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .eq("status", "active")
+      .is("archived_at", null),
+    supabase
+      .from("purchase_orders")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .gte("issue_date", dateFrom),
+    supabase
+      .from("purchase_orders")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .in("status", ["approved", "sent"]),
+    supabase
+      .from("purchase_orders")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .in("status", ["approved", "sent", "partially_received"]),
+    supabase
+      .from("purchase_orders")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .eq("status", "partially_received"),
+    supabase
+      .from("purchase_orders")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .eq("status", "received")
+      .gte("issue_date", dateFrom),
+    supabase
+      .from("purchase_orders")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .lt("expected_delivery_date", dateFrom)
+      .in("status", ["approved", "sent", "partially_received"]),
+    supabase
+      .from("purchase_orders")
+      .select("total_amount")
+      .eq("organization_id", orgId)
+      .gte("issue_date", dateFrom),
     supabase.from("purchase_payable_links").select("linked_amount").eq("organization_id", orgId),
     supabase
       .from("purchase_orders")
@@ -1086,9 +1123,9 @@ export async function getPurchasesDashboard(): Promise<PurchasesDashboardStats> 
 
   // Top suppliers aggregation
   const supplierTotals = new Map<string, { name: string; count: number; total: number }>();
-  for (const row of (topSuppliersResult.data ?? [])) {
+  for (const row of topSuppliersResult.data ?? []) {
     const sid = row.supplier_id;
-    const sName = Array.isArray(row.suppliers) ? row.suppliers[0]?.legal_name : (row.suppliers as any)?.legal_name ?? "Desconhecido";
+    const sName = firstRelation(row.suppliers)?.legal_name ?? "Desconhecido";
     const existing = supplierTotals.get(sid) ?? { name: sName, count: 0, total: 0 };
     existing.count++;
     existing.total += Number(row.total_amount);
@@ -1103,25 +1140,36 @@ export async function getPurchasesDashboard(): Promise<PurchasesDashboardStats> 
     partiallyReceivedOrders: partialResult.count ?? 0,
     completedOrders: completedResult.count ?? 0,
     lateDeliveries: lateResult.count ?? 0,
-    totalPurchaseAmount: (totalAmountResult.data ?? []).reduce((sum: number, r: any) => sum + Number(r.total_amount), 0),
-    payablesFromPurchases: (payablesResult.data ?? []).reduce((sum: number, r: any) => sum + Number(r.linked_amount), 0),
+    totalPurchaseAmount: (totalAmountResult.data ?? []).reduce(
+      (sum: number, r) => sum + Number(r.total_amount),
+      0,
+    ),
+    payablesFromPurchases: (payablesResult.data ?? []).reduce(
+      (sum: number, r) => sum + Number(r.linked_amount),
+      0,
+    ),
     topSuppliers: [...supplierTotals.entries()]
-      .map(([id, v]) => ({ supplierId: id, supplierName: v.name, orderCount: v.count, totalAmount: v.total }))
+      .map(([id, v]) => ({
+        supplierId: id,
+        supplierName: v.name,
+        orderCount: v.count,
+        totalAmount: v.total,
+      }))
       .sort((a, b) => b.totalAmount - a.totalAmount)
       .slice(0, 5),
-    recentOrders: (recentOrdersResult.data ?? []).map((r: any) => ({
+    recentOrders: (recentOrdersResult.data ?? []).map((r) => ({
       id: r.id,
       purchaseNumber: r.purchase_number,
-      supplierName: Array.isArray(r.suppliers) ? r.suppliers[0]?.legal_name : r.suppliers?.legal_name ?? "Desconhecido",
+      supplierName: firstRelation(r.suppliers)?.legal_name ?? "Desconhecido",
       totalAmount: Number(r.total_amount),
       status: r.status,
       issueDate: r.issue_date,
     })),
-    upcomingReceipts: (upcomingResult.data ?? []).map((r: any) => ({
+    upcomingReceipts: (upcomingResult.data ?? []).map((r) => ({
       id: r.id,
       purchaseNumber: r.purchase_number,
-      supplierName: Array.isArray(r.suppliers) ? r.suppliers[0]?.legal_name : r.suppliers?.legal_name ?? "Desconhecido",
-      expectedDeliveryDate: r.expected_delivery_date,
+      supplierName: firstRelation(r.suppliers)?.legal_name ?? "Desconhecido",
+      expectedDeliveryDate: r.expected_delivery_date ?? "",
       totalAmount: Number(r.total_amount),
       itemCount: 0,
     })),
@@ -1132,35 +1180,33 @@ export async function getPurchasesDashboard(): Promise<PurchasesDashboardStats> 
 // REPORTS
 // ============================================================================
 
-export async function getPurchasesBySupplier(dateRange: { from: string; to: string }): Promise<PurchasesBySupplier[]> {
+export async function getPurchasesBySupplier(dateRange: {
+  from: string;
+  to: string;
+}): Promise<PurchasesBySupplier[]> {
+  await requireActionPermission("purchases.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
 
-  const userId = await getUserIdFromHeader();
+  const active = await getOrgFromHeader();
+  if (!active) throw new Error("Organização não encontrada");
+  const orgId = active.org.id;
 
-  const { data: membership } = await supabase
-    .from("memberships")
-    .select("organization_id")
-    .eq("user_id", userId)
-    .eq("status", "active")
-    .single();
-  if (!membership) return [];
-
-  const orgId = membership.organization_id;
-
-  const { data, error } = await supabase
-    .from("purchase_orders")
-    .select("supplier_id, total_amount, suppliers(legal_name)")
-    .eq("organization_id", orgId)
-    .gte("issue_date", dateRange.from)
-    .lte("issue_date", dateRange.to)
-    .neq("status", "cancelled");
-  if (error) throw error;
+  const { data } = await queryAll(
+    supabase
+      .from("purchase_orders")
+      .select("supplier_id, total_amount, suppliers(legal_name)")
+      .eq("organization_id", orgId)
+      .gte("issue_date", dateRange.from)
+      .lte("issue_date", dateRange.to)
+      .neq("status", "cancelled")
+      .order("id"),
+  );
 
   const map = new Map<string, { name: string; count: number; total: number }>();
-  for (const row of (data ?? [])) {
+  for (const row of data ?? []) {
     const sid = row.supplier_id;
-    const sName = Array.isArray(row.suppliers) ? row.suppliers[0]?.legal_name : (row.suppliers as any)?.legal_name ?? "Desconhecido";
+    const sName = firstRelation(row.suppliers)?.legal_name ?? "Desconhecido";
     const existing = map.get(sid) ?? { name: sName, count: 0, total: 0 };
     existing.count++;
     existing.total += Number(row.total_amount);
@@ -1178,34 +1224,32 @@ export async function getPurchasesBySupplier(dateRange: { from: string; to: stri
     .sort((a, b) => b.totalAmount - a.totalAmount);
 }
 
-export async function getPurchasesByPeriod(dateRange: { from: string; to: string }): Promise<PurchasesByPeriod[]> {
+export async function getPurchasesByPeriod(dateRange: {
+  from: string;
+  to: string;
+}): Promise<PurchasesByPeriod[]> {
+  await requireActionPermission("purchases.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
 
-  const userId = await getUserIdFromHeader();
+  const active = await getOrgFromHeader();
+  if (!active) throw new Error("Organização não encontrada");
+  const orgId = active.org.id;
 
-  const { data: membership } = await supabase
-    .from("memberships")
-    .select("organization_id")
-    .eq("user_id", userId)
-    .eq("status", "active")
-    .single();
-  if (!membership) return [];
-
-  const orgId = membership.organization_id;
-
-  const { data, error } = await supabase
-    .from("purchase_orders")
-    .select("issue_date, total_amount")
-    .eq("organization_id", orgId)
-    .gte("issue_date", dateRange.from)
-    .lte("issue_date", dateRange.to)
-    .neq("status", "cancelled")
-    .order("issue_date");
-  if (error) throw error;
+  const { data } = await queryAll(
+    supabase
+      .from("purchase_orders")
+      .select("issue_date, total_amount")
+      .eq("organization_id", orgId)
+      .gte("issue_date", dateRange.from)
+      .lte("issue_date", dateRange.to)
+      .neq("status", "cancelled")
+      .order("issue_date")
+      .order("id"),
+  );
 
   const map = new Map<string, { count: number; total: number }>();
-  for (const row of (data ?? [])) {
+  for (const row of data ?? []) {
     const month = row.issue_date.substring(0, 7); // YYYY-MM
     const existing = map.get(month) ?? { count: 0, total: 0 };
     existing.count++;
@@ -1218,38 +1262,48 @@ export async function getPurchasesByPeriod(dateRange: { from: string; to: string
     .sort((a, b) => a.period.localeCompare(b.period));
 }
 
-export async function getMostPurchasedProducts(dateRange: { from: string; to: string }): Promise<MostPurchasedProducts[]> {
+export async function getMostPurchasedProducts(dateRange: {
+  from: string;
+  to: string;
+}): Promise<MostPurchasedProducts[]> {
+  await requireActionPermission("purchases.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
 
-  const userId = await getUserIdFromHeader();
+  const active = await getOrgFromHeader();
+  if (!active) throw new Error("Organização não encontrada");
+  const orgId = active.org.id;
 
-  const { data: membership } = await supabase
-    .from("memberships")
-    .select("organization_id")
-    .eq("user_id", userId)
-    .eq("status", "active")
-    .single();
-  if (!membership) return [];
+  const { data } = await queryAll(
+    supabase
+      .from("purchase_order_items")
+      .select(
+        "product_id, product_name_snapshot, sku_snapshot, quantity_ordered, line_total, purchase_orders!inner(issue_date, organization_id, supplier_id)",
+      )
+      .eq("organization_id", orgId)
+      .gte("purchase_orders.issue_date", dateRange.from)
+      .lte("purchase_orders.issue_date", dateRange.to)
+      .order("id"),
+  );
 
-  const orgId = membership.organization_id;
-
-  const { data, error } = await supabase
-    .from("purchase_order_items")
-    .select("product_id, product_name_snapshot, sku_snapshot, quantity_ordered, line_total, purchase_orders!inner(issue_date, organization_id, supplier_id)")
-    .eq("organization_id", orgId)
-    .gte("purchase_orders.issue_date", dateRange.from)
-    .lte("purchase_orders.issue_date", dateRange.to);
-  if (error) throw error;
-
-  const map = new Map<string, { name: string; sku: string | null; qty: number; total: number; suppliers: Set<string> }>();
-  for (const row of (data ?? [])) {
-    const existing = map.get(row.product_id) ?? { name: row.product_name_snapshot, sku: row.sku_snapshot, qty: 0, total: 0, suppliers: new Set() };
+  const map = new Map<
+    string,
+    { name: string; sku: string | null; qty: number; total: number; suppliers: Set<string> }
+  >();
+  for (const row of data ?? []) {
+    const existing = map.get(row.product_id) ?? {
+      name: row.product_name_snapshot,
+      sku: row.sku_snapshot,
+      qty: 0,
+      total: 0,
+      suppliers: new Set(),
+    };
     existing.qty += Number(row.quantity_ordered);
     existing.total += Number(row.line_total);
-    const po = row.purchase_orders as any;
-    if (po?.supplier_id) {
-      existing.suppliers.add(po.supplier_id);
+    const po = row.purchase_orders;
+    if (firstRelation(po)?.supplier_id) {
+      const supplierId = firstRelation(po)?.supplier_id;
+      if (supplierId) existing.suppliers.add(supplierId);
     }
     map.set(row.product_id, existing);
   }

@@ -13,7 +13,7 @@ export const createScheduleBlockSchema = z.object({
   is_recurring: z.boolean().optional().default(false),
   recurring_days: z.array(z.number().int().min(0).max(6)).optional(),
   recurring_until: z.string().nullable().optional(),
-});
+}).refine(data => Number.isFinite(Date.parse(data.start_at)) && Number.isFinite(Date.parse(data.end_at)) && Date.parse(data.end_at) > Date.parse(data.start_at), { message: "O fim do bloqueio deve ser posterior ao início", path: ["end_at"] });
 
 export const updateScheduleBlockSchema = z.object({
   title: z.string().min(1).max(200).optional(),

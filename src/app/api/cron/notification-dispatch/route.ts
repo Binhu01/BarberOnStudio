@@ -1,3 +1,6 @@
+import { getSupabaseSecretKey } from "@/lib/supabase/secret-key";
+
+import { getErrorMessage } from '@/lib/error-message';
 import { NextResponse } from "next/server";
 import { connection } from "next/server";
 import { createClient } from "@supabase/supabase-js";
@@ -21,7 +24,7 @@ async function verifyCronAuth(request: Request): Promise<boolean> {
   const cronSecret = process.env.CRON_SECRET;
 
   if (!cronSecret) {
-    return process.env.NODE_ENV === "development";
+    return false;
   }
 
   return authHeader === `Bearer ${cronSecret}`;
@@ -44,7 +47,7 @@ async function handleDispatch(request: Request) {
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseServiceKey = getSupabaseSecretKey();
 
   if (!supabaseUrl || !supabaseServiceKey) {
     return NextResponse.json(
@@ -59,30 +62,13 @@ async function handleDispatch(request: Request) {
     logger.info("Notification dispatch started");
 
     // Buscar notificações pendentes na fila (queued ou failed com retries restantes)
-    const { data: pendingLogs, error: queryError } = await supabase
-      .from("notification_logs")
-      .select(
-        `
-        id,
-        organization_id,
-        channel,
-        recipient_phone,
-        recipient_email,
-        metadata,
-        retry_count,
-        max_retries
-      `
-      )
-      .in("status", ["queued", "failed"])
-      .lt("retry_count", 3)
-      .order("created_at", { ascending: true })
-      .limit(50); // Processar em lotes de 50 para evitar timeout
+    const {data:pendingLogs,error:queryError}=await supabase.rpc('get_dispatch_candidates',{p_limit:50});
 
     if (queryError) throw queryError;
 
     let sent = 0;
     let failed = 0;
-    let skipped = 0;
+    const skipped = 0;
 
     for (const logEntry of pendingLogs ?? []) {
       // Rate limiting simples: aguardar 2s entre envios WhatsApp
@@ -91,7 +77,7 @@ async function handleDispatch(request: Request) {
         await new Promise((resolve) => setTimeout(resolve, 2000));
       }
 
-      const result = await processNotificationLog(supabase, logEntry as any);
+      const result = await processNotificationLog(supabase, logEntry);
 
       if (result.success) {
         sent++;
@@ -120,7 +106,7 @@ async function handleDispatch(request: Request) {
     return NextResponse.json(
       {
         error: "Internal server error",
-        message: error instanceof Error ? error.message : String(error),
+        message: error instanceof Error ? getErrorMessage(error) : String(error),
       },
       { status: 500 }
     );

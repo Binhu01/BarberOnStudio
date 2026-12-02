@@ -1,13 +1,9 @@
 "use client";
+import { getErrorMessage } from "@/lib/error-message";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  addComandaItem,
-  removeComandaItem,
-  completeComanda,
-  cancelComanda,
-} from "../../actions";
+import { addComandaItem, removeComandaItem, completeComanda, cancelComanda } from "../../actions";
 import type { Comanda } from "@/types/comanda";
 import {
   Plus,
@@ -16,7 +12,6 @@ import {
   XCircle,
   Scissors,
   Package,
-  DollarSign,
   User,
   Clock,
   CreditCard,
@@ -24,6 +19,7 @@ import {
 
 interface ComandaDetailClientProps {
   comanda: Comanda;
+  products: { id: string; name: string; price: number }[];
 }
 
 const PAYMENT_METHODS = [
@@ -34,7 +30,7 @@ const PAYMENT_METHODS = [
   { value: "other", label: "Outro" },
 ];
 
-export function ComandaDetailClient({ comanda }: ComandaDetailClientProps) {
+export function ComandaDetailClient({ comanda, products }: ComandaDetailClientProps) {
   const router = useRouter();
   const [isAddingItem, setIsAddingItem] = useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
@@ -46,6 +42,7 @@ export function ComandaDetailClient({ comanda }: ComandaDetailClientProps) {
   const [itemPrice, setItemPrice] = useState("");
   const [itemQty, setItemQty] = useState("1");
   const [itemType, setItemType] = useState<"service" | "product">("service");
+  const [productId, setProductId] = useState("");
 
   // Complete form state
   const [paymentMethod, setPaymentMethod] = useState("pix");
@@ -59,11 +56,12 @@ export function ComandaDetailClient({ comanda }: ComandaDetailClientProps) {
 
   async function handleAddItem(e: React.FormEvent) {
     e.preventDefault();
+    if (isAddingItem) return;
     setError(null);
     setSuccess(null);
 
     const price = parseFloat(itemPrice);
-    const qty = parseInt(itemQty, 10);
+    const qty = Number(itemQty);
 
     if (!itemDesc.trim()) {
       setError("Descrição é obrigatória");
@@ -73,21 +71,34 @@ export function ComandaDetailClient({ comanda }: ComandaDetailClientProps) {
       setError("Preço inválido");
       return;
     }
+    if (!Number.isInteger(qty) || qty < 1 || qty > 1000) {
+      setError("Quantidade deve ser um número inteiro entre 1 e 1000");
+      return;
+    }
+    if (itemType === "product" && !productId) {
+      setError("Selecione um produto do catálogo");
+      return;
+    }
 
+    setIsAddingItem(true);
     try {
       await addComandaItem({
         order_id: comanda.id,
+        product_id: itemType === "product" ? productId : null,
         description: itemDesc.trim(),
         unit_price: price,
-        quantity: qty || 1,
+        quantity: qty,
       });
       setItemDesc("");
       setItemPrice("");
       setItemQty("1");
+      setProductId("");
       setSuccess("Item adicionado!");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao adicionar item");
+      setError(err instanceof Error ? getErrorMessage(err) : "Erro ao adicionar item");
+    } finally {
+      setIsAddingItem(false);
     }
   }
 
@@ -98,7 +109,7 @@ export function ComandaDetailClient({ comanda }: ComandaDetailClientProps) {
       await removeComandaItem(itemId);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao remover item");
+      setError(err instanceof Error ? getErrorMessage(err) : "Erro ao remover item");
     }
   }
 
@@ -110,14 +121,14 @@ export function ComandaDetailClient({ comanda }: ComandaDetailClientProps) {
     try {
       await completeComanda({
         order_id: comanda.id,
-        payment_method: paymentMethod as any,
+        payment_method: paymentMethod,
         discount: discount ? parseFloat(discount) : 0,
         notes: completeNotes || null,
       });
       setSuccess("Comanda finalizada com sucesso!");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao finalizar comanda");
+      setError(err instanceof Error ? getErrorMessage(err) : "Erro ao finalizar comanda");
     } finally {
       setIsCompleting(false);
     }
@@ -130,7 +141,7 @@ export function ComandaDetailClient({ comanda }: ComandaDetailClientProps) {
       await cancelComanda(comanda.id);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao cancelar comanda");
+      setError(err instanceof Error ? getErrorMessage(err) : "Erro ao cancelar comanda");
     }
   }
 
@@ -156,7 +167,11 @@ export function ComandaDetailClient({ comanda }: ComandaDetailClientProps) {
                       : "border border-barber-muted/30 bg-barber-muted/10 text-barber-muted"
                 }`}
               >
-                {isOpen ? "Em Atendimento" : comanda.status === "completed" ? "Finalizada" : "Cancelada"}
+                {isOpen
+                  ? "Em Atendimento"
+                  : comanda.status === "completed"
+                    ? "Finalizada"
+                    : "Cancelada"}
               </span>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-4 text-sm text-barber-muted">
@@ -219,7 +234,7 @@ export function ComandaDetailClient({ comanda }: ComandaDetailClientProps) {
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => setItemType("service")}
+                    onClick={() => { setItemType("service"); setItemDesc(""); setItemPrice(""); setProductId(""); }}
                     className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
                       itemType === "service"
                         ? "bg-barber-gold/10 text-barber-gold"
@@ -231,7 +246,7 @@ export function ComandaDetailClient({ comanda }: ComandaDetailClientProps) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setItemType("product")}
+                    onClick={() => { setItemType("product"); setItemDesc(""); setItemPrice(""); setProductId(""); }}
                     className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
                       itemType === "product"
                         ? "bg-barber-copper/10 text-barber-copper"
@@ -244,13 +259,28 @@ export function ComandaDetailClient({ comanda }: ComandaDetailClientProps) {
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-[1fr_100px_80px]">
-                  <input
+                  {itemType === "product" ? <div>
+                    <label htmlFor="comanda-product" className="mb-1 block text-xs text-barber-muted">Produto do catálogo</label>
+                    <select id="comanda-product" value={productId} required
+                      onChange={event => {
+                        const product = products.find(item => item.id === event.target.value);
+                        setProductId(product?.id ?? "");
+                        setItemDesc(product?.name ?? "");
+                        setItemPrice(product ? String(product.price) : "");
+                      }}
+                      className="w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white">
+                      <option value="">Selecione um produto...</option>
+                      {products.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}
+                    </select>
+                  </div> : <input
                     type="text"
-                    placeholder={itemType === "service" ? "Nome do serviço..." : "Nome do produto..."}
+                    placeholder={
+                      itemType === "service" ? "Nome do serviço..." : "Nome do produto..."
+                    }
                     value={itemDesc}
                     onChange={(e) => setItemDesc(e.target.value)}
                     className="rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white placeholder:text-barber-muted/50 focus:border-barber-gold focus:outline-none"
-                  />
+                  />}
                   <input
                     type="number"
                     placeholder="Preço"
@@ -311,6 +341,7 @@ export function ComandaDetailClient({ comanda }: ComandaDetailClientProps) {
                     {isOpen && (
                       <button
                         onClick={() => handleRemoveItem(item.id)}
+                        aria-label={`Remover ${item.description}`}
                         className="rounded p-1.5 text-barber-muted transition-colors hover:bg-barber-error/10 hover:text-barber-error"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -358,7 +389,9 @@ export function ComandaDetailClient({ comanda }: ComandaDetailClientProps) {
 
               <form onSubmit={handleComplete} className="space-y-3">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-barber-muted">Forma de Pagamento</label>
+                  <label className="text-xs font-medium text-barber-muted">
+                    Forma de Pagamento
+                  </label>
                   <select
                     value={paymentMethod}
                     onChange={(e) => setPaymentMethod(e.target.value)}
@@ -419,7 +452,8 @@ export function ComandaDetailClient({ comanda }: ComandaDetailClientProps) {
                 <p>
                   Pagamento:{" "}
                   <span className="text-barber-white">
-                    {PAYMENT_METHODS.find((m) => m.value === comanda.payment_method)?.label ?? comanda.payment_method}
+                    {PAYMENT_METHODS.find((m) => m.value === comanda.payment_method)?.label ??
+                      comanda.payment_method}
                   </span>
                 </p>
                 {comanda.completed_at && (
@@ -430,9 +464,7 @@ export function ComandaDetailClient({ comanda }: ComandaDetailClientProps) {
                     </span>
                   </p>
                 )}
-                {comanda.notes && (
-                  <p className="mt-2 text-xs italic opacity-70">{comanda.notes}</p>
-                )}
+                {comanda.notes && <p className="mt-2 text-xs italic opacity-70">{comanda.notes}</p>}
               </div>
             </div>
           )}

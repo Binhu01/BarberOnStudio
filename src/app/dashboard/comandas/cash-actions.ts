@@ -1,6 +1,12 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import { tenantRpc } from "@/lib/tenant-rpc";
 
-import { createClient } from "@/lib/supabase/server";
+import { firstRelation } from "@/lib/relations";
+
+import { requireAuthenticatedUser } from "@/lib/auth-user";
+import { requirePermission as requireActionPermission } from "@/lib/permissions";
+
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
 import {
@@ -33,19 +39,22 @@ async function getOrg() {
 // =============================================================================
 
 export async function getCashRegisters(): Promise<CashRegister[]> {
+  await requireActionPermission("cash.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase
-    .from("cash_registers")
-    .select("*")
-    .eq("organization_id", org.id)
-    .eq("is_active", true)
-    .order("name");
+  const { data } = await queryAll(
+    supabase
+      .from("cash_registers")
+      .select("*")
+      .eq("organization_id", org.id)
+      .eq("is_active", true)
+      .order("name")
+      .order("id"),
+  );
 
-  if (error) throw error;
   return (data ?? []) as CashRegister[];
 }
 
@@ -54,10 +63,11 @@ export async function getCashRegisters(): Promise<CashRegister[]> {
 // =============================================================================
 
 export async function getOpenCashSession(): Promise<CashSession | null> {
+  await requireActionPermission("cash.view");
   const supabase = createAdminClient();
-  if (!supabase) return null;
+  if (!supabase) throw new Error("Configuração indisponível");
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { data, error } = await supabase
     .from("cash_sessions")
@@ -67,7 +77,7 @@ export async function getOpenCashSession(): Promise<CashSession | null> {
       register:cash_register_id(name),
       opener:opened_by(profiles(full_name)),
       closer:closed_by(profiles(full_name))
-    `
+    `,
     )
     .eq("organization_id", org.id)
     .eq("status", "open")
@@ -80,9 +90,9 @@ export async function getOpenCashSession(): Promise<CashSession | null> {
 
   return {
     ...data,
-    register_name: (data as any).register?.name ?? null,
-    opened_by_name: (data as any).opener?.profiles?.full_name ?? null,
-    closed_by_name: (data as any).closer?.profiles?.full_name ?? null,
+    register_name: data.register?.name ?? null,
+    opened_by_name: data.opener?.profiles?.full_name ?? null,
+    closed_by_name: data.closer?.profiles?.full_name ?? null,
   } as CashSession;
 }
 
@@ -91,10 +101,11 @@ export async function getCashSessions(filters?: {
   date_from?: string;
   date_to?: string;
 }): Promise<CashSession[]> {
+  await requireActionPermission("cash.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   let query = supabase
     .from("cash_sessions")
@@ -104,13 +115,13 @@ export async function getCashSessions(filters?: {
       register:cash_register_id(name),
       opener:opened_by(profiles(full_name)),
       closer:closed_by(profiles(full_name))
-    `
+    `,
     )
     .eq("organization_id", org.id)
     .order("opened_at", { ascending: false });
 
   if (filters?.status && filters.status !== "all") {
-    query = query.eq("status", filters.status);
+    query = query.filter("status", "eq", filters.status);
   }
   if (filters?.date_from) {
     query = query.gte("opened_at", filters.date_from);
@@ -119,10 +130,10 @@ export async function getCashSessions(filters?: {
     query = query.lte("opened_at", filters.date_to);
   }
 
-  const { data, error } = await query;
+  const { data, error } = await queryAll(query.order("id"));
   if (error) throw error;
 
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
     register_name: row.register?.name ?? null,
     opened_by_name: row.opener?.profiles?.full_name ?? null,
@@ -131,12 +142,13 @@ export async function getCashSessions(filters?: {
 }
 
 export async function openCashSession(input: OpenCashSessionInput): Promise<string> {
+  await requireActionPermission("cash.manage");
   const parsed = openCashSessionSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
-  const user = await supabase.auth.getUser();
+  if (!org) throw new Error("Organização ou configuração indisponível");
+  const user = { data: { user: await requireAuthenticatedUser() } };
 
   // Verificar se já existe sessão aberta neste caixa (admin client para evitar RLS)
   const { data: existing } = await adminSupabase
@@ -176,7 +188,7 @@ export async function openCashSession(input: OpenCashSessionInput): Promise<stri
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: user.data.user!.id,
     p_action: "cash_session_opened",
@@ -190,139 +202,70 @@ export async function openCashSession(input: OpenCashSessionInput): Promise<stri
 }
 
 export async function closeCashSession(input: CloseCashSessionInput): Promise<void> {
+  await requireActionPermission("cash.manage");
   const parsed = closeCashSessionSchema.parse(input);
-  const supabase = await createClient();
-  const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
-  const user = await supabase.auth.getUser();
-
-  // Buscar sessão (admin client para evitar RLS)
-  const { data: session } = await adminSupabase
-    .from("cash_sessions")
-    .select("*")
-    .eq("id", parsed.cash_session_id)
-    .eq("organization_id", org.id)
-    .single();
-
-  if (!session) throw new Error("Sessão de caixa não encontrada");
-  if (session.status !== "open") throw new Error("Sessão já está fechada");
-
-  // Buscar membership_id do usuário que está fechando (admin client)
-  const { data: membership } = await adminSupabase
-    .from("memberships")
-    .select("id")
-    .eq("organization_id", org.id)
-    .eq("user_id", user.data.user!.id)
-    .single();
-
-  if (!membership) throw new Error("Usuário não é membro desta organização");
-
-  // Calcular diferença
-  const expectedAmount = session.opening_amount; // Simplificado: em produção, somar movimentações
-  const difference = parsed.closing_amount - expectedAmount;
-
-  const { error } = await supabase
-    .from("cash_sessions")
-    .update({
-      closed_by: membership.id,
-      closed_at: new Date().toISOString(),
-      closing_amount: parsed.closing_amount,
-      expected_amount: expectedAmount,
-      difference,
-      status: "closed",
-      notes: parsed.notes ?? session.notes,
-    })
-    .eq("id", parsed.cash_session_id);
-
-  if (error) throw error;
-
-  await supabase.rpc("log_audit", {
+  if (!org) throw new Error("Organização não encontrada");
+  const user = await requireAuthenticatedUser();
+  const { error } = await tenantRpc("close_cash_session", {
     p_org_id: org.id,
-    p_actor: user.data.user!.id,
-    p_action: "cash_session_closed",
-    p_module: "cash_register",
-    p_resource_type: "cash_session",
-    p_resource_id: parsed.cash_session_id,
-    p_metadata: { closing_amount: parsed.closing_amount, difference },
+    p_user_id: user.id,
+    p_session_id: parsed.cash_session_id,
+    p_counted: parsed.closing_amount,
+    p_notes: parsed.notes ?? null,
   });
+  if (error) throw error;
 }
 
 // =============================================================================
 // CASH MOVEMENTS
 // =============================================================================
 
-export async function getCashMovements(
-  sessionId: string
-): Promise<CashMovement[]> {
+export async function getCashMovements(sessionId: string): Promise<CashMovement[]> {
+  await requireActionPermission("cash.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase
-    .from("cash_movements")
-    .select(
-      `
+  const { data } = await queryAll(
+    supabase
+      .from("cash_movements")
+      .select(
+        `
       *,
       creator:created_by(profiles(full_name))
-    `
-    )
-    .eq("organization_id", org.id)
-    .eq("cash_session_id", sessionId)
-    .order("created_at", { ascending: false });
+    `,
+      )
+      .eq("organization_id", org.id)
+      .eq("cash_session_id", sessionId)
+      .order("created_at", { ascending: false })
+      .order("id"),
+  );
 
-  if (error) throw error;
-
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
     created_by_name: row.creator?.profiles?.full_name ?? null,
   })) as CashMovement[];
 }
 
-export async function createCashMovement(
-  input: CreateCashMovementInput
-): Promise<void> {
+export async function createCashMovement(input: CreateCashMovementInput): Promise<void> {
+  await requireActionPermission("cash.manage");
   const parsed = createCashMovementSchema.parse(input);
-  const supabase = await createClient();
-  const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
-  const user = await supabase.auth.getUser();
-
-  // Verificar se a sessão está aberta (admin client para evitar RLS)
-  const { data: session } = await adminSupabase
-    .from("cash_sessions")
-    .select("id, status")
-    .eq("id", parsed.cash_session_id)
-    .eq("organization_id", org.id)
-    .single();
-
-  if (!session) throw new Error("Sessão de caixa não encontrada");
-  if (session.status !== "open") throw new Error("Sessão de caixa está fechada");
-
-  // Buscar membership_id (admin client para evitar RLS 42501)
-  const { data: membership } = await adminSupabase
-    .from("memberships")
-    .select("id")
-    .eq("organization_id", org.id)
-    .eq("user_id", user.data.user!.id)
-    .single();
-
-  if (!membership) throw new Error("Usuário não é membro desta organização");
-
-  const { error } = await supabase.from("cash_movements").insert({
-    organization_id: org.id,
-    cash_session_id: parsed.cash_session_id,
-    movement_type: parsed.movement_type,
-    amount: parsed.amount,
-    description: parsed.description ?? null,
-    payment_method: parsed.payment_method ?? null,
-    reference_type: parsed.reference_type ?? null,
-    reference_id: parsed.reference_id ?? null,
-    created_by: membership.id,
+  if (!org) throw new Error("Organização não encontrada");
+  const user = await requireAuthenticatedUser();
+  const { error } = await tenantRpc("record_cash_movement", {
+    p_org_id: org.id,
+    p_user_id: user.id,
+    p_session_id: parsed.cash_session_id,
+    p_type: parsed.movement_type,
+    p_amount: parsed.amount,
+    p_description: parsed.description,
+    p_method: parsed.payment_method ?? null,
+    p_reference_type: parsed.reference_type ?? null,
+    p_reference_id: parsed.reference_id ?? null,
   });
-
   if (error) throw error;
 }
 
@@ -330,9 +273,8 @@ export async function createCashMovement(
 // DAILY CASH SUMMARY
 // =============================================================================
 
-export async function getDailyCashSummary(
-  date?: string
-): Promise<DailyCashSummary> {
+export async function getDailyCashSummary(date?: string): Promise<DailyCashSummary> {
+  await requireActionPermission("cash.view");
   const supabase = createAdminClient();
   if (!supabase) {
     return {
@@ -347,11 +289,11 @@ export async function getDailyCashSummary(
     };
   }
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const targetDate = date ?? new Date().toISOString().slice(0, 10);
 
-  const { data, error } = await supabase.rpc("get_daily_cash_summary", {
+  const { data, error } = await tenantRpc("get_daily_cash_summary", {
     p_org_id: org.id,
     p_date: targetDate,
   });
@@ -382,10 +324,11 @@ export async function getBarberCommissions(filters?: {
   date_from?: string;
   date_to?: string;
 }): Promise<BarberCommission[]> {
+  await requireActionPermission("cash.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   let query = supabase
     .from("barber_commissions")
@@ -393,13 +336,13 @@ export async function getBarberCommissions(filters?: {
       `
       *,
       barber:membership_id(profiles(full_name))
-    `
+    `,
     )
     .eq("organization_id", org.id)
     .order("created_at", { ascending: false });
 
   if (filters?.status && filters.status !== "all") {
-    query = query.eq("status", filters.status);
+    query = query.filter("status", "eq", filters.status);
   }
   if (filters?.barber_id) {
     query = query.eq("membership_id", filters.barber_id);
@@ -411,21 +354,22 @@ export async function getBarberCommissions(filters?: {
     query = query.lte("created_at", filters.date_to);
   }
 
-  const { data, error } = await query;
+  const { data, error } = await queryAll(query.order("id"));
   if (error) throw error;
 
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
     barber_name: row.barber?.profiles?.full_name ?? null,
   })) as BarberCommission[];
 }
 
 export async function markCommissionPaid(input: MarkCommissionPaidInput): Promise<void> {
+  await requireActionPermission("cash.manage");
   const parsed = markCommissionPaidSchema.parse(input);
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
-  const user = await supabase.auth.getUser();
+  if (!org) throw new Error("Organização ou configuração indisponível");
+  const user = { data: { user: await requireAuthenticatedUser() } };
 
   const { error } = await supabase
     .from("barber_commissions")
@@ -435,7 +379,7 @@ export async function markCommissionPaid(input: MarkCommissionPaidInput): Promis
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: user.data.user!.id,
     p_action: "commission_paid",
@@ -447,6 +391,7 @@ export async function markCommissionPaid(input: MarkCommissionPaidInput): Promis
 }
 
 export async function getCommissionStats(): Promise<CommissionStats> {
+  await requireActionPermission("cash.view");
   const supabase = createAdminClient();
   if (!supabase) {
     return {
@@ -458,7 +403,7 @@ export async function getCommissionStats(): Promise<CommissionStats> {
     };
   }
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
@@ -479,12 +424,12 @@ export async function getCommissionStats(): Promise<CommissionStats> {
 
   const pendingAmount = (pendingResult.data ?? []).reduce(
     (sum, r) => sum + Number(r.commission_amount ?? 0),
-    0
+    0,
   );
 
   const paidThisMonth = (paidResult.data ?? []).reduce(
     (sum, r) => sum + Number(r.commission_amount ?? 0),
-    0
+    0,
   );
 
   // Top barber por comissão paga no mês
@@ -492,7 +437,7 @@ export async function getCommissionStats(): Promise<CommissionStats> {
   for (const row of paidResult.data ?? []) {
     const id = row.membership_id;
     const amount = Number(row.commission_amount ?? 0);
-    const name = (row as any).barber?.profiles?.full_name ?? "Desconhecido";
+    const name = firstRelation(firstRelation(row.barber)?.profiles)?.full_name ?? "Desconhecido";
     const current = barberTotals.get(id);
     if (current) {
       current.amount += amount;

@@ -2,8 +2,9 @@
 
 import { connection } from "next/server";
 import Link from "next/link";
-import { Bell, CheckCheck, Settings } from "lucide-react";
-import { getNotifications } from "../tarefas/actions";
+import { Bell, Settings } from "lucide-react";
+import { getNotifications, markNotificationRead } from "../tarefas/actions";
+import { MutationForm } from "@/components/ui/mutation-form";
 
 const TYPE_COLORS: Record<string, string> = {
   task_assigned: "bg-barber-gold/10 text-barber-gold",
@@ -103,15 +104,10 @@ export default async function NotificacoesPage() {
                   {/* Actions */}
                   <div className="mt-2 flex items-center gap-3">
                     {!notification.is_read && (
-                      <form action={`/dashboard/notificacoes/${notification.id}/ler`} method="POST">
-                        <button
-                          type="submit"
-                          className="inline-flex items-center gap-1 text-xs font-medium text-barber-gold hover:text-barber-copper"
-                        >
-                          <CheckCheck className="h-3 w-3" />
-                          Marcar como lida
-                        </button>
-                      </form>
+                      <MutationForm submitLabel="Marcar como lida" action={async () => {
+                        "use server";
+                        await markNotificationRead(notification.id);
+                      }} />
                     )}
                     {notification.link && (
                       <Link

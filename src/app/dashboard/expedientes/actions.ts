@@ -1,7 +1,13 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import { tenantRpc } from "@/lib/tenant-rpc";
 
-import { headers } from "next/headers";
-import { createClient } from "@/lib/supabase/server";
+import { firstRelation } from "@/lib/relations";
+
+import { requirePermission as requireActionPermission } from "@/lib/permissions";
+
+import { getUserIdFromHeader } from "@/lib/auth-user";
+
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { upsertBarberScheduleSchema, bulkUpsertBarberScheduleSchema } from "./schemas";
@@ -13,36 +19,15 @@ async function getOrg() {
   return result.org;
 }
 
-/**
- * Extract user_id from middleware header — admin client has no cookies so
- * auth.getUser() always returns null. The middleware already verified auth.
- */
-async function getUserIdFromHeader(): Promise<string> {
-  const headersList = await headers();
-  const orgDataHeader = headersList.get("x-barber-org-data");
-  if (orgDataHeader) {
-    try {
-      const decoded = Buffer.from(orgDataHeader, "base64").toString("utf-8");
-      const data = JSON.parse(decoded);
-      const userId = data?.org?.membership?.user_id;
-      if (userId) return userId;
-    } catch {
-      // fall through to error
-    }
-  }
-  throw new Error("Usuário não autenticado");
-}
-
 // -----------------------------------------------------------------------------
 // GET — Listar expedientes de um profissional
 // -----------------------------------------------------------------------------
-export async function getBarberSchedules(
-  membershipId: string
-): Promise<BarberScheduleWithName[]> {
+export async function getBarberSchedules(membershipId: string): Promise<BarberScheduleWithName[]> {
+  await requireActionPermission("schedules.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   // Buscar nome do membro
   const { data: memberData } = await supabase
@@ -52,16 +37,17 @@ export async function getBarberSchedules(
     .eq("organization_id", org.id)
     .single();
 
-  const memberName = (memberData as any)?.profiles?.full_name ?? "Profissional";
+  const memberName = firstRelation(memberData?.profiles)?.full_name ?? "Profissional";
 
-  const { data, error } = await supabase
-    .from("barber_schedules")
-    .select("*")
-    .eq("organization_id", org.id)
-    .eq("membership_id", membershipId)
-    .order("day_of_week", { ascending: true });
-
-  if (error) throw error;
+  const { data } = await queryAll(
+    supabase
+      .from("barber_schedules")
+      .select("*")
+      .eq("organization_id", org.id)
+      .eq("membership_id", membershipId)
+      .order("day_of_week", { ascending: true })
+      .order("id"),
+  );
 
   return (data ?? []).map((row) => ({
     ...row,
@@ -75,29 +61,31 @@ export async function getBarberSchedules(
 export async function getAvailableBarbers(): Promise<
   Array<{ membership_id: string; name: string; role: string }>
 > {
+  await requireActionPermission("schedules.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase
-    .from("memberships")
-    .select(
-      `
+  const { data } = await queryAll(
+    supabase
+      .from("memberships")
+      .select(
+        `
       id,
       role,
       profiles:user_id(full_name)
-    `
-    )
-    .eq("organization_id", org.id)
-    .eq("status", "active")
-    .order("created_at", { ascending: true });
+    `,
+      )
+      .eq("organization_id", org.id)
+      .eq("status", "active")
+      .order("created_at", { ascending: true })
+      .order("id"),
+  );
 
-  if (error) throw error;
-
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     membership_id: row.id,
-    name: row.profiles?.full_name ?? "Sem nome",
+    name: firstRelation(row.profiles)?.full_name ?? "Sem nome",
     role: row.role,
   }));
 }
@@ -105,13 +93,12 @@ export async function getAvailableBarbers(): Promise<
 // -----------------------------------------------------------------------------
 // UPSERT — Criar ou atualizar expediente individual
 // -----------------------------------------------------------------------------
-export async function upsertBarberSchedule(
-  input: UpsertBarberScheduleInput
-): Promise<void> {
+export async function upsertBarberSchedule(input: UpsertBarberScheduleInput): Promise<void> {
+  await requireActionPermission("schedules.manage");
   const parsed = upsertBarberScheduleSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   const { error } = await supabase.from("barber_schedules").upsert(
@@ -125,12 +112,12 @@ export async function upsertBarberSchedule(
       lunch_end: parsed.lunch_end ?? null,
       is_working_day: parsed.is_working_day,
     },
-    { onConflict: "membership_id,day_of_week" }
+    { onConflict: "membership_id,day_of_week" },
   );
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "barber_schedule_upserted",
@@ -150,15 +137,16 @@ export async function upsertBarberSchedule(
 // -----------------------------------------------------------------------------
 export async function bulkUpsertBarberSchedules(
   membershipId: string,
-  schedules: Array<Omit<UpsertBarberScheduleInput, "membership_id">>
+  schedules: Array<Omit<UpsertBarberScheduleInput, "membership_id">>,
 ): Promise<void> {
+  await requireActionPermission("schedules.manage");
   const parsed = bulkUpsertBarberScheduleSchema.parse({
     membership_id: membershipId,
     schedules,
   });
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   // Filtrar apenas dias de trabalho válidos (end_time > start_time já validado pelo Zod)
@@ -186,7 +174,7 @@ export async function bulkUpsertBarberSchedules(
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "barber_schedule_bulk_upserted",
@@ -200,13 +188,11 @@ export async function bulkUpsertBarberSchedules(
 // -----------------------------------------------------------------------------
 // DELETE — Remover expediente de um dia específico
 // -----------------------------------------------------------------------------
-export async function deleteBarberSchedule(
-  membershipId: string,
-  dayOfWeek: number
-): Promise<void> {
+export async function deleteBarberSchedule(membershipId: string, dayOfWeek: number): Promise<void> {
+  await requireActionPermission("schedules.manage");
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   const { error } = await supabase
@@ -218,7 +204,7 @@ export async function deleteBarberSchedule(
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "barber_schedule_deleted",

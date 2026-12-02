@@ -13,7 +13,9 @@
  * 4. Webhook recebe eventos de pagamento e atualiza status local
  */
 
-import { createClient } from "@/lib/supabase/server";
+import 'server-only';
+import { requireExternalServices } from '@/lib/security/local-test-mode';
+import { requireAdminClient } from '@/lib/supabase/admin';
 
 // ============================================================================
 // CONFIGURAÇÃO
@@ -21,7 +23,6 @@ import { createClient } from "@/lib/supabase/server";
 
 const MP_BASE_URL = process.env.MP_SAAS_API_URL ?? "https://api.mercadopago.com";
 const MP_ACCESS_TOKEN = process.env.MP_SAAS_ACCESS_TOKEN ?? "";
-const MP_WEBHOOK_SECRET = process.env.MP_SAAS_WEBHOOK_SECRET ?? "";
 
 function requireToken(): string {
   if (!MP_ACCESS_TOKEN) {
@@ -88,6 +89,7 @@ async function mpFetch<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
+  requireExternalServices();
   const token = requireToken();
   const url = `${MP_BASE_URL}${path}`;
 
@@ -124,7 +126,7 @@ export async function getOrCreateMpCustomer(
   email: string,
   name?: string,
 ): Promise<string> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
 
   // Check existing billing_customer
   const { data: existing } = await supabase
@@ -177,7 +179,7 @@ export async function getOrCreateMpPlan(
   monthlyPrice: number,
   currency: string = "BRL",
 ): Promise<string> {
-  const supabase = await createClient();
+  const supabase = requireAdminClient();
 
   // Check existing external_plan_id
   const { data: version } = await supabase
@@ -328,177 +330,22 @@ export async function getMpPayment(paymentId: string): Promise<MpPayment> {
 /**
  * Verifica a assinatura do webhook do Mercado Pago.
  */
-export function verifyWebhookSignature(signature: string, payload: string): boolean {
-  if (!MP_WEBHOOK_SECRET) {
-    console.warn("MP_SAAS_WEBHOOK_SECRET não configurado — pulando verificação.");
-    return true; // Em dev sem secret, aceita
-  }
-
-  // Mercado Pago usa HMAC-SHA256 para assinar webhooks
-  // A verificação exata depende do header x-signature
-  // Simplificação: comparar hash direto
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const crypto = require("crypto");
-    const expected = crypto
-      .createHmac("sha256", MP_WEBHOOK_SECRET)
-      .update(payload)
-      .digest("hex");
-    return expected === signature;
-  } catch {
-    console.error("Erro ao verificar assinatura do webhook MP");
-    return false;
-  }
-}
-
 /**
  * Processa evento de webhook do Mercado Pago.
  * Idempotente via event_id UNIQUE constraint.
  */
-export async function processMpWebhookEvent(event: {
-  id: string;
-  type: string;
-  action?: string;
-  data?: { id?: string };
-  api_version?: string;
-}): Promise<void> {
-  const supabase = await createClient();
-
-  // Map MP event types to internal actions
-  switch (event.type) {
-    case "payment": {
-      if (!event.data?.id) return;
-
-      const payment = await getMpPayment(event.data.id);
-      const orgId = payment.external_reference;
-      if (!orgId) return;
-
-      // Find subscription for this org
-      const { data: sub } = await supabase
-        .from("subscriptions")
-        .select("id, status")
-        .eq("organization_id", orgId)
-        .in("status", ["active", "trialing", "past_due", "grace_period"])
-        .limit(1)
-        .single();
-
-      if (!sub) return;
-
-      // Insert payment event (idempotent via event_id unique)
-      const { error: insertError } = await supabase
-        .from("subscription_payment_events")
-        .insert({
-          organization_id: orgId,
-          subscription_id: sub.id,
-          external_payment_id: String(payment.id),
-          event_id: event.id,
-          amount: payment.transaction_amount,
-          currency: payment.currency_id,
-          status: payment.status,
-          paid_at: payment.date_approved,
-        });
-
-      if (insertError) {
-        // Duplicate event_id = already processed, safe to ignore
-        if (insertError.code === "23505") return;
-        throw insertError;
-      }
-
-      // Update subscription status based on payment
-      if (payment.status === "approved") {
-        await supabase
-          .from("subscriptions")
-          .update({
-            status: "active",
-            current_period_start: new Date().toISOString(),
-            current_period_end: new Date(
-              Date.now() + 30 * 24 * 60 * 60 * 1000,
-            ).toISOString(),
-          })
-          .eq("id", sub.id);
-
-        // Record subscription event
-        await supabase.rpc("record_subscription_event", {
-          p_org_id: orgId,
-          p_subscription_id: sub.id,
-          p_event_type: "payment_received",
-          p_previous_status: sub.status,
-          p_new_status: "active",
-          p_source: "webhook",
-          p_metadata: { payment_id: payment.id, amount: payment.transaction_amount },
-        });
-      } else if (payment.status === "rejected") {
-        await supabase
-          .from("subscriptions")
-          .update({ status: "past_due" })
-          .eq("id", sub.id);
-
-        await supabase.rpc("record_subscription_event", {
-          p_org_id: orgId,
-          p_subscription_id: sub.id,
-          p_event_type: "payment_failed",
-          p_previous_status: sub.status,
-          p_new_status: "past_due",
-          p_source: "webhook",
-          p_metadata: { payment_id: payment.id },
-        });
-      }
-
-      break;
-    }
-
-    case "subscription_preapproval": {
-      if (!event.data?.id) return;
-
-      // Preapproval status change
-      const preapproval = await mpFetch<MpPreapproval>(
-        `/preapproval/${event.data.id}`,
-      );
-
-      const orgId = preapproval.reason?.includes("Barber-On")
-        ? undefined // Need to find by external_reference
-        : undefined;
-
-      // Find org by external subscription reference
-      const { data: sub } = await supabase
-        .from("subscriptions")
-        .select("id, organization_id, status")
-        .eq("external_subscription_id", event.data.id)
-        .single();
-
-      if (!sub) return;
-
-      const statusMap: Record<string, string> = {
-        authorized: "active",
-        pending: "trialing",
-        paused: "paused",
-        cancelled: "canceled",
-      };
-
-      const newStatus = statusMap[preapproval.status];
-      if (newStatus && newStatus !== sub.status) {
-        await supabase
-          .from("subscriptions")
-          .update({ status: newStatus as never })
-          .eq("id", sub.id);
-
-        await supabase.rpc("record_subscription_event", {
-          p_org_id: sub.organization_id,
-          p_subscription_id: sub.id,
-          p_event_type: `subscription_${preapproval.status}`,
-          p_previous_status: sub.status,
-          p_new_status: newStatus,
-          p_source: "webhook",
-          p_metadata: { mp_preapproval_id: event.data.id },
-        });
-      }
-
-      break;
-    }
-
-    default:
-      // Unknown event type — log but don't fail
-      console.log(`[MP Webhook] Evento ignorado: ${event.type}`);
+export async function processMpWebhookEvent(event: {id: string; type: string; data?:{id?:string}}): Promise<void> {
+  const db=requireAdminClient();
+  if(!event.data?.id) throw new Error('Missing resource ID');
+  if(event.type==='payment') {
+    const payment=await getMpPayment(event.data.id);
+    if(!payment.external_reference) throw new Error('Missing organization reference');
+    const {error}=await db.rpc('apply_saas_payment_event',{p_event_id:String(event.id),p_org_id:payment.external_reference,p_payment_id:String(payment.id),p_amount:payment.transaction_amount,p_currency:payment.currency_id,p_status:payment.status,p_paid_at:payment.date_approved});
+    if(error) throw error;
+  } else if(event.type==='subscription_preapproval') {
+    const approval=await mpFetch<MpPreapproval>('/preapproval/'+encodeURIComponent(event.data.id));
+    const {error}=await db.rpc('apply_saas_preapproval_event',{p_event_id:String(event.id),p_external_id:event.data.id,p_status:approval.status});
+    if(error) throw error;
   }
 }
 
@@ -511,46 +358,14 @@ export async function processMpWebhookEvent(event: {
  * Usado para reconciliação quando webhooks são perdidos.
  */
 export async function syncSubscriptionStatus(subscriptionId: string): Promise<void> {
-  const supabase = await createClient();
-
-  const { data: sub } = await supabase
-    .from("subscriptions")
-    .select("external_subscription_id, status, organization_id")
-    .eq("id", subscriptionId)
-    .single();
-
+  const supabase = requireAdminClient();
+  const { data: sub, error: lookupError } = await supabase.from('subscriptions').select('external_subscription_id').eq('id', subscriptionId).single();
+  if (lookupError) throw lookupError;
   if (!sub?.external_subscription_id) return;
-
-  try {
-    const preapproval = await mpFetch<MpPreapproval>(
-      `/preapproval/${sub.external_subscription_id}`,
-    );
-
-    const statusMap: Record<string, string> = {
-      authorized: "active",
-      pending: "trialing",
-      paused: "paused",
-      cancelled: "canceled",
-    };
-
-    const newStatus = statusMap[preapproval.status];
-    if (newStatus && newStatus !== sub.status) {
-      await supabase
-        .from("subscriptions")
-        .update({ status: newStatus as never })
-        .eq("id", subscriptionId);
-
-      await supabase.rpc("record_subscription_event", {
-        p_org_id: sub.organization_id,
-        p_subscription_id: subscriptionId,
-        p_event_type: "status_synced",
-        p_previous_status: sub.status,
-        p_new_status: newStatus,
-        p_source: "admin",
-        p_metadata: { synced_from: "mercadopago" },
-      });
-    }
-  } catch (err) {
-    console.error(`[MP Sync] Erro ao sincronizar assinatura ${subscriptionId}:`, err);
-  }
+  const preapproval = await mpFetch<MpPreapproval>('/preapproval/' + encodeURIComponent(sub.external_subscription_id));
+  const { error } = await supabase.rpc('apply_saas_preapproval_event', {
+    p_event_id: 'reconcile:' + crypto.randomUUID(), p_external_id: sub.external_subscription_id,
+    p_status: preapproval.status, p_source: 'admin',
+  });
+  if (error) throw error;
 }

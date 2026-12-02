@@ -30,7 +30,7 @@ export default function PrivacidadePage() {
               1. Introdução
             </h2>
             <p>
-              O Barber-On Studio ("nós", "nosso") respeita sua privacidade e está comprometido em proteger
+              O Barber-On Studio (&quot;nós&quot;, &quot;nosso&quot;) respeita sua privacidade e está comprometido em proteger
               seus dados pessoais em conformidade com a Lei Geral de Proteção de Dados (LGPD — Lei nº 13.709/2018).
               Esta política descreve como coletamos, usamos, armazenamos e protegemos suas informações.
             </p>

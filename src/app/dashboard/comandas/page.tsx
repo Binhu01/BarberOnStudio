@@ -1,7 +1,8 @@
 // With cacheComponents: true, instant=false allows blocking render + connection() opts out of prerender
 
 import { connection } from "next/server";
-import { getComandas, getComandaStats } from "./actions";
+import { getComandas, getComandaStats, getComandaProfessionals } from "./actions";
+import { checkPermission } from '@/lib/permissions';
 import { getOpenCashSession } from "./cash-actions";
 import { ComandaList } from "./_components/comanda-list";
 import { NewComandaForm } from "./_components/new-comanda-form";
@@ -17,13 +18,15 @@ export default async function ComandasPage({
 
   const params = await searchParams;
 
-  const [comandas, stats, openSession] = await Promise.all([
+  const canCreate = await checkPermission('orders.create');
+  const [comandas, stats, openSession, professionals] = await Promise.all([
     getComandas({
       status: params.status,
       barber_id: params.barber,
     }),
     getComandaStats(),
     getOpenCashSession(),
+    canCreate ? getComandaProfessionals() : Promise.resolve([]),
   ]);
 
   const formatCurrency = (value: number) =>
@@ -119,7 +122,7 @@ export default async function ComandasPage({
       <div className="grid gap-6 lg:grid-cols-[380px_1fr]">
         {/* Left: New Comanda Form */}
         <div className="space-y-4">
-          <NewComandaForm />
+          {canCreate && <NewComandaForm professionals={professionals} />}
         </div>
 
         {/* Right: Comanda List */}

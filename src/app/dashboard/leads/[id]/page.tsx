@@ -1,18 +1,7 @@
 // This page uses dynamic server data
 
-import {
-  ArrowLeft,
-  Edit,
-  Archive,
-  TrendingUp,
-  Calendar,
-  DollarSign,
-  User,
-  Building2,
-  MessageCircle,
-  CheckCircle2,
-  XCircle,
-} from "lucide-react";
+// This page uses dynamic server data
+import { ArrowLeft, Edit, Archive, TrendingUp, Calendar, DollarSign, User, Building2, MessageCircle, CheckCircle2, XCircle } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getLeadById, getPipelineAndStages } from "../actions";
@@ -68,7 +57,7 @@ function formatCurrency(value: number) {
 export default async function LeadDetailPage({ params }: LeadDetailPageProps) {
   const { id } = await params;
 
-  const [lead, pipelineData, interactionsResult] = await Promise.all([
+  const [lead, , interactionsResult] = await Promise.all([
     getLeadById(id),
     getPipelineAndStages(),
     getInteractions({ leadId: id }),

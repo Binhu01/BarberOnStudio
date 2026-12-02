@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm , useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { X, Scale } from "lucide-react";
@@ -31,7 +31,7 @@ export function StockAdjustmentModal({
     register,
     handleSubmit,
     reset,
-    watch,
+    control,
     formState: { errors, isSubmitting },
     setError,
   } = useForm<StockAdjustmentFormValues>({
@@ -45,8 +45,8 @@ export function StockAdjustmentModal({
     },
   });
 
-  const watchedWarehouse = watch("warehouse_id");
-  const watchedProduct = watch("product_id");
+  const watchedWarehouse = useWatch({ control, name: "warehouse_id" });
+  const watchedProduct = useWatch({ control, name: "product_id" });
 
   useEffect(() => {
     if (isOpen) {

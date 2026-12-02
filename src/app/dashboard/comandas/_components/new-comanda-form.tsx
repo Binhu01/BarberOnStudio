@@ -3,9 +3,13 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createComanda } from "../actions";
-import { Plus, User, Scissors, CalendarDays } from "lucide-react";
+import { Plus, User, Scissors } from "lucide-react";
 
-export function NewComandaForm() {
+export function NewComandaForm({
+  professionals,
+}: {
+  professionals: { id: string; name: string }[];
+}) {
   const router = useRouter();
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,17 +46,25 @@ export function NewComandaForm() {
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Barber Selection */}
         <div className="space-y-1.5">
-          <label className="flex items-center gap-1.5 text-sm font-medium text-barber-muted">
+          <label
+            htmlFor="comanda-professional"
+            className="flex items-center gap-1.5 text-sm font-medium text-barber-muted"
+          >
             <Scissors className="h-3.5 w-3.5" />
             Profissional
           </label>
           <select
+            id="comanda-professional"
             value={barberId}
             onChange={(e) => setBarberId(e.target.value)}
             className="w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2.5 text-sm text-barber-white placeholder:text-barber-muted/50 focus:border-barber-gold focus:outline-none focus:ring-1 focus:ring-barber-gold"
           >
             <option value="">Sem profissional atribuído</option>
-            {/* Options populated via server component wrapper if needed */}
+            {professionals.map((professional) => (
+              <option key={professional.id} value={professional.id}>
+                {professional.name}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -72,9 +84,7 @@ export function NewComandaForm() {
         </div>
 
         {/* Error */}
-        {error && (
-          <p className="text-xs text-barber-error">{error}</p>
-        )}
+        {error && <p className="text-xs text-barber-error">{error}</p>}
 
         {/* Submit */}
         <button

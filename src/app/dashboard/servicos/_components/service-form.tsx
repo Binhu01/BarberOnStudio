@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -234,12 +235,12 @@ export function ServiceForm({ service, categories }: ServiceFormProps) {
         >
           {isSubmitting ? "Salvando..." : isEditing ? "Atualizar Serviço" : "Criar Serviço"}
         </button>
-        <a
+        <Link
           href="/dashboard/servicos"
           className="inline-flex items-center gap-2 rounded-lg border border-barber-border px-5 py-2.5 text-sm font-medium text-barber-muted transition-colors hover:bg-barber-graphite hover:text-barber-white"
         >
           Cancelar
-        </a>
+        </Link>
       </div>
     </form>
   );

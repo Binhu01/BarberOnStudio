@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2 } from "lucide-react";
@@ -29,11 +29,7 @@ const STATUS_OPTIONS = [
   { value: "inactive", label: "Inativo" },
 ];
 
-export default function CustomerForm({
-  initialData,
-  onSubmit,
-  submitLabel,
-}: CustomerFormProps) {
+export default function CustomerForm({ initialData, onSubmit, submitLabel }: CustomerFormProps) {
   const router = useRouter();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -41,7 +37,7 @@ export default function CustomerForm({
   const {
     register,
     handleSubmit,
-    watch,
+    control,
     formState: { errors },
   } = useForm<CreateCustomerInput>({
     resolver: zodResolver(createCustomerSchema),
@@ -60,21 +56,24 @@ export default function CustomerForm({
     },
   });
 
-  const customerType = watch("customer_type");
+  const customerType = useWatch({ control, name: "customer_type" });
 
   const handleFormSubmit = async (data: CreateCustomerInput) => {
     setSubmitError(null);
     setIsSubmitting(true);
 
-    const result = await onSubmit(data);
-
-    setIsSubmitting(false);
-
-    if (result.error) {
-      setSubmitError(result.error);
-    } else {
-      router.push("/dashboard/clientes");
-      router.refresh();
+    try {
+      const result = await onSubmit(data);
+      if (result.error) {
+        setSubmitError(result.error);
+      } else {
+        router.push("/dashboard/clientes");
+        router.refresh();
+      }
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "Não foi possível salvar o cliente.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -99,10 +98,7 @@ export default function CustomerForm({
         <div className="mt-4 space-y-4">
           {/* Name */}
           <div>
-            <label
-              htmlFor="name"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="name" className="block text-sm font-medium text-barber-dark">
               Nome <span className="text-red-500">*</span>
             </label>
             <input
@@ -112,16 +108,12 @@ export default function CustomerForm({
               {...register("name")}
               className="mt-1 w-full rounded-lg border border-barber-border px-3 py-2 text-sm text-barber-dark placeholder:text-barber-text-secondary focus:border-barber-blue focus:outline-none focus:ring-1 focus:ring-barber-blue"
             />
-            {errors.name && (
-              <p className="mt-1 text-xs text-red-600">{errors.name.message}</p>
-            )}
+            {errors.name && <p className="mt-1 text-xs text-red-600">{errors.name.message}</p>}
           </div>
 
           {/* Customer Type */}
           <div>
-            <label className="block text-sm font-medium text-barber-dark">
-              Tipo de Cliente
-            </label>
+            <label className="block text-sm font-medium text-barber-dark">Tipo de Cliente</label>
             <div className="mt-2 flex gap-6">
               <label className="flex cursor-pointer items-center gap-2">
                 <input
@@ -139,29 +131,20 @@ export default function CustomerForm({
                   {...register("customer_type")}
                   className="h-4 w-4 border-barber-border text-barber-blue focus:ring-barber-blue"
                 />
-                <span className="text-sm text-barber-dark">
-                  Pessoa Jurídica
-                </span>
+                <span className="text-sm text-barber-dark">Pessoa Jurídica</span>
               </label>
             </div>
           </div>
 
           {/* Document (conditional) */}
           <div>
-            <label
-              htmlFor="document"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="document" className="block text-sm font-medium text-barber-dark">
               {customerType === "pj" ? "CNPJ" : "CPF"}
             </label>
             <input
               id="document"
               type="text"
-              placeholder={
-                customerType === "pj"
-                  ? "00.000.000/0000-00"
-                  : "000.000.000-00"
-              }
+              placeholder={customerType === "pj" ? "00.000.000/0000-00" : "000.000.000-00"}
               {...register("document")}
               className="mt-1 w-full rounded-lg border border-barber-border px-3 py-2 text-sm text-barber-dark placeholder:text-barber-text-secondary focus:border-barber-blue focus:outline-none focus:ring-1 focus:ring-barber-blue sm:w-64"
             />
@@ -171,9 +154,7 @@ export default function CustomerForm({
                 : "Digite apenas números (11 dígitos)"}
             </p>
             {errors.document && (
-              <p className="mt-1 text-xs text-red-600">
-                {errors.document.message}
-              </p>
+              <p className="mt-1 text-xs text-red-600">{errors.document.message}</p>
             )}
           </div>
         </div>
@@ -187,10 +168,7 @@ export default function CustomerForm({
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           {/* Email */}
           <div>
-            <label
-              htmlFor="email"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="email" className="block text-sm font-medium text-barber-dark">
               E-mail
             </label>
             <input
@@ -200,19 +178,12 @@ export default function CustomerForm({
               {...register("email")}
               className="mt-1 w-full rounded-lg border border-barber-border px-3 py-2 text-sm text-barber-dark placeholder:text-barber-text-secondary focus:border-barber-blue focus:outline-none focus:ring-1 focus:ring-barber-blue"
             />
-            {errors.email && (
-              <p className="mt-1 text-xs text-red-600">
-                {errors.email.message}
-              </p>
-            )}
+            {errors.email && <p className="mt-1 text-xs text-red-600">{errors.email.message}</p>}
           </div>
 
           {/* Phone */}
           <div>
-            <label
-              htmlFor="phone"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="phone" className="block text-sm font-medium text-barber-dark">
               Telefone
             </label>
             <input
@@ -226,10 +197,7 @@ export default function CustomerForm({
 
           {/* WhatsApp */}
           <div>
-            <label
-              htmlFor="whatsapp"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="whatsapp" className="block text-sm font-medium text-barber-dark">
               WhatsApp
             </label>
             <input
@@ -268,10 +236,7 @@ export default function CustomerForm({
         <div className="mt-4 grid gap-4 sm:grid-cols-3">
           {/* Source */}
           <div>
-            <label
-              htmlFor="source"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="source" className="block text-sm font-medium text-barber-dark">
               Origem
             </label>
             <select
@@ -289,10 +254,7 @@ export default function CustomerForm({
 
           {/* Category */}
           <div>
-            <label
-              htmlFor="category"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="category" className="block text-sm font-medium text-barber-dark">
               Categoria
             </label>
             <input
@@ -306,10 +268,7 @@ export default function CustomerForm({
 
           {/* Status */}
           <div>
-            <label
-              htmlFor="status"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="status" className="block text-sm font-medium text-barber-dark">
               Status
             </label>
             <select
@@ -333,10 +292,7 @@ export default function CustomerForm({
           Observações
         </h2>
         <div className="mt-4">
-          <label
-            htmlFor="notes"
-            className="block text-sm font-medium text-barber-dark"
-          >
+          <label htmlFor="notes" className="block text-sm font-medium text-barber-dark">
             Notas
           </label>
           <textarea

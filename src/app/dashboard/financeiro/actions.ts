@@ -1,6 +1,12 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import { businessDate, dateFilterStart, dateFilterEnd, addCalendarDays } from "@/lib/business-date";
+import { getOrganizationTimeZone } from "@/lib/organizations";
+import { requiredValue } from "@/lib/required-value";
+import { tenantRpc } from "@/lib/tenant-rpc";
 
-import { createClient } from "@/lib/supabase/server";
+import { requirePermission as requireActionPermission } from "@/lib/permissions";
+
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { getUserIdFromHeader } from "@/lib/auth-user";
@@ -15,8 +21,6 @@ import {
   createPayableSchema,
   installmentPayableSchema,
   registerPaymentSchema,
-  allocatePaymentSchema,
-  reversePaymentSchema,
   transferSchema,
   generateFromOrderSchema,
 } from "./schemas";
@@ -35,7 +39,7 @@ async function getCtx() {
 
 async function getAdminCtx() {
   const supabase = createAdminClient();
-  if (!supabase) return null;
+  if (!supabase) throw new Error("Configuração indisponível");
   // orgId still needed for filtering; getOrgFromHeader reads from cookies/cache, not Supabase
   const activeData = await getOrgFromHeader();
   if (!activeData) return null;
@@ -51,68 +55,58 @@ function reval() {
 // ============================================================================
 
 export async function getAccounts() {
+  await requireActionPermission("accounts.view");
   const ctx = await getAdminCtx();
   if (!ctx) return [];
   const { supabase, orgId } = ctx;
-  const { data, error } = await supabase
-    .from("financial_accounts")
-    .select("*")
-    .eq("organization_id", orgId)
-    .order("name");
-  if (error) throw error;
+  const { data } = await queryAll(
+    supabase
+      .from("financial_accounts")
+      .select("*")
+      .eq("organization_id", orgId)
+      .order("name")
+      .order("id"),
+  );
+
   return data ?? [];
 }
 
 export async function getAccountBalance(accountId: string) {
-  const ctx = await getAdminCtx();
-  if (!ctx) return 0;
-  const { supabase, orgId } = ctx;
-  const { data, error } = await supabase
-    .from("financial_transactions")
-    .select("amount")
-    .eq("organization_id", orgId)
-    .eq("financial_account_id", accountId);
+  await requireActionPermission("accounts.view");
+  const { orgId, userId } = await getCtx();
+  const { data, error } = await tenantRpc("get_financial_account_balance", {
+    p_org_id: orgId,
+    p_user_id: userId,
+    p_account_id: accountId,
+  });
   if (error) throw error;
-  return (data ?? []).reduce((sum, t) => sum + Number(t.amount), 0);
+  return Number(requiredValue(data, "Saldo não retornado"));
 }
 
 export async function createAccount(input: unknown) {
+  await requireActionPermission("accounts.manage");
   const parsed = createAccountSchema.parse(input);
-  const { supabase, userId, orgId } = await getCtx();
-
-  const { data: account, error } = await supabase
-    .from("financial_accounts")
-    .insert({
-      organization_id: orgId,
-      name: parsed.name,
-      account_type: parsed.account_type,
-      institution_name: parsed.institution_name ?? null,
-      description: parsed.description ?? null,
-    })
-    .select("id")
-    .single();
-  if (error) throw error;
-
-  // Create opening balance transaction if > 0
-  if (parsed.opening_balance && parsed.opening_balance > 0) {
-    const { error: txErr } = await supabase.from("financial_transactions").insert({
-      organization_id: orgId,
-      financial_account_id: account.id,
-      transaction_type: "opening_balance",
-      amount: parsed.opening_balance,
-      occurred_at: new Date().toISOString(),
-      description: "Saldo inicial",
-      created_by: userId,
-    });
-    if (txErr) throw txErr;
+  const { userId, orgId } = await getCtx();
+  const { data, error } = await tenantRpc("create_financial_account_atomic", {
+    p_org_id: orgId,
+    p_user_id: userId,
+    p_new_account_id: parsed.request_id ?? crypto.randomUUID(),
+    p_name: parsed.name,
+    p_account_type: parsed.account_type,
+    p_institution_name: parsed.institution_name ?? null,
+    p_description: parsed.description ?? null,
+    p_opening_balance: parsed.opening_balance,
+  });
+  if (error) {
+    if (error.code === "23505")
+      return { success: false, error: "Já existe uma conta com esse nome." };
+    throw error;
   }
-
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "account_created", p_module: "accounts", p_resource_type: "financial_account", p_resource_id: account.id });
   reval();
-  return { success: true, id: account.id };
+  return { success: true, id: requiredValue(data, "Conta não criada") };
 }
-
 export async function updateAccount(id: string, input: unknown) {
+  await requireActionPermission("accounts.manage");
   const parsed = updateAccountSchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
 
@@ -129,33 +123,27 @@ export async function updateAccount(id: string, input: unknown) {
     .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "account_updated", p_module: "accounts", p_resource_type: "financial_account", p_resource_id: id });
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "account_updated",
+    p_module: "accounts",
+    p_resource_type: "financial_account",
+    p_resource_id: id,
+  });
   reval();
   return { success: true };
 }
 
 export async function archiveAccount(id: string) {
-  const { supabase, userId, orgId } = await getCtx();
-
-  // Check balance before archiving
-  const { data: txns } = await supabase
-    .from("financial_transactions")
-    .select("amount")
-    .eq("organization_id", orgId)
-    .eq("financial_account_id", id);
-  const balance = (txns ?? []).reduce((sum, t) => sum + Number(t.amount), 0);
-  if (Math.abs(balance) > 0.01) {
-    throw new Error(`Não é possível arquivar conta com saldo diferente de zero. Saldo atual: R$ ${balance.toFixed(2)}`);
-  }
-
-  const { error } = await supabase
-    .from("financial_accounts")
-    .update({ is_active: false })
-    .eq("id", id)
-    .eq("organization_id", orgId);
+  await requireActionPermission("accounts.manage");
+  const { userId, orgId } = await getCtx();
+  const { error } = await tenantRpc("archive_financial_account", {
+    p_org_id: orgId,
+    p_user_id: userId,
+    p_account_id: id,
+  });
   if (error) throw error;
-
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "account_archived", p_module: "accounts", p_resource_type: "financial_account", p_resource_id: id });
   reval();
   return { success: true };
 }
@@ -165,6 +153,7 @@ export async function archiveAccount(id: string) {
 // ============================================================================
 
 export async function getCategories(type?: "income" | "expense") {
+  await requireActionPermission("categories.view");
   const ctx = await getAdminCtx();
   if (!ctx) return [];
   const { supabase, orgId } = ctx;
@@ -174,29 +163,42 @@ export async function getCategories(type?: "income" | "expense") {
     .eq("organization_id", orgId)
     .order("name");
   if (type) query = query.eq("category_type", type);
-  const { data, error } = await query;
+  const { data, error } = await queryAll(query.order("id"));
   if (error) throw error;
   return data ?? [];
 }
 
 export async function createCategory(input: unknown) {
+  await requireActionPermission("categories.manage");
   const parsed = createCategorySchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
 
-  const { data, error } = await supabase.from("financial_categories").insert({
-    organization_id: orgId,
-    name: parsed.name,
-    category_type: parsed.category_type,
-    parent_id: parsed.parent_id ?? null,
-  }).select("id").single();
+  const { data, error } = await supabase
+    .from("financial_categories")
+    .insert({
+      organization_id: orgId,
+      name: parsed.name,
+      category_type: parsed.category_type,
+      parent_id: parsed.parent_id ?? null,
+    })
+    .select("id")
+    .single();
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "category_created", p_module: "categories", p_resource_type: "financial_category", p_resource_id: data.id });
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "category_created",
+    p_module: "categories",
+    p_resource_type: "financial_category",
+    p_resource_id: data.id,
+  });
   reval();
   return { success: true };
 }
 
 export async function updateCategory(id: string, input: unknown) {
+  await requireActionPermission("categories.manage");
   const parsed = updateCategorySchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
 
@@ -212,12 +214,20 @@ export async function updateCategory(id: string, input: unknown) {
     .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "category_updated", p_module: "categories", p_resource_type: "financial_category", p_resource_id: id });
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "category_updated",
+    p_module: "categories",
+    p_resource_type: "financial_category",
+    p_resource_id: id,
+  });
   reval();
   return { success: true };
 }
 
 export async function archiveCategory(id: string) {
+  await requireActionPermission("categories.manage");
   const { supabase, userId, orgId } = await getCtx();
   const { error } = await supabase
     .from("financial_categories")
@@ -226,7 +236,14 @@ export async function archiveCategory(id: string) {
     .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "category_archived", p_module: "categories", p_resource_type: "financial_category", p_resource_id: id });
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "category_archived",
+    p_module: "categories",
+    p_resource_type: "financial_category",
+    p_resource_id: id,
+  });
   reval();
   return { success: true };
 }
@@ -245,6 +262,7 @@ export async function getReceivables(filters?: {
   page?: number;
   perPage?: number;
 }) {
+  await requireActionPermission("receivables.view");
   const ctx = await getAdminCtx();
   if (!ctx) return { receivables: [], total: 0 };
   const { supabase, orgId } = ctx;
@@ -255,12 +273,15 @@ export async function getReceivables(filters?: {
 
   let query = supabase
     .from("receivables")
-    .select(`*, customer:customers(id, name, email), category:financial_categories(id, name)`, { count: "exact" })
+    .select(`*, customer:customers(id, name, email), category:financial_categories(id, name)`, {
+      count: "exact",
+    })
     .eq("organization_id", orgId)
     .order("due_date", { ascending: false })
     .range(from, to);
 
-  if (filters?.status && filters.status !== "all") query = query.eq("status", filters.status);
+  if (filters?.status && filters.status !== "all")
+    query = query.filter("status", "eq", filters.status);
   if (filters?.customer_id) query = query.eq("customer_id", filters.customer_id);
   if (filters?.category_id) query = query.eq("category_id", filters.category_id);
   if (filters?.date_from) query = query.gte("due_date", filters.date_from);
@@ -273,12 +294,15 @@ export async function getReceivables(filters?: {
 }
 
 export async function getReceivableById(id: string) {
+  await requireActionPermission("receivables.view");
   const ctx = await getAdminCtx();
   if (!ctx) return null;
   const { supabase, orgId } = ctx;
   const { data, error } = await supabase
     .from("receivables")
-    .select(`*, customer:customers(id, name, email), category:financial_categories(id, name), order:orders(id, document_number), allocations:payment_allocations(*, payment:financial_payments(id, payment_method, paid_at, description))`)
+    .select(
+      `*, customer:customers(id, name, email), category:financial_categories(id, name), order:orders(id, document_number), allocations:payment_allocations(*, payment:financial_payments(id, payment_method, paid_at, description))`,
+    )
     .eq("id", id)
     .eq("organization_id", orgId)
     .single();
@@ -289,7 +313,25 @@ export async function getReceivableById(id: string) {
   return data;
 }
 
+export async function getReceivableCustomers(search = "") {
+  await requireActionPermission("receivables.create");
+  const { supabase, orgId } = await getCtx();
+  let query = supabase
+    .from("customers")
+    .select("id,name")
+    .eq("organization_id", orgId)
+    .is("archived_at", null)
+    .eq("status", "active")
+    .order("name")
+    .limit(50);
+  if (search.trim()) query = query.ilike("name", `%${search.trim().slice(0, 100)}%`);
+  const { data, error } = await query;
+  if (error) throw error;
+  return data ?? [];
+}
+
 export async function createReceivable(input: unknown) {
+  await requireActionPermission("receivables.create");
   const parsed = createReceivableSchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
 
@@ -310,23 +352,32 @@ export async function createReceivable(input: unknown) {
     .single();
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "receivable_created", p_module: "receivables", p_resource_type: "receivable", p_resource_id: data.id });
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "receivable_created",
+    p_module: "receivables",
+    p_resource_type: "receivable",
+    p_resource_id: data.id,
+  });
   reval();
   return { success: true, id: data.id };
 }
 
 export async function createInstallmentReceivables(input: unknown) {
+  await requireActionPermission("receivables.create");
   const parsed = installmentReceivableSchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
 
+  const timeZone = await getOrganizationTimeZone();
   const groupId = crypto.randomUUID();
   const baseAmount = Math.trunc((parsed.total_amount / parsed.installments_count) * 100) / 100;
-  const remainder = Math.round((parsed.total_amount - baseAmount * parsed.installments_count) * 100) / 100;
+  const remainder =
+    Math.round((parsed.total_amount - baseAmount * parsed.installments_count) * 100) / 100;
 
   const rows = [];
   for (let i = 1; i <= parsed.installments_count; i++) {
-    const dueDate = new Date(parsed.first_due_date);
-    dueDate.setDate(dueDate.getDate() + (i - 1) * parsed.interval_days);
+    const dueDate = addCalendarDays(parsed.first_due_date, (i - 1) * parsed.interval_days);
     const amount = i === parsed.installments_count ? baseAmount + remainder : baseAmount;
 
     rows.push({
@@ -335,12 +386,12 @@ export async function createInstallmentReceivables(input: unknown) {
       order_id: parsed.order_id ?? null,
       description: `${parsed.description} (${i}/${parsed.installments_count})`,
       original_amount: amount,
-      issue_date: new Date().toISOString().split("T")[0],
-      due_date: dueDate.toISOString().split("T")[0],
+      issue_date: businessDate(new Date(), timeZone),
+      due_date: dueDate,
       category_id: parsed.category_id ?? null,
       installment_group_id: groupId,
       installment_number: i,
-      status: "open",
+      status: "open" as const,
       created_by: userId,
     });
   }
@@ -353,29 +404,7 @@ export async function createInstallmentReceivables(input: unknown) {
 }
 
 export async function cancelReceivable(id: string) {
-  const { supabase, userId, orgId } = await getCtx();
-
-  const { data: current } = await supabase
-    .from("receivables")
-    .select("status, amount_received")
-    .eq("id", id)
-    .eq("organization_id", orgId)
-    .single();
-  if (!current) throw new Error("Recebível não encontrado");
-  if (Number(current.amount_received) > 0) {
-    throw new Error("Não é possível cancelar recebível com pagamentos parciais. Faça o estorno dos pagamentos primeiro.");
-  }
-
-  const { error } = await supabase
-    .from("receivables")
-    .update({ status: "cancelled" })
-    .eq("id", id)
-    .eq("organization_id", orgId);
-  if (error) throw error;
-
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "receivable_cancelled", p_module: "receivables", p_resource_type: "receivable", p_resource_id: id });
-  reval();
-  return { success: true };
+  return cancelFinancialDocument(id, "receivable");
 }
 
 // ============================================================================
@@ -391,6 +420,7 @@ export async function getPayables(filters?: {
   page?: number;
   perPage?: number;
 }) {
+  await requireActionPermission("payables.view");
   const ctx = await getAdminCtx();
   if (!ctx) return { payables: [], total: 0 };
   const { supabase, orgId } = ctx;
@@ -406,11 +436,15 @@ export async function getPayables(filters?: {
     .order("due_date", { ascending: false })
     .range(from, to);
 
-  if (filters?.status && filters.status !== "all") query = query.eq("status", filters.status);
+  if (filters?.status && filters.status !== "all")
+    query = query.filter("status", "eq", filters.status);
   if (filters?.category_id) query = query.eq("category_id", filters.category_id);
   if (filters?.date_from) query = query.gte("due_date", filters.date_from);
   if (filters?.date_to) query = query.lte("due_date", filters.date_to);
-  if (filters?.search) query = query.or(`counterparty_name.ilike.%${filters.search}%,description.ilike.%${filters.search}%`);
+  if (filters?.search)
+    query = query.or(
+      `counterparty_name.ilike.%${filters.search}%,description.ilike.%${filters.search}%`,
+    );
 
   const { data, error, count } = await query;
   if (error) throw error;
@@ -418,12 +452,15 @@ export async function getPayables(filters?: {
 }
 
 export async function getPayableById(id: string) {
+  await requireActionPermission("payables.view");
   const ctx = await getAdminCtx();
   if (!ctx) return null;
   const { supabase, orgId } = ctx;
   const { data, error } = await supabase
     .from("payables")
-    .select(`*, category:financial_categories(id, name), allocations:payment_allocations(*, payment:financial_payments(id, payment_method, paid_at, description))`)
+    .select(
+      `*, category:financial_categories(id, name), allocations:payment_allocations(*, payment:financial_payments(id, payment_method, paid_at, description))`,
+    )
     .eq("id", id)
     .eq("organization_id", orgId)
     .single();
@@ -435,6 +472,7 @@ export async function getPayableById(id: string) {
 }
 
 export async function createPayable(input: unknown) {
+  await requireActionPermission("payables.create");
   const parsed = createPayableSchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
 
@@ -454,23 +492,32 @@ export async function createPayable(input: unknown) {
     .single();
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "payable_created", p_module: "payables", p_resource_type: "payable", p_resource_id: data.id });
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "payable_created",
+    p_module: "payables",
+    p_resource_type: "payable",
+    p_resource_id: data.id,
+  });
   reval();
   return { success: true, id: data.id };
 }
 
 export async function createInstallmentPayables(input: unknown) {
+  await requireActionPermission("payables.create");
   const parsed = installmentPayableSchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
 
+  const timeZone = await getOrganizationTimeZone();
   const groupId = crypto.randomUUID();
   const baseAmount = Math.trunc((parsed.total_amount / parsed.installments_count) * 100) / 100;
-  const remainder = Math.round((parsed.total_amount - baseAmount * parsed.installments_count) * 100) / 100;
+  const remainder =
+    Math.round((parsed.total_amount - baseAmount * parsed.installments_count) * 100) / 100;
 
   const rows = [];
   for (let i = 1; i <= parsed.installments_count; i++) {
-    const dueDate = new Date(parsed.first_due_date);
-    dueDate.setDate(dueDate.getDate() + (i - 1) * parsed.interval_days);
+    const dueDate = addCalendarDays(parsed.first_due_date, (i - 1) * parsed.interval_days);
     const amount = i === parsed.installments_count ? baseAmount + remainder : baseAmount;
 
     rows.push({
@@ -478,12 +525,12 @@ export async function createInstallmentPayables(input: unknown) {
       counterparty_name: parsed.counterparty_name,
       description: `${parsed.description} (${i}/${parsed.installments_count})`,
       original_amount: amount,
-      issue_date: new Date().toISOString().split("T")[0],
-      due_date: dueDate.toISOString().split("T")[0],
+      issue_date: businessDate(new Date(), timeZone),
+      due_date: dueDate,
       category_id: parsed.category_id ?? null,
       installment_group_id: groupId,
       installment_number: i,
-      status: "open",
+      status: "open" as const,
       created_by: userId,
     });
   }
@@ -496,29 +543,7 @@ export async function createInstallmentPayables(input: unknown) {
 }
 
 export async function cancelPayable(id: string) {
-  const { supabase, userId, orgId } = await getCtx();
-
-  const { data: current } = await supabase
-    .from("payables")
-    .select("status, amount_paid")
-    .eq("id", id)
-    .eq("organization_id", orgId)
-    .single();
-  if (!current) throw new Error("Pagável não encontrado");
-  if (Number(current.amount_paid) > 0) {
-    throw new Error("Não é possível cancelar pagável com pagamentos parciais. Faça o estorno dos pagamentos primeiro.");
-  }
-
-  const { error } = await supabase
-    .from("payables")
-    .update({ status: "cancelled" })
-    .eq("id", id)
-    .eq("organization_id", orgId);
-  if (error) throw error;
-
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "payable_cancelled", p_module: "payables", p_resource_type: "payable", p_resource_id: id });
-  reval();
-  return { success: true };
+  return cancelFinancialDocument(id, "payable");
 }
 
 // ============================================================================
@@ -526,10 +551,11 @@ export async function cancelPayable(id: string) {
 // ============================================================================
 
 export async function registerInboundPayment(input: unknown) {
+  await requireActionPermission("payments.register_inbound");
   const parsed = registerPaymentSchema.parse(input);
-  const { supabase, userId, orgId } = await getCtx();
+  const { userId, orgId } = await getCtx();
 
-  const { data, error } = await supabase.rpc("register_payment", {
+  const { data, error } = await tenantRpc("register_payment", {
     p_org_id: orgId,
     p_account_id: parsed.account_id,
     p_direction: "inbound",
@@ -543,16 +569,24 @@ export async function registerInboundPayment(input: unknown) {
   });
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "payment_registered_inbound", p_module: "payments", p_resource_type: "financial_payment", p_resource_id: data });
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "payment_registered_inbound",
+    p_module: "payments",
+    p_resource_type: "financial_payment",
+    p_resource_id: data,
+  });
   reval();
   return { success: true, payment_id: data };
 }
 
 export async function registerOutboundPayment(input: unknown) {
+  await requireActionPermission("payments.register_outbound");
   const parsed = registerPaymentSchema.parse(input);
-  const { supabase, userId, orgId } = await getCtx();
+  const { userId, orgId } = await getCtx();
 
-  const { data, error } = await supabase.rpc("register_payment", {
+  const { data, error } = await tenantRpc("register_payment", {
     p_org_id: orgId,
     p_account_id: parsed.account_id,
     p_direction: "outbound",
@@ -566,15 +600,27 @@ export async function registerOutboundPayment(input: unknown) {
   });
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "payment_registered_outbound", p_module: "payments", p_resource_type: "financial_payment", p_resource_id: data });
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "payment_registered_outbound",
+    p_module: "payments",
+    p_resource_type: "financial_payment",
+    p_resource_id: data,
+  });
   reval();
   return { success: true, payment_id: data };
 }
 
-export async function allocateToReceivable(paymentId: string, receivableId: string, amount: number) {
-  const { supabase, orgId } = await getCtx();
+export async function allocateToReceivable(
+  paymentId: string,
+  receivableId: string,
+  amount: number,
+) {
+  await requireActionPermission("receivables.edit");
+  const { orgId } = await getCtx();
 
-  const { data, error } = await supabase.rpc("allocate_payment", {
+  const { data, error } = await tenantRpc("allocate_payment", {
     p_org_id: orgId,
     p_payment_id: paymentId,
     p_receivable_id: receivableId,
@@ -588,9 +634,10 @@ export async function allocateToReceivable(paymentId: string, receivableId: stri
 }
 
 export async function allocateToPayable(paymentId: string, payableId: string, amount: number) {
-  const { supabase, orgId } = await getCtx();
+  await requireActionPermission("payables.edit");
+  const { orgId } = await getCtx();
 
-  const { data, error } = await supabase.rpc("allocate_payment", {
+  const { data, error } = await tenantRpc("allocate_payment", {
     p_org_id: orgId,
     p_payment_id: paymentId,
     p_receivable_id: null,
@@ -604,9 +651,10 @@ export async function allocateToPayable(paymentId: string, payableId: string, am
 }
 
 export async function reversePayment(paymentId: string, reason: string) {
-  const { supabase, userId, orgId } = await getCtx();
+  await requireActionPermission("payments.reverse");
+  const { userId, orgId } = await getCtx();
 
-  const { data, error } = await supabase.rpc("reverse_payment", {
+  const { data, error } = await tenantRpc("reverse_payment", {
     p_org_id: orgId,
     p_payment_id: paymentId,
     p_reason: reason,
@@ -614,25 +662,37 @@ export async function reversePayment(paymentId: string, reason: string) {
   });
   if (error) throw error;
 
-  await supabase.rpc("log_audit", { p_org_id: orgId, p_actor: userId, p_action: "payment_reversed", p_module: "payments", p_resource_type: "financial_payment", p_resource_id: paymentId, p_metadata: { reason } });
+  await tenantRpc("log_audit", {
+    p_org_id: orgId,
+    p_actor: userId,
+    p_action: "payment_reversed",
+    p_module: "payments",
+    p_resource_type: "financial_payment",
+    p_resource_id: paymentId,
+    p_metadata: { reason },
+  });
 
   reval();
   return { success: true, reversal_id: data };
 }
 
 export async function getPaymentHistory(targetId: string, targetType: "receivable" | "payable") {
+  await requireActionPermission("cashflow.view");
   const ctx = await getAdminCtx();
   if (!ctx) return [];
   const { supabase, orgId } = ctx;
   const column = targetType === "receivable" ? "receivable_id" : "payable_id";
 
-  const { data, error } = await supabase
-    .from("payment_allocations")
-    .select(`*, payment:financial_payments(*)`)
-    .eq("organization_id", orgId)
-    .eq(column, targetId)
-    .order("created_at", { ascending: false });
-  if (error) throw error;
+  const { data } = await queryAll(
+    supabase
+      .from("payment_allocations")
+      .select(`*, payment:financial_payments(*)`)
+      .eq("organization_id", orgId)
+      .eq(column, targetId)
+      .order("created_at", { ascending: false })
+      .order("id"),
+  );
+
   return data ?? [];
 }
 
@@ -641,10 +701,11 @@ export async function getPaymentHistory(targetId: string, targetType: "receivabl
 // ============================================================================
 
 export async function transferBetweenAccounts(input: unknown) {
+  await requireActionPermission("transfers.execute");
   const parsed = transferSchema.parse(input);
-  const { supabase, userId, orgId } = await getCtx();
+  const { userId, orgId } = await getCtx();
 
-  const { data, error } = await supabase.rpc("transfer_between_accounts", {
+  const { data, error } = await tenantRpc("transfer_between_accounts", {
     p_org_id: orgId,
     p_from_account_id: parsed.from_account_id,
     p_to_account_id: parsed.to_account_id,
@@ -663,10 +724,11 @@ export async function transferBetweenAccounts(input: unknown) {
 // ============================================================================
 
 export async function generateReceivablesFromOrder(input: unknown) {
+  await requireActionPermission("receivables.create");
   const parsed = generateFromOrderSchema.parse(input);
-  const { supabase, userId, orgId } = await getCtx();
+  const { userId, orgId } = await getCtx();
 
-  const { data, error } = await supabase.rpc("generate_receivables_from_order", {
+  const { data, error } = await tenantRpc("generate_receivables_from_order", {
     p_org_id: orgId,
     p_order_id: parsed.order_id,
     p_installments: parsed.installments,
@@ -695,6 +757,7 @@ export async function getTransactions(filters?: {
   page?: number;
   perPage?: number;
 }) {
+  await requireActionPermission("cashflow.view");
   const ctx = await getAdminCtx();
   if (!ctx) return { transactions: [], total: 0 };
   const { supabase, orgId } = ctx;
@@ -705,16 +768,21 @@ export async function getTransactions(filters?: {
 
   let query = supabase
     .from("financial_transactions")
-    .select(`*, account:financial_accounts(id, name), category:financial_categories(id, name)`, { count: "exact" })
+    .select(`*, account:financial_accounts(id, name), category:financial_categories(id, name)`, {
+      count: "exact",
+    })
     .eq("organization_id", orgId)
     .order("occurred_at", { ascending: false })
     .range(from, to);
 
   if (filters?.account_id) query = query.eq("financial_account_id", filters.account_id);
   if (filters?.category_id) query = query.eq("category_id", filters.category_id);
-  if (filters?.transaction_type && filters.transaction_type !== "all") query = query.eq("transaction_type", filters.transaction_type);
-  if (filters?.date_from) query = query.gte("occurred_at", filters.date_from);
-  if (filters?.date_to) query = query.lte("occurred_at", filters.date_to);
+  if (filters?.transaction_type && filters.transaction_type !== "all")
+    query = query.filter("transaction_type", "eq", filters.transaction_type);
+  const zone = await getOrganizationTimeZone();
+  if (filters?.date_from)
+    query = query.gte("occurred_at", dateFilterStart(filters.date_from, zone));
+  if (filters?.date_to) query = query.lt("occurred_at", dateFilterEnd(filters.date_to, zone));
 
   const { data, error, count } = await query;
   if (error) throw error;
@@ -727,34 +795,51 @@ export async function getCashFlow(params: {
   account_id?: string;
   mode?: "realized" | "projected";
 }) {
+  await requireActionPermission("cashflow.view");
   const ctx = await getAdminCtx();
-  if (!ctx) return { entries: [], opening_balance: 0, closing_balance: 0, total_income: 0, total_expense: 0, net_flow: 0, projected_receivables: 0, projected_payables: 0, projected_balance: 0 };
+  if (!ctx)
+    return {
+      entries: [],
+      opening_balance: 0,
+      closing_balance: 0,
+      total_income: 0,
+      total_expense: 0,
+      net_flow: 0,
+      projected_receivables: 0,
+      projected_payables: 0,
+      projected_balance: 0,
+    };
   const { supabase, orgId } = ctx;
+
+  const zone = await getOrganizationTimeZone();
+  const periodStart = dateFilterStart(params.date_from, zone);
+  const periodEnd = dateFilterEnd(params.date_to, zone);
 
   // Realized: sum of financial_transactions in period
   let txQuery = supabase
     .from("financial_transactions")
-    .select("amount, occurred_at, transaction_type, description, category:financial_categories(id, name)")
+    .select(
+      "amount, occurred_at, transaction_type, description, category:financial_categories(id, name)",
+    )
     .eq("organization_id", orgId)
-    .gte("occurred_at", params.date_from)
-    .lte("occurred_at", params.date_to)
+    .gte("occurred_at", periodStart)
+    .lt("occurred_at", periodEnd)
     .order("occurred_at", { ascending: true });
 
   if (params.account_id) txQuery = txQuery.eq("financial_account_id", params.account_id);
 
-  const { data: transactions, error: txErr } = await txQuery;
-  if (txErr) throw txErr;
+  const { data: transactions } = await queryAll(txQuery.order("id"));
 
   // Opening balance: sum of all transactions before date_from
   let openQuery = supabase
     .from("financial_transactions")
     .select("amount")
     .eq("organization_id", orgId)
-    .lt("occurred_at", params.date_from);
+    .lt("occurred_at", periodStart);
   if (params.account_id) openQuery = openQuery.eq("financial_account_id", params.account_id);
 
-  const { data: openData, error: openErr } = await openQuery;
-  if (openErr) throw openErr;
+  const { data: openData } = await queryAll(openQuery.order("id"));
+
   const openingBalance = (openData ?? []).reduce((sum, t) => sum + Number(t.amount), 0);
 
   let runningBalance = openingBalance;
@@ -771,30 +856,44 @@ export async function getCashFlow(params: {
   });
 
   const totalIncome = entries.filter((e) => e.amount > 0).reduce((s, e) => s + e.amount, 0);
-  const totalExpense = entries.filter((e) => e.amount < 0).reduce((s, e) => s + Math.abs(e.amount), 0);
+  const totalExpense = entries
+    .filter((e) => e.amount < 0)
+    .reduce((s, e) => s + Math.abs(e.amount), 0);
 
   // Projected: add open receivables/payables with due_date in period
   let projectedReceivables = 0;
   let projectedPayables = 0;
 
   if (params.mode === "projected") {
-    const { data: recvs } = await supabase
-      .from("receivables")
-      .select("original_amount, amount_received")
-      .eq("organization_id", orgId)
-      .in("status", ["open", "partially_received"])
-      .gte("due_date", params.date_from)
-      .lte("due_date", params.date_to);
-    projectedReceivables = (recvs ?? []).reduce((s, r) => s + Number(r.original_amount) - Number(r.amount_received), 0);
+    const { data: recvs } = await queryAll(
+      supabase
+        .from("receivables")
+        .select("original_amount, amount_received")
+        .eq("organization_id", orgId)
+        .in("status", ["open", "partially_received"])
+        .gte("due_date", businessDate(new Date(periodStart), zone))
+        .lte("due_date", businessDate(new Date(new Date(periodEnd).getTime() - 1), zone))
+        .order("id"),
+    );
+    projectedReceivables = (recvs ?? []).reduce(
+      (s, r) => s + Number(r.original_amount) - Number(r.amount_received),
+      0,
+    );
 
-    const { data: pays } = await supabase
-      .from("payables")
-      .select("original_amount, amount_paid")
-      .eq("organization_id", orgId)
-      .in("status", ["open", "partially_paid"])
-      .gte("due_date", params.date_from)
-      .lte("due_date", params.date_to);
-    projectedPayables = (pays ?? []).reduce((s, p) => s + Number(p.original_amount) - Number(p.amount_paid), 0);
+    const { data: pays } = await queryAll(
+      supabase
+        .from("payables")
+        .select("original_amount, amount_paid")
+        .eq("organization_id", orgId)
+        .in("status", ["open", "partially_paid"])
+        .gte("due_date", businessDate(new Date(periodStart), zone))
+        .lte("due_date", businessDate(new Date(new Date(periodEnd).getTime() - 1), zone))
+        .order("id"),
+    );
+    projectedPayables = (pays ?? []).reduce(
+      (s, p) => s + Number(p.original_amount) - Number(p.amount_paid),
+      0,
+    );
   }
 
   return {
@@ -815,88 +914,27 @@ export async function getCashFlow(params: {
 // ============================================================================
 
 export async function getFinancialDashboard() {
-  try {
-    const ctx = await getAdminCtx();
-    if (!ctx) return { total_balance: 0, income_this_month: 0, expense_this_month: 0, net_flow_this_month: 0, receivables_open: 0, receivables_overdue: 0, payables_open: 0, payables_overdue: 0, receivables_amount_open: 0, payables_amount_open: 0, projected_balance: 0 };
-    const { supabase, orgId } = ctx;
-  const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString();
-
-  // Total balance across all active accounts
-  const { data: allTxns } = await supabase
-    .from("financial_transactions")
-    .select("amount")
-    .eq("organization_id", orgId);
-  const totalBalance = (allTxns ?? []).reduce((s, t) => s + Number(t.amount), 0);
-
-  // Income/expense this month
-  const { data: monthTxns } = await supabase
-    .from("financial_transactions")
-    .select("amount, transaction_type")
-    .eq("organization_id", orgId)
-    .gte("occurred_at", monthStart)
-    .lte("occurred_at", monthEnd);
-
-  let incomeMonth = 0;
-  let expenseMonth = 0;
-  for (const t of monthTxns ?? []) {
-    const amt = Number(t.amount);
-    if (amt > 0) incomeMonth += amt;
-    else expenseMonth += Math.abs(amt);
-  }
-
-  // Receivables open/overdue
-  const { data: recvs } = await supabase
-    .from("receivables")
-    .select("original_amount, amount_received, status, due_date")
-    .eq("organization_id", orgId)
-    .in("status", ["open", "partially_received", "overdue"]);
-
-  let receivablesOpen = 0;
-  let receivablesOverdue = 0;
-  let receivablesAmountOpen = 0;
-  const todayStr = now.toISOString().split("T")[0];
-  for (const r of recvs ?? []) {
-    const remaining = Number(r.original_amount) - Number(r.amount_received);
-    receivablesAmountOpen += remaining;
-    receivablesOpen++;
-    if (r.due_date < todayStr && r.status !== "cancelled") receivablesOverdue++;
-  }
-
-  // Payables open/overdue
-  const { data: pays } = await supabase
-    .from("payables")
-    .select("original_amount, amount_paid, status, due_date")
-    .eq("organization_id", orgId)
-    .in("status", ["open", "partially_paid", "overdue"]);
-
-  let payablesOpen = 0;
-  let payablesOverdue = 0;
-  let payablesAmountOpen = 0;
-  for (const p of pays ?? []) {
-    const remaining = Number(p.original_amount) - Number(p.amount_paid);
-    payablesAmountOpen += remaining;
-    payablesOpen++;
-    if (p.due_date < todayStr && p.status !== "cancelled") payablesOverdue++;
-  }
-
-  return {
-    total_balance: totalBalance,
-    income_this_month: incomeMonth,
-    expense_this_month: expenseMonth,
-    net_flow_this_month: incomeMonth - expenseMonth,
-    receivables_open: receivablesOpen,
-    receivables_overdue: receivablesOverdue,
-    payables_open: payablesOpen,
-    payables_overdue: payablesOverdue,
-    receivables_amount_open: receivablesAmountOpen,
-    payables_amount_open: payablesAmountOpen,
-    projected_balance: totalBalance + receivablesAmountOpen - payablesAmountOpen,
+  await requireActionPermission("cashflow.view");
+  const { orgId, userId } = await getCtx();
+  const { data, error } = await tenantRpc("get_financial_dashboard_summary", {
+    p_org_id: orgId,
+    p_user_id: userId,
+  });
+  if (error) throw error;
+  if (!data) throw new Error("Não foi possível consultar o resumo financeiro");
+  return data as unknown as {
+    total_balance: number;
+    income_this_month: number;
+    expense_this_month: number;
+    net_flow_this_month: number;
+    receivables_open: number;
+    receivables_overdue: number;
+    payables_open: number;
+    payables_overdue: number;
+    receivables_amount_open: number;
+    payables_amount_open: number;
+    projected_balance: number;
   };
-  } catch {
-    return { total_balance: 0, income_this_month: 0, expense_this_month: 0, net_flow_this_month: 0, receivables_open: 0, receivables_overdue: 0, payables_open: 0, payables_overdue: 0, receivables_amount_open: 0, payables_amount_open: 0, projected_balance: 0 };
-  }
 }
 
 // ============================================================================
@@ -907,9 +945,10 @@ export async function generateMonthlyClosing(params: {
   year: number;
   month: number;
 }): Promise<{ success: true; closing_id: string }> {
-  const { supabase, orgId } = await getCtx();
+  await requireActionPermission("payments.register_inbound");
+  const { orgId } = await getCtx();
 
-  const { data, error } = await supabase.rpc("generate_monthly_closing", {
+  const { data, error } = await tenantRpc("generate_monthly_closing", {
     p_org_id: orgId,
     p_year: params.year,
     p_month: params.month,
@@ -921,25 +960,26 @@ export async function generateMonthlyClosing(params: {
   return { success: true, closing_id: data };
 }
 
-export async function getMonthlyClosings(params?: {
-  year?: number;
-}): Promise<{
-  id: string;
-  period_year: number;
-  period_month: number;
-  period_label: string;
-  total_income: number;
-  total_expense: number;
-  net_flow: number;
-  commissions_total: number;
-  orders_count: number;
-  appointments_count: number;
-  closing_balance: number;
-  status: string;
-  closed_at: string | null;
-  net_margin_pct: number;
-  avg_ticket: number;
-}[]> {
+export async function getMonthlyClosings(params?: { year?: number }): Promise<
+  {
+    id: string;
+    period_year: number;
+    period_month: number;
+    period_label: string;
+    total_income: number;
+    total_expense: number;
+    net_flow: number;
+    commissions_total: number;
+    orders_count: number;
+    appointments_count: number;
+    closing_balance: number;
+    status: string;
+    closed_at: string | null;
+    net_margin_pct: number;
+    avg_ticket: number;
+  }[]
+> {
+  await requireActionPermission("cashflow.view");
   const ctx = await getAdminCtx();
   if (!ctx) return [];
   const { supabase, orgId } = ctx;
@@ -963,8 +1003,15 @@ export async function getMonthlyClosings(params?: {
     throw error;
   }
 
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
+    id: requiredValue(row.id, "closing.id"),
+    period_year: requiredValue(row.period_year, "closing.year"),
+    period_month: requiredValue(row.period_month, "closing.month"),
+    period_label: requiredValue(row.period_label, "closing.label"),
+    status: requiredValue(row.status, "closing.status"),
+    orders_count: Number(row.orders_count ?? 0),
+    appointments_count: Number(row.appointments_count ?? 0),
     total_income: Number(row.total_income ?? 0),
     total_expense: Number(row.total_expense ?? 0),
     net_flow: Number(row.net_flow ?? 0),
@@ -979,6 +1026,7 @@ export async function closeMonthlyPeriod(params: {
   closing_id: string;
   notes?: string | null;
 }): Promise<{ success: true }> {
+  await requireActionPermission("payments.register_inbound");
   const { supabase, userId, orgId } = await getCtx();
 
   const { error } = await supabase
@@ -994,7 +1042,7 @@ export async function closeMonthlyPeriod(params: {
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: orgId,
     p_actor: userId,
     p_action: "monthly_closing_closed",
@@ -1008,6 +1056,7 @@ export async function closeMonthlyPeriod(params: {
 }
 
 export async function reopenMonthlyPeriod(closingId: string): Promise<{ success: true }> {
+  await requireActionPermission("payments.register_inbound");
   const { supabase, userId, orgId } = await getCtx();
 
   const { error } = await supabase
@@ -1022,7 +1071,7 @@ export async function reopenMonthlyPeriod(closingId: string): Promise<{ success:
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: orgId,
     p_actor: userId,
     p_action: "monthly_closing_reopened",
@@ -1039,7 +1088,10 @@ export async function reopenMonthlyPeriod(closingId: string): Promise<{ success:
 // ORDER → RECEIVABLE — Geração manual de recebível a partir de comanda
 // ============================================================================
 
-export async function generateReceivableFromOrder(orderId: string): Promise<{ success: true; receivable_id: string | null }> {
+export async function generateReceivableFromOrder(
+  orderId: string,
+): Promise<{ success: true; receivable_id: string | null }> {
+  await requireActionPermission("receivables.create");
   const { supabase, orgId } = await getCtx();
 
   // Verificar se a comanda existe e está completada
@@ -1051,43 +1103,32 @@ export async function generateReceivableFromOrder(orderId: string): Promise<{ su
     .single();
 
   if (!order) throw new Error("Comanda não encontrada");
-  if (order.status !== "completed") throw new Error("Apenas comandas finalizadas podem gerar recebíveis");
-  if ((order as any).receivable_generated) throw new Error("Recebível já foi gerado para esta comanda");
+  if (order.status !== "completed")
+    throw new Error("Apenas comandas finalizadas podem gerar recebíveis");
+  if (order.receivable_generated) throw new Error("Recebível já foi gerado para esta comanda");
 
-  const { data, error } = await supabase.rpc("generate_receivable_from_completed_order", {
+  const { data, error } = await tenantRpc("generate_receivable_from_completed_order", {
     p_order_id: orderId,
   });
 
   if (error) {
-    // Fallback: se RPC não existir, criar manualmente
-    if (error.message?.includes("does not exist")) {
-      const { data: recv, error: recvErr } = await supabase
-        .from("receivables")
-        .insert({
-          organization_id: orgId,
-          order_id: orderId,
-          description: `Comanda #${orderId.slice(0, 8)}`,
-          original_amount: order.total,
-          issue_date: new Date().toISOString().split("T")[0],
-          due_date: new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0],
-          status: "open",
-        })
-        .select("id")
-        .single();
-
-      if (recvErr) throw recvErr;
-
-      await supabase
-        .from("orders")
-        .update({ receivable_generated: true, receivable_id: recv.id })
-        .eq("id", orderId);
-
-      reval();
-      return { success: true, receivable_id: recv.id };
-    }
     throw new Error(error.message);
   }
 
   reval();
   return { success: true, receivable_id: data };
+}
+
+async function cancelFinancialDocument(id: string, kind: "receivable" | "payable") {
+  await requireActionPermission(kind === "receivable" ? "receivables.edit" : "payables.edit");
+  const { orgId, userId } = await getCtx();
+  const { error } = await tenantRpc("cancel_financial_document", {
+    p_org_id: orgId,
+    p_user_id: userId,
+    p_document_id: id,
+    p_kind: kind,
+  });
+  if (error) throw error;
+  reval();
+  return { success: true };
 }

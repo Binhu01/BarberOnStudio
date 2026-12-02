@@ -1,4 +1,6 @@
 "use client";
+import { useRouter } from "next/navigation";
+import { getErrorMessage } from "@/lib/error-message";
 
 import { useState, useTransition } from "react";
 import {
@@ -7,13 +9,9 @@ import {
   Calendar,
   Users,
   TrendingUp,
-  CreditCard,
   Pause,
   Play,
   XCircle,
-  Check,
-  AlertTriangle,
-  ChevronDown,
   Search,
 } from "lucide-react";
 import type {
@@ -38,6 +36,7 @@ interface Props {
   subscriptions: ClientSubscription[];
   customers: Customer[];
   summary: SubscriptionSummary;
+  initialShowForm?: boolean;
 }
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
@@ -54,9 +53,10 @@ const CYCLE_LABELS: Record<string, string> = {
   annual: "Anual",
 };
 
-export function RecurrenceManager({ plans, subscriptions, customers, summary }: Props) {
+export function RecurrenceManager({ plans, subscriptions, customers, summary, initialShowForm = false }: Props) {
+  const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(initialShowForm);
   const [filterStatus, setFilterStatus] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
 
@@ -86,15 +86,15 @@ export function RecurrenceManager({ plans, subscriptions, customers, summary }: 
         await createClientSubscription({
           customer_profile_id: selectedCustomerId,
           subscription_plan_id: selectedPlanId,
-          payment_method: paymentMethod as any,
+          payment_method: paymentMethod,
           auto_renew: autoRenew,
           notes: notes || null,
           start_date: startDate || undefined,
         });
         resetForm();
-        window.location.reload();
+        router.refresh();
       } catch (err) {
-        alert(err instanceof Error ? err.message : "Erro ao criar assinatura");
+        alert(err instanceof Error ? getErrorMessage(err) : "Erro ao criar assinatura");
       }
     });
   }
@@ -105,9 +105,9 @@ export function RecurrenceManager({ plans, subscriptions, customers, summary }: 
       try {
         const result = await processRenewals();
         alert(`Renovadas: ${result.renewed_count}, Expiradas: ${result.expired_count}`);
-        window.location.reload();
+        router.refresh();
       } catch (err) {
-        alert(err instanceof Error ? err.message : "Erro ao processar renovações");
+        alert(err instanceof Error ? getErrorMessage(err) : "Erro ao processar renovações");
       }
     });
   }
@@ -122,9 +122,9 @@ export function RecurrenceManager({ plans, subscriptions, customers, summary }: 
           status,
           cancellation_reason: reason ?? undefined,
         });
-        window.location.reload();
+        router.refresh();
       } catch (err) {
-        alert(err instanceof Error ? err.message : "Erro ao atualizar assinatura");
+        alert(err instanceof Error ? getErrorMessage(err) : "Erro ao atualizar assinatura");
       }
     });
   }
@@ -178,9 +178,7 @@ export function RecurrenceManager({ plans, subscriptions, customers, summary }: 
           </h3>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-barber-muted">
-                Cliente *
-              </label>
+              <label className="mb-1 block text-xs font-medium text-barber-muted">Cliente *</label>
               <select
                 value={selectedCustomerId}
                 onChange={(e) => setSelectedCustomerId(e.target.value)}
@@ -195,9 +193,7 @@ export function RecurrenceManager({ plans, subscriptions, customers, summary }: 
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-barber-muted">
-                Plano *
-              </label>
+              <label className="mb-1 block text-xs font-medium text-barber-muted">Plano *</label>
               <select
                 value={selectedPlanId}
                 onChange={(e) => setSelectedPlanId(e.target.value)}
@@ -206,7 +202,8 @@ export function RecurrenceManager({ plans, subscriptions, customers, summary }: 
                 <option value="">Selecione um plano...</option>
                 {plans.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} — R$ {Number(p.price).toFixed(2)}/{CYCLE_LABELS[p.billing_cycle]?.toLowerCase()}
+                    {p.name} — R$ {Number(p.price).toFixed(2)}/
+                    {CYCLE_LABELS[p.billing_cycle]?.toLowerCase()}
                   </option>
                 ))}
               </select>
@@ -423,7 +420,10 @@ export function RecurrenceManager({ plans, subscriptions, customers, summary }: 
             ) : (
               <div className="space-y-3">
                 {upcomingRenewals.map((sub) => (
-                  <div key={sub.id} className="border-b border-barber-border/50 pb-2 last:border-0 last:pb-0">
+                  <div
+                    key={sub.id}
+                    className="border-b border-barber-border/50 pb-2 last:border-0 last:pb-0"
+                  >
                     <p className="text-sm font-medium text-barber-white">
                       {sub.customer_name ?? "Cliente"}
                     </p>

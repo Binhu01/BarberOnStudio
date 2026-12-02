@@ -9,6 +9,9 @@
 export type BillingCycle = "monthly" | "quarterly" | "annual";
 
 export interface SubscriptionPlan {
+ is_popular?: boolean;
+ benefits_preview?: string[];
+ active_subscribers?: number;
  id: string;
  organization_id: string;
  name: string;
@@ -78,6 +81,8 @@ export interface ClientSubscription {
  notes: string | null;
  created_at: string;
  updated_at: string;
+ renewal_count?: number;
+ customer_phone?: string | null;
  // Joins
  customer_name?: string | null;
  plan_name?: string | null;

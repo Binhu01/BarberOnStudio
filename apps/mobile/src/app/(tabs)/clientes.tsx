@@ -1,8 +1,18 @@
-import { useEffect, useState } from "react";
-import { View, Text, FlatList, StyleSheet, ActivityIndicator, RefreshControl, TextInput, TouchableOpacity } from "react-native";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import {
+  View,
+  Text,
+  FlatList,
+  StyleSheet,
+  ActivityIndicator,
+  RefreshControl,
+  TextInput,
+  TouchableOpacity,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "../../contexts/auth-context";
-import { Barber-OnTheme } from "../../contexts/theme-context";
+import { BarberOnTheme } from "../../contexts/theme-context";
 import { supabase } from "../../lib/supabase";
 
 interface Customer {
@@ -10,23 +20,20 @@ interface Customer {
   name: string;
   email: string | null;
   phone: string | null;
-  is_active: boolean;
+  status: "active" | "inactive";
 }
 
 export default function ClientesScreen() {
   const { activeOrgId } = useAuth();
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
 
   async function load() {
-    if (!activeOrgId) return;
-    setLoading(true);
+    if (!activeOrgId) return [];
     let query = supabase
       .from("customers")
-      .select("id, name, email, phone, is_active")
+      .select("id, name, email, phone, status")
       .eq("organization_id", activeOrgId)
+      .is("archived_at", null)
       .order("name", { ascending: true })
       .limit(100);
 
@@ -34,24 +41,32 @@ export default function ClientesScreen() {
       query = query.ilike("name", `%${search.trim()}%`);
     }
 
-    const { data } = await query;
-    setCustomers((data ?? []) as Customer[]);
-    setLoading(false);
-    setRefreshing(false);
+    const { data, error } = await query;
+    if (error) throw error;
+    return (data ?? []) as Customer[];
   }
 
-  useEffect(() => {
-    load();
-  }, [activeOrgId, search]);
+  const {
+    data: customers = [],
+    isPending: loading,
+    isRefetching: refreshing,
+    refetch,
+    error,
+  } = useQuery({
+    queryKey: ["customers", activeOrgId, search],
+    queryFn: load,
+    enabled: !!activeOrgId,
+  });
 
   return (
     <SafeAreaView style={styles.container}>
+      {error && <Text accessibilityRole="alert">Não foi possível carregar os dados.</Text>}
       <View style={styles.header}>
         <Text style={styles.title}>Clientes</Text>
         <TextInput
           style={styles.searchInput}
           placeholder="Buscar cliente..."
-          placeholderTextColor={Barber-OnTheme.colors.textSecondary}
+          placeholderTextColor={BarberOnTheme.colors.textSecondary}
           value={search}
           onChangeText={setSearch}
         />
@@ -59,13 +74,20 @@ export default function ClientesScreen() {
 
       {loading && customers.length === 0 ? (
         <View style={styles.loader}>
-          <ActivityIndicator size="large" color={Barber-OnTheme.colors.blue} />
+          <ActivityIndicator size="large" color={BarberOnTheme.colors.blue} />
         </View>
       ) : (
         <FlatList
           data={customers}
           keyExtractor={(item) => item.id}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                void refetch();
+              }}
+            />
+          }
           contentContainerStyle={styles.listContent}
           ListEmptyComponent={
             <View style={styles.emptyBox}>
@@ -76,7 +98,7 @@ export default function ClientesScreen() {
             <TouchableOpacity style={styles.card} activeOpacity={0.7}>
               <View style={styles.cardHeader}>
                 <Text style={styles.cardName}>{item.name}</Text>
-                {!item.is_active && <Text style={styles.inactiveBadge}>Inativo</Text>}
+                {item.status !== "active" && <Text style={styles.inactiveBadge}>Inativo</Text>}
               </View>
               {item.email && <Text style={styles.cardDetail}>{item.email}</Text>}
               {item.phone && <Text style={styles.cardDetail}>{item.phone}</Text>}
@@ -89,32 +111,40 @@ export default function ClientesScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Barber-OnTheme.colors.bg },
+  container: { flex: 1, backgroundColor: BarberOnTheme.colors.bg },
   header: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12, gap: 12 },
-  title: { fontSize: 22, fontWeight: "700", color: Barber-OnTheme.colors.dark },
+  title: { fontSize: 22, fontWeight: "700", color: BarberOnTheme.colors.dark },
   searchInput: {
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: Barber-OnTheme.colors.border,
-    borderRadius: Barber-OnTheme.radius.md,
+    borderColor: BarberOnTheme.colors.border,
+    borderRadius: BarberOnTheme.radius.md,
     paddingHorizontal: 14,
     paddingVertical: 10,
     fontSize: 14,
-    color: Barber-OnTheme.colors.text,
+    color: BarberOnTheme.colors.text,
   },
   loader: { flex: 1, justifyContent: "center", alignItems: "center" },
   listContent: { padding: 16, gap: 10 },
   card: {
     backgroundColor: "#FFFFFF",
-    borderRadius: Barber-OnTheme.radius.md,
+    borderRadius: BarberOnTheme.radius.md,
     padding: 14,
     borderWidth: 1,
-    borderColor: Barber-OnTheme.colors.border,
+    borderColor: BarberOnTheme.colors.border,
   },
   cardHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  cardName: { fontSize: 15, fontWeight: "600", color: Barber-OnTheme.colors.dark },
-  inactiveBadge: { fontSize: 10, fontWeight: "600", color: Barber-OnTheme.colors.textSecondary, backgroundColor: Barber-OnTheme.colors.bgSecondary, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
-  cardDetail: { fontSize: 12, color: Barber-OnTheme.colors.textSecondary, marginTop: 4 },
+  cardName: { fontSize: 15, fontWeight: "600", color: BarberOnTheme.colors.dark },
+  inactiveBadge: {
+    fontSize: 10,
+    fontWeight: "600",
+    color: BarberOnTheme.colors.textSecondary,
+    backgroundColor: BarberOnTheme.colors.bgSecondary,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  cardDetail: { fontSize: 12, color: BarberOnTheme.colors.textSecondary, marginTop: 4 },
   emptyBox: { padding: 32, alignItems: "center" },
-  emptyText: { fontSize: 13, color: Barber-OnTheme.colors.textSecondary },
+  emptyText: { fontSize: 13, color: BarberOnTheme.colors.textSecondary },
 });

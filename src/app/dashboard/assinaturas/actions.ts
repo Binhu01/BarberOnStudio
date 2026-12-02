@@ -1,6 +1,14 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import { databaseJson } from "@/lib/database-json";
+import type { TableUpdate } from "@/types/database";
 
-import { createClient } from "@/lib/supabase/server";
+import { tenantRpc } from "@/lib/tenant-rpc";
+
+import { firstRelation } from "@/lib/relations";
+
+import { requirePermission as requireActionPermission } from "@/lib/permissions";
+
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { getUserIdFromHeader } from "@/lib/auth-user";
@@ -34,46 +42,51 @@ async function getOrg() {
 // =============================================================================
 
 export async function getSubscriptionPlans(): Promise<SubscriptionPlan[]> {
+  await requireActionPermission("client_subscriptions.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase
-    .from("subscription_plans")
-    .select("*")
-    .eq("organization_id", org.id)
-    .order("display_order", { ascending: true })
-    .order("created_at", { ascending: true });
+  const { data } = await queryAll(
+    supabase
+      .from("subscription_plans")
+      .select("*")
+      .eq("organization_id", org.id)
+      .order("display_order", { ascending: true })
+      .order("created_at", { ascending: true })
+      .order("id"),
+  );
 
-  if (error) throw error;
   return (data ?? []) as SubscriptionPlan[];
 }
 
 export async function getActiveSubscriptionPlans(): Promise<SubscriptionPlan[]> {
+  await requireActionPermission("client_subscriptions.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase
-    .from("subscription_plans")
-    .select("*")
-    .eq("organization_id", org.id)
-    .eq("is_active", true)
-    .order("display_order", { ascending: true });
+  const { data } = await queryAll(
+    supabase
+      .from("subscription_plans")
+      .select("*")
+      .eq("organization_id", org.id)
+      .eq("is_active", true)
+      .order("display_order", { ascending: true })
+      .order("id"),
+  );
 
-  if (error) throw error;
   return (data ?? []) as SubscriptionPlan[];
 }
 
-export async function createSubscriptionPlan(
-  input: CreateSubscriptionPlanInput
-): Promise<string> {
+export async function createSubscriptionPlan(input: CreateSubscriptionPlanInput): Promise<string> {
+  await requireActionPermission("client_subscriptions.manage");
   const parsed = createSubscriptionPlanSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
@@ -97,7 +110,7 @@ export async function createSubscriptionPlan(
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "subscription_plan_created",
@@ -112,12 +125,13 @@ export async function createSubscriptionPlan(
 
 export async function updateSubscriptionPlan(
   planId: string,
-  input: UpdateSubscriptionPlanInput
+  input: UpdateSubscriptionPlanInput,
 ): Promise<void> {
+  await requireActionPermission("client_subscriptions.manage");
   const parsed = updateSubscriptionPlanSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { error } = await supabase
     .from("subscription_plans")
@@ -129,9 +143,10 @@ export async function updateSubscriptionPlan(
 }
 
 export async function deleteSubscriptionPlan(planId: string): Promise<void> {
+  await requireActionPermission("client_subscriptions.manage");
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   // Verificar se há assinaturas ativas neste plano
@@ -142,9 +157,7 @@ export async function deleteSubscriptionPlan(planId: string): Promise<void> {
     .in("status", ["active", "trial"]);
 
   if ((count ?? 0) > 0) {
-    throw new Error(
-      "Não é possível excluir um plano com assinaturas ativas. Desative-o primeiro."
-    );
+    throw new Error("Não é possível excluir um plano com assinaturas ativas. Desative-o primeiro.");
   }
 
   const { error } = await supabase
@@ -155,7 +168,7 @@ export async function deleteSubscriptionPlan(planId: string): Promise<void> {
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "subscription_plan_deleted",
@@ -174,36 +187,38 @@ export async function getClientSubscriptions(filters?: {
   status?: string;
   customer_id?: string;
 }): Promise<ClientSubscription[]> {
+  await requireActionPermission("client_subscriptions.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   let query = supabase
     .from("client_subscriptions")
     .select(
       `
       *,
-      customer:customer_profile_id(full_name),
+      customer:customer_profile_id(full_name, phone),
       plan:subscription_plan_id(name, price, billing_cycle, max_services_per_month)
-    `
+    `,
     )
     .eq("organization_id", org.id)
     .order("created_at", { ascending: false });
 
   if (filters?.status && filters.status !== "all") {
-    query = query.eq("status", filters.status);
+    query = query.filter("status", "eq", filters.status);
   }
   if (filters?.customer_id) {
     query = query.eq("customer_profile_id", filters.customer_id);
   }
 
-  const { data, error } = await query;
+  const { data, error } = await queryAll(query.order("id"));
   if (error) throw error;
 
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
     customer_name: row.customer?.full_name ?? null,
+    customer_phone: row.customer?.phone ?? null,
     plan_name: row.plan?.name ?? null,
     plan_price: row.plan?.price ?? null,
     plan_billing_cycle: row.plan?.billing_cycle ?? null,
@@ -212,12 +227,13 @@ export async function getClientSubscriptions(filters?: {
 }
 
 export async function createClientSubscription(
-  input: CreateClientSubscriptionInput
+  input: CreateClientSubscriptionInput,
 ): Promise<string> {
+  await requireActionPermission("client_subscriptions.manage");
   const parsed = createClientSubscriptionSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   // Buscar dados do plano
@@ -231,14 +247,12 @@ export async function createClientSubscription(
   if (!plan) throw new Error("Plano não encontrado");
 
   // Calcular período
-  const startDate = parsed.start_date
-    ? new Date(parsed.start_date)
-    : new Date();
+  const startDate = parsed.start_date ? new Date(parsed.start_date) : new Date();
 
   let endDate: Date;
-  if (plan.trial_days > 0) {
+  if ((plan.trial_days ?? 0) > 0) {
     endDate = new Date(startDate);
-    endDate.setDate(endDate.getDate() + plan.trial_days);
+    endDate.setDate(endDate.getDate() + (plan.trial_days ?? 0));
   } else {
     endDate = new Date(startDate);
     switch (plan.billing_cycle) {
@@ -254,7 +268,7 @@ export async function createClientSubscription(
     endDate.setDate(endDate.getDate() - 1);
   }
 
-  const status = plan.trial_days > 0 ? "trial" : "active";
+  const status = (plan.trial_days ?? 0) > 0 ? "trial" : "active";
 
   const { data, error } = await supabase
     .from("client_subscriptions")
@@ -292,11 +306,11 @@ export async function createClientSubscription(
     payment_method: parsed.payment_method ?? null,
     period_start: startDate.toISOString().slice(0, 10),
     period_end: endDate.toISOString().slice(0, 10),
-    notes: plan.trial_days > 0 ? `Trial de ${plan.trial_days} dias` : null,
+    notes: (plan.trial_days ?? 0) > 0 ? `Trial de ${plan.trial_days ?? 0} dias` : null,
     created_by: membership?.id ?? null,
   });
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "client_subscription_created",
@@ -314,15 +328,16 @@ export async function createClientSubscription(
 
 export async function updateClientSubscription(
   subscriptionId: string,
-  input: UpdateClientSubscriptionInput
+  input: UpdateClientSubscriptionInput,
 ): Promise<void> {
+  await requireActionPermission("client_subscriptions.manage");
   const parsed = updateClientSubscriptionSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
-  const updates: Record<string, any> = { ...parsed };
+  const updates: TableUpdate<"client_subscriptions"> = { ...parsed };
   if (parsed.status === "cancelled") {
     updates.cancelled_at = new Date().toISOString();
   }
@@ -336,7 +351,8 @@ export async function updateClientSubscription(
   if (error) throw error;
 
   // Registrar evento no histórico
-  let eventType: string = "plan_changed";
+  let eventType: import("@/types/database").TableRow<"subscription_history">["event_type"] =
+    "plan_changed";
   if (parsed.status === "paused") eventType = "paused";
   else if (parsed.status === "active") eventType = "resumed";
   else if (parsed.status === "cancelled") eventType = "cancelled";
@@ -356,7 +372,7 @@ export async function updateClientSubscription(
     created_by: membership?.id ?? null,
   });
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "client_subscription_updated",
@@ -372,18 +388,19 @@ export async function updateClientSubscription(
 // =============================================================================
 
 export async function processRenewals(): Promise<RenewalResult> {
-  const supabase = requireAdminClient();
+  await requireActionPermission("client_subscriptions.manage");
+  requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
-  const { data, error } = await supabase.rpc("process_subscription_renewals");
+  const { data, error } = await tenantRpc("process_subscription_renewals", { p_org_id: org.id });
 
   if (error) throw error;
 
   const row = Array.isArray(data) ? data[0] : data;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "subscription_renewals_processed",
@@ -407,40 +424,43 @@ export async function processRenewals(): Promise<RenewalResult> {
 // =============================================================================
 
 export async function getSubscriptionHistory(
-  subscriptionId: string
+  subscriptionId: string,
 ): Promise<SubscriptionHistoryEntry[]> {
+  await requireActionPermission("client_subscriptions.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase
-    .from("subscription_history")
-    .select(
-      `
+  const { data } = await queryAll(
+    supabase
+      .from("subscription_history")
+      .select(
+        `
       *,
       creator:created_by(profiles(full_name))
-    `
-    )
-    .eq("organization_id", org.id)
-    .eq("client_subscription_id", subscriptionId)
-    .order("created_at", { ascending: false });
+    `,
+      )
+      .eq("organization_id", org.id)
+      .eq("client_subscription_id", subscriptionId)
+      .order("created_at", { ascending: false })
+      .order("id"),
+  );
 
-  if (error) throw error;
-
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
     created_by_name: row.creator?.profiles?.full_name ?? null,
   })) as SubscriptionHistoryEntry[];
 }
 
 export async function getSubscriptionSummary(): Promise<SubscriptionSummary> {
+  await requireActionPermission("client_subscriptions.view");
   const supabase = createAdminClient();
-  if (!supabase) return null as any;
+  if (!supabase) throw new Error("Configuração indisponível");
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase.rpc("get_subscription_summary", {
+  const { data, error } = await tenantRpc("get_subscription_summary", {
     p_org_id: org.id,
   });
 
@@ -462,31 +482,24 @@ export async function getSubscriptionSummary(): Promise<SubscriptionSummary> {
 // PLAN BENEFITS — CRUD de benefícios por plano
 // =============================================================================
 
-export async function getPlanBenefits(planId: string): Promise<{
-  id: string;
-  benefit_type: string;
-  benefit_value: Record<string, any>;
-  description: string | null;
-  is_active: boolean;
-}[]> {
+export async function getPlanBenefits(planId: string) {
+  await requireActionPermission("client_subscriptions.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase
-    .from("subscription_plan_benefits")
-    .select("id, benefit_type, benefit_value, description, is_active")
-    .eq("subscription_plan_id", planId)
-    .eq("organization_id", org.id)
-    .order("created_at", { ascending: true });
+  const { data } = await queryAll(
+    supabase
+      .from("subscription_plan_benefits")
+      .select("id, benefit_type, benefit_value, description, is_active")
+      .eq("subscription_plan_id", planId)
+      .eq("organization_id", org.id)
+      .order("created_at", { ascending: true })
+      .order("id"),
+  );
 
-  if (error) {
-    if (error.code === "42P01") return [];
-    throw error;
-  }
-
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
     benefit_value: row.benefit_value ?? {},
   }));
@@ -495,22 +508,23 @@ export async function getPlanBenefits(planId: string): Promise<{
 export async function upsertPlanBenefit(input: {
   plan_id: string;
   benefit_type: "service" | "product_discount" | "free_product" | "priority_booking" | "custom";
-  benefit_value: Record<string, any>;
+  benefit_value: Record<string, unknown>;
   description?: string | null;
 }): Promise<{ success: true }> {
+  await requireActionPermission("client_subscriptions.manage");
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { error } = await supabase.from("subscription_plan_benefits").upsert(
     {
       organization_id: org.id,
       subscription_plan_id: input.plan_id,
       benefit_type: input.benefit_type,
-      benefit_value: input.benefit_value,
+      benefit_value: databaseJson(input.benefit_value),
       description: input.description ?? null,
     },
-    { onConflict: "subscription_plan_id,benefit_type" }
+    { onConflict: "subscription_plan_id,benefit_type" },
   );
 
   if (error) throw error;
@@ -518,9 +532,10 @@ export async function upsertPlanBenefit(input: {
 }
 
 export async function deletePlanBenefit(benefitId: string): Promise<{ success: true }> {
+  await requireActionPermission("client_subscriptions.manage");
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { error } = await supabase
     .from("subscription_plan_benefits")
@@ -536,37 +551,34 @@ export async function deletePlanBenefit(benefitId: string): Promise<{ success: t
 // SERVICE USAGE — Registro e consulta de serviços usados
 // =============================================================================
 
-export async function getSubscriptionServiceUsage(
-  subscriptionId: string
-): Promise<{
-  id: string;
-  service_name: string;
-  used_at: string;
-  calendar_event_id: string | null;
-}[]> {
+export async function getSubscriptionServiceUsage(subscriptionId: string): Promise<
+  {
+    id: string;
+    service_name: string;
+    used_at: string;
+    calendar_event_id: string | null;
+  }[]
+> {
+  await requireActionPermission("client_subscriptions.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase
-    .from("subscription_service_usage")
-    .select("id, service_name, used_at, calendar_event_id")
-    .eq("client_subscription_id", subscriptionId)
-    .eq("organization_id", org.id)
-    .order("used_at", { ascending: false });
-
-  if (error) {
-    if (error.code === "42P01") return [];
-    throw error;
-  }
+  const { data } = await queryAll(
+    supabase
+      .from("subscription_service_usage")
+      .select("id, service_name, used_at, calendar_event_id")
+      .eq("client_subscription_id", subscriptionId)
+      .eq("organization_id", org.id)
+      .order("used_at", { ascending: false })
+      .order("id"),
+  );
 
   return data ?? [];
 }
 
-export async function getSubscriptionUsageSummary(
-  subscriptionId: string
-): Promise<{
+export async function getSubscriptionUsageSummary(subscriptionId: string): Promise<{
   services_used: number;
   max_services: number | null;
   usage_percentage: number | null;
@@ -574,10 +586,11 @@ export async function getSubscriptionUsageSummary(
   period_start: string;
   period_end: string;
 } | null> {
+  await requireActionPermission("client_subscriptions.view");
   const supabase = createAdminClient();
-  if (!supabase) return null;
+  if (!supabase) throw new Error("Configuração indisponível");
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { data, error } = await supabase
     .from("v_subscription_usage_summary")
@@ -591,7 +604,7 @@ export async function getSubscriptionUsageSummary(
     throw error;
   }
 
-  if (!data) return null;
+  if (!data || !data.current_period_start || !data.current_period_end) return null;
 
   return {
     services_used: Number(data.services_used_this_period ?? 0),
@@ -612,12 +625,15 @@ export async function processEnhancedRenewals(): Promise<{
   expired_count: number;
   receivables_created: number;
 }> {
-  const supabase = requireAdminClient();
+  await requireActionPermission("client_subscriptions.manage");
+  requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
-  const { data, error } = await supabase.rpc("process_subscription_renewals_enhanced");
+  const { data, error } = await tenantRpc("process_subscription_renewals_enhanced", {
+    p_org_id: org.id,
+  });
 
   if (error) {
     // Fallback para RPC antiga se a nova não existir
@@ -634,7 +650,7 @@ export async function processEnhancedRenewals(): Promise<{
 
   const row = Array.isArray(data) ? data[0] : data;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "subscription_renewals_processed_enhanced",
@@ -660,13 +676,14 @@ export async function processEnhancedRenewals(): Promise<{
 // =============================================================================
 
 export async function generateSubscriptionReceivable(
-  subscriptionId: string
+  subscriptionId: string,
 ): Promise<{ success: true; receivable_id: string }> {
-  const supabase = requireAdminClient();
+  await requireActionPermission("client_subscriptions.manage");
+  requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase.rpc("generate_subscription_receivable", {
+  const { data, error } = await tenantRpc("generate_subscription_receivable", {
     p_subscription_id: subscriptionId,
   });
 
@@ -680,12 +697,13 @@ export async function generateSubscriptionReceivable(
 // =============================================================================
 
 export async function getExpiringSubscriptions(
-  daysThreshold: number = 3
+  daysThreshold: number = 3,
 ): Promise<ExpiringSubscription[]> {
+  await requireActionPermission("client_subscriptions.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   // Calcular data limite (hoje + N dias)
   const today = new Date();
@@ -696,26 +714,27 @@ export async function getExpiringSubscriptions(
   const todayStr = today.toISOString().slice(0, 10);
   const thresholdStr = thresholdDate.toISOString().slice(0, 10);
 
-  const { data, error } = await supabase
-    .from("client_subscriptions")
-    .select(
-      `
+  const { data } = await queryAll(
+    supabase
+      .from("client_subscriptions")
+      .select(
+        `
       id,
       current_period_end,
       auto_renew,
       customer:customer_profile_id(full_name),
       plan:subscription_plan_id(name, price)
-    `
-    )
-    .eq("organization_id", org.id)
-    .in("status", ["active", "trial"])
-    .gte("current_period_end", todayStr)
-    .lte("current_period_end", thresholdStr)
-    .order("current_period_end", { ascending: true });
+    `,
+      )
+      .eq("organization_id", org.id)
+      .in("status", ["active", "trial"])
+      .gte("current_period_end", todayStr)
+      .lte("current_period_end", thresholdStr)
+      .order("current_period_end", { ascending: true })
+      .order("id"),
+  );
 
-  if (error) throw error;
-
-  return (data ?? []).map((row: any) => {
+  return (data ?? []).map((row) => {
     const endDate = new Date(row.current_period_end);
     endDate.setHours(0, 0, 0, 0);
     const diffMs = endDate.getTime() - today.getTime();
@@ -723,9 +742,9 @@ export async function getExpiringSubscriptions(
 
     return {
       id: row.id,
-      customer_name: row.customer?.full_name ?? null,
-      plan_name: row.plan?.name ?? null,
-      plan_price: row.plan?.price ?? null,
+      customer_name: firstRelation(row.customer)?.full_name ?? null,
+      plan_name: firstRelation(row.plan)?.name ?? null,
+      plan_price: firstRelation(row.plan)?.price ?? null,
       current_period_end: row.current_period_end,
       days_remaining: daysRemaining,
       auto_renew: row.auto_renew,

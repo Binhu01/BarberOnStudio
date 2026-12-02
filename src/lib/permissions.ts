@@ -1,11 +1,63 @@
+import { cache } from "react";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { getOrgFromHeader } from "@/lib/organizations";
 import type { EffectivePermissions, PermissionModule } from "@/types/team";
+import { firstRelation } from "@/lib/relations";
+import { featureForPermission, hasFeatureAccess, requireFeatureAccess } from "@/lib/billing/feature-access";
 
 /**
  * Permission catalog grouped by module for UI rendering.
  */
 export const PERMISSION_CATALOG: Record<PermissionModule, Array<{ key: string; label: string }>> = {
+  appointments: [
+    { key: "appointments.view", label: "Visualizar" },
+    { key: "appointments.manage", label: "Gerenciar" },
+  ],
+  client_subscriptions: [
+    { key: "client_subscriptions.view", label: "Visualizar" },
+    { key: "client_subscriptions.manage", label: "Gerenciar" },
+  ],
+  loyalty: [
+    { key: "loyalty.view", label: "Visualizar" },
+    { key: "loyalty.manage", label: "Gerenciar" },
+  ],
+  schedules: [
+    { key: "schedules.view", label: "Visualizar" },
+    { key: "schedules.manage", label: "Gerenciar" },
+  ],
+  professionals: [
+    { key: "professionals.view", label: "Visualizar" },
+    { key: "professionals.manage", label: "Gerenciar" },
+  ],
+  services: [
+    { key: "services.view", label: "Visualizar" },
+    { key: "services.manage", label: "Gerenciar" },
+  ],
+  tasks: [
+    { key: "tasks.view", label: "Visualizar" },
+    { key: "tasks.manage", label: "Gerenciar" },
+  ],
+  integrations: [
+    { key: "integrations.view", label: "Visualizar" },
+    { key: "integrations.manage", label: "Gerenciar" },
+  ],
+  ai: [
+    { key: "ai.view", label: "Visualizar" },
+    { key: "ai.manage", label: "Gerenciar" },
+  ],
+  automations: [
+    { key: "automations.view", label: "Visualizar" },
+    { key: "automations.manage", label: "Gerenciar" },
+  ],
+  purchases: [
+    { key: "purchases.view", label: "Visualizar" },
+    { key: "purchases.manage", label: "Gerenciar" },
+  ],
+  cash: [
+    { key: "cash.view", label: "Visualizar" },
+    { key: "cash.manage", label: "Gerenciar" },
+  ],
   dashboard: [{ key: "dashboard.view", label: "Visualizar dashboard" }],
   customers: [
     { key: "customers.view", label: "Visualizar clientes" },
@@ -126,44 +178,52 @@ export function canManageRole(currentUserRole: string, targetRole: string): bool
  * Get effective permissions for the current user in the active organization.
  * Resolves role permissions + individual overrides (deny wins over grant).
  */
-export async function getUserPermissions(): Promise<EffectivePermissions> {
+export const getUserPermissions = cache(async (): Promise<EffectivePermissions> => {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
   if (!user) return {};
 
   const activeData = await getOrgFromHeader();
   if (!activeData) return {};
 
   const orgId = activeData.org.id;
-  const userId = user.id;
+  const permissionDb = createAdminClient() ?? supabase;
 
   // Use the has_permission RPC for each permission would be too slow.
   // Instead, fetch all role_permissions and membership_permissions in one go.
   const membership = activeData.org.membership;
 
   // Get role_id for the current user's role
-  const { data: role } = await supabase
+  const { data: role, error: roleError } = await permissionDb
     .from("organization_roles")
     .select("id")
     .eq("organization_id", orgId)
     .eq("name", membership.role)
     .maybeSingle();
 
+  if (roleError) throw new Error("Não foi possível verificar as permissões");
   if (!role) return {};
 
   // Fetch role permissions
-  const { data: rolePerms } = await supabase
+  const { data: rolePerms, error: rolePermissionsError } = await permissionDb
     .from("role_permissions")
     .select("permission_id, granted, permissions!inner(permission_key)")
     .eq("organization_id", orgId)
     .eq("role_id", role.id);
 
   // Fetch individual overrides
-  const { data: memberPerms } = await supabase
+  const { data: memberPerms, error: memberPermissionsError } = await permissionDb
     .from("membership_permissions")
     .select("permission_id, effect, permissions!inner(permission_key)")
     .eq("organization_id", orgId)
     .eq("membership_id", membership.id);
+
+  // A missing override result must never discard an explicit deny.
+  if (rolePermissionsError || memberPermissionsError) {
+    throw new Error("Não foi possível verificar as permissões");
+  }
 
   // Build effective permissions map
   const perms: EffectivePermissions = {};
@@ -171,7 +231,9 @@ export async function getUserPermissions(): Promise<EffectivePermissions> {
   // Start with role permissions
   if (rolePerms) {
     for (const rp of rolePerms) {
-      const perm = rp.permissions as unknown as { permission_key: string };
+      const perm = firstRelation(
+        rp.permissions as { permission_key: string } | { permission_key: string }[] | null,
+      );
       if (perm?.permission_key) {
         perms[perm.permission_key] = rp.granted;
       }
@@ -181,7 +243,9 @@ export async function getUserPermissions(): Promise<EffectivePermissions> {
   // Apply individual overrides (deny always wins)
   if (memberPerms) {
     for (const mp of memberPerms) {
-      const perm = mp.permissions as unknown as { permission_key: string };
+      const perm = firstRelation(
+        mp.permissions as { permission_key: string } | { permission_key: string }[] | null,
+      );
       if (perm?.permission_key) {
         if (mp.effect === "deny") {
           perms[perm.permission_key] = false;
@@ -193,14 +257,16 @@ export async function getUserPermissions(): Promise<EffectivePermissions> {
   }
 
   return perms;
-}
+});
 
 /**
  * Check if the current user has a specific permission.
  */
 export async function checkPermission(permissionKey: string): Promise<boolean> {
   const perms = await getUserPermissions();
-  return perms[permissionKey] === true;
+  if (perms[permissionKey] !== true) return false;
+  const feature = featureForPermission(permissionKey);
+  return !feature || await hasFeatureAccess(feature);
 }
 
 /**
@@ -212,4 +278,21 @@ export async function requirePermission(permissionKey: string): Promise<void> {
   if (!has) {
     throw new Error(`Permissão negada: ${permissionKey}`);
   }
+}
+
+/** Return the exact tenant whose permission was checked, for service-role writes. */
+export async function requireOrganizationPermission(permissionKey: string) {
+  const active = await getOrgFromHeader();
+  if (!active) throw new Error(`Permissão negada: ${permissionKey}`);
+  const db = createAdminClient() ?? (await createClient());
+  const { data, error } = await db.rpc("has_permission", {
+    p_org_id: active.org.id,
+    p_user_id: active.org.membership.user_id,
+    p_permission_key: permissionKey,
+  });
+  if (error) throw new Error("Não foi possível verificar as permissões");
+  if (data !== true) throw new Error(`Permissão negada: ${permissionKey}`);
+  const feature = featureForPermission(permissionKey);
+  if (feature) await requireFeatureAccess(feature, active.org.id);
+  return active.org;
 }

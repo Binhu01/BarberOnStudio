@@ -1,25 +1,22 @@
-$ErrorActionPreference = "Stop"
-$src = "C:\Users\glaub\OneDrive\Desktop\Barber-On\.claude\worktrees\hungry-proskuriakova-78f113"
-$dst = "C:\Users\glaub\OneDrive\Desktop\Barber-On.zip"
-$tempDir = Join-Path $env:TEMP "barber-on-export-$(Get-Date -Format 'yyyyMMddHHmmss')"
-
-Write-Host "Copiando projeto para diretorio temporario..."
-$excludeDirs = @("node_modules", ".next", ".git", ".claude", "screenshots")
-Copy-Item -Path $src -Destination $tempDir -Recurse -Force -Exclude $excludeDirs
-
-Write-Host "Removendo arquivos desnecessarios..."
-Get-ChildItem -Path $tempDir -Recurse -Include "*.tsbuildinfo", ".env.local" -Force | Remove-Item -Force -ErrorAction SilentlyContinue
-# Remover diretorios vazios que podem ter sobrado
-Get-ChildItem -Path $tempDir -Directory -Recurse |
-    Where-Object { $_.Name -in $excludeDirs } |
-    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-
-Write-Host "Compactando..."
-if (Test-Path $dst) { Remove-Item $dst -Force }
-Compress-Archive -Path (Join-Path $tempDir "*") -DestinationPath $dst -Force
-
-Write-Host "Limpando temporarios..."
-Remove-Item $tempDir -Recurse -Force -ErrorAction SilentlyContinue
-
-$size = [math]::Round((Get-Item $dst).Length / 1MB, 2)
-Write-Host "Concluido! Arquivo: $dst ($size MB)"
+param([string]$Destination=(Join-Path (Split-Path $PSScriptRoot -Parent) 'Barber-On-review.zip'))
+$ErrorActionPreference='Stop'
+$projectRoot=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$destinationPath=[System.IO.Path]::GetFullPath($Destination)
+if(Test-Path -LiteralPath $destinationPath){throw 'O destino já existe. Escolha um novo arquivo.'}
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$allowedRoots=@('src','apps','supabase','public','docs','scripts','tests','.github')
+$allowedFiles=@('package.json','package-lock.json','AGENTS.md','README.md','next.config.ts','tsconfig.json','eslint.config.mjs','vitest.config.mts','playwright.config.ts','vercel.json','components.json','.gitignore','.env.example')
+$archive=[System.IO.Compression.ZipFile]::Open($destinationPath,[System.IO.Compression.ZipArchiveMode]::Create)
+try{
+ foreach($file in Get-ChildItem -LiteralPath $projectRoot -Recurse -File -Force){
+  $relative=$file.FullName.Substring($projectRoot.Length+1).Replace('\','/')
+  $segments=$relative.Split('/')
+  if(@($segments | Where-Object {$_ -in @('node_modules','.git','.next','.claude','.vercel','.expo','test-results','playwright-report','.test-artifacts','.temp','.branches')}).Count){continue}
+  if($file.Name -like '.env*' -and $file.Name -ne '.env.example'){continue}
+  if($file.Extension -in @('.log','.zip','.tsbuildinfo') -or $file.Name -eq 'next-env.d.ts'){continue}
+  if($segments[0] -eq 'supabase' -and $segments[1] -notin @('migrations','functions')){continue}
+  if($segments[0] -notin $allowedRoots -and $relative -notin $allowedFiles){continue}
+  [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$file.FullName,$relative)|Out-Null
+ }
+}finally{$archive.Dispose()}
+Write-Output $destinationPath

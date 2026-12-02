@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 
 import { useEffect, useState } from "react";
 import { Clock, Instagram } from "lucide-react";
@@ -28,6 +29,7 @@ interface Service {
 interface BarberCardsSectionProps {
   barbers: Barber[];
   services: Service[];
+  preview?: boolean;
 }
 
 interface NextSlot {
@@ -39,12 +41,12 @@ interface NextSlot {
 // COMPONENT — Client Component because it uses window.dispatchEvent
 // =============================================================================
 
-export function BarberCardsSection({ barbers, services }: BarberCardsSectionProps) {
+export function BarberCardsSection({ barbers, services, preview = false }: BarberCardsSectionProps) {
   const [nextSlots, setNextSlots] = useState<Record<string, NextSlot | null>>({});
 
   // Buscar próximo horário disponível para cada barbeiro ao montar
   useEffect(() => {
-    if (barbers.length === 0) return;
+    if (barbers.length === 0 || preview) return;
     let cancelled = false;
 
     async function fetchSlots() {
@@ -61,7 +63,7 @@ export function BarberCardsSection({ barbers, services }: BarberCardsSectionProp
     return () => {
       cancelled = true;
     };
-  }, [barbers]);
+  }, [barbers, preview]);
 
   if (barbers.length === 0) {
     return (
@@ -86,7 +88,7 @@ export function BarberCardsSection({ barbers, services }: BarberCardsSectionProp
             <div className="flex items-center gap-4 border-b border-bo-border/50 bg-bo-graphite/30 p-5">
               <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full border-2 border-bo-border bg-bo-graphite">
                 {barber.avatar_url ? (
-                  <img
+                  <Image unoptimized width={64} height={64}
                     src={barber.avatar_url}
                     alt={barber.full_name ?? "Barbeiro"}
                     className="h-full w-full object-cover"
@@ -104,7 +106,9 @@ export function BarberCardsSection({ barbers, services }: BarberCardsSectionProp
                 <p className="text-sm text-bo-gray">{barber.role ?? "Barbeiro"}</p>
 
                 {/* Próximo horário disponível */}
-                {slot ? (
+                {preview ? (
+                  <p className="mt-1 text-xs text-bo-gray">Reservas desativadas nesta prévia</p>
+                ) : slot ? (
                   <div className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-400">
                     <Clock className="h-3 w-3" />
                     <span>Próximo horário: {slot.date} {slot.time}</span>

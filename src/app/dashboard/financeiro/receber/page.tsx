@@ -1,9 +1,11 @@
 // This page uses dynamic server data
 
 import { connection } from "next/server";
-import { Plus, Search, Filter, TrendingUp, AlertTriangle } from "lucide-react";
+import { Search, Filter, TrendingUp, AlertTriangle } from "lucide-react";
 import Link from "next/link";
-import { getReceivables } from "../actions";
+import { getReceivables, getReceivableCustomers } from "../actions";
+import { checkPermission } from '@/lib/permissions';
+import { FinancialCreateDialog } from '../_components/financial-create-dialog';
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -31,6 +33,8 @@ export default async function ReceberPage({ searchParams }: PageProps) {
   const search = params.search || "";
   const status = params.status || "all";
   const page = parseInt(params.page || "1", 10);
+  const canCreate = await checkPermission('receivables.create');
+  const customers = canCreate ? await getReceivableCustomers() : [];
 
   const { receivables, total } = await getReceivables({
     search: search || undefined,
@@ -47,12 +51,9 @@ export default async function ReceberPage({ searchParams }: PageProps) {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="font-display text-2xl font-bold text-barber-white">Contas a Receber</h1>
-        <button className="inline-flex items-center gap-2 rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-barber-white transition-opacity hover:opacity-90">
-          <Plus className="h-4 w-4" />
-          Novo Recebível
-        </button>
+        {canCreate && <FinancialCreateDialog kind="receivable" customers={customers} />}
       </div>
 
       {/* Filters */}

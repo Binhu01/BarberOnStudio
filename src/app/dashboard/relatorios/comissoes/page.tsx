@@ -1,3 +1,4 @@
+import Image from "next/image";
 
 import { connection } from "next/server";
 import { DollarSign, Users, BarChart3 } from "lucide-react";
@@ -91,12 +92,12 @@ export default async function RelatoriosComissoesPage() {
               </thead>
               <tbody className="divide-y divide-barber-border/50">
                 {ranking.map((barber, i) => (
-                  <tr key={barber.barber_id ?? i} className="transition-colors hover:bg-barber-dark/30">
+                  <tr key={barber.assigned_barber_id ?? i} className="transition-colors hover:bg-barber-dark/30">
                     <td className="py-3 pr-4 font-medium text-barber-muted">{i + 1}</td>
                     <td className="py-3 pr-4">
                       <div className="flex items-center gap-2">
                         {barber.barber_avatar && (
-                          <img
+                          <Image unoptimized width={28} height={28}
                             src={barber.barber_avatar}
                             alt=""
                             className="h-7 w-7 rounded-full object-cover"

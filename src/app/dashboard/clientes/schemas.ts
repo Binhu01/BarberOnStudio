@@ -15,7 +15,9 @@ export const createCustomerSchema = z.object({
       },
       { message: "Documento deve ter 11 (CPF) ou 14 (CNPJ) dígitos" }
     ),
-  email: z.string().email("E-mail inválido").optional().nullable(),
+  email: z.string().trim()
+    .refine(value => value === '' || z.email().safeParse(value).success, 'E-mail inválido')
+    .transform(value => value || null).optional().nullable(),
   phone: z.string().optional().nullable(),
   whatsapp: z.string().optional().nullable(),
   primary_contact_name: z.string().optional().nullable(),

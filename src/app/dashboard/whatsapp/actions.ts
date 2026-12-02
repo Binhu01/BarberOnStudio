@@ -1,6 +1,13 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import type { TableUpdate } from "@/types/database";
 
-import { createClient } from "@/lib/supabase/server";
+import { tenantRpc } from "@/lib/tenant-rpc";
+
+import { encryptSecret } from "@/lib/security/secrets";
+import { requirePermission as requireActionPermission } from "@/lib/permissions";
+import { requireFeatureAccess } from "@/lib/billing/feature-access";
+
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { getUserIdFromHeader } from "@/lib/auth-user";
@@ -26,23 +33,22 @@ async function getOrg() {
 // ---------------------------------------------------------------------------
 
 export async function getAutomationRules(): Promise<AutomationRule[]> {
+  await requireActionPermission("automations.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase
-    .from("automation_rules")
-    .select("*")
-    .eq("organization_id", org.id)
-    .order("created_at", { ascending: true });
+  const { data } = await queryAll(
+    supabase
+      .from("automation_rules")
+      .select("*")
+      .eq("organization_id", org.id)
+      .order("created_at", { ascending: true })
+      .order("id"),
+  );
 
-  if (error) {
-    if (error.code === "42P01") return [];
-    throw error;
-  }
-
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
     delay_minutes: Number(row.delay_minutes ?? 0),
     trigger_count: Number(row.trigger_count ?? 0),
@@ -50,12 +56,13 @@ export async function getAutomationRules(): Promise<AutomationRule[]> {
 }
 
 export async function createAutomationRule(
-  input: z.infer<typeof automationRuleSchema>
+  input: z.infer<typeof automationRuleSchema>,
 ): Promise<{ id: string }> {
+  await requireActionPermission("automations.manage");
   const parsed = automationRuleSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
@@ -77,7 +84,7 @@ export async function createAutomationRule(
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "automation_rule_created",
@@ -92,13 +99,14 @@ export async function createAutomationRule(
 
 export async function updateAutomationRule(
   ruleId: string,
-  input: Partial<z.infer<typeof automationRuleSchema>> & { is_active?: boolean }
+  input: Partial<z.infer<typeof automationRuleSchema>> & { is_active?: boolean },
 ): Promise<void> {
+  await requireActionPermission("automations.manage");
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const updates: Record<string, any> = {};
+  const updates: TableUpdate<"automation_rules"> = {};
   if (input.name !== undefined) updates.name = input.name;
   if (input.description !== undefined) updates.description = input.description;
   if (input.event_type !== undefined) updates.event_type = input.event_type;
@@ -118,9 +126,10 @@ export async function updateAutomationRule(
 }
 
 export async function deleteAutomationRule(ruleId: string): Promise<void> {
+  await requireActionPermission("automations.manage");
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { error } = await supabase
     .from("automation_rules")
@@ -139,10 +148,11 @@ export async function getCampaigns(filters?: {
   status?: string;
   type?: string;
 }): Promise<Campaign[]> {
+  await requireActionPermission("automations.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   let query = supabase
     .from("campaigns")
@@ -152,10 +162,10 @@ export async function getCampaigns(filters?: {
     .limit(50);
 
   if (filters?.status && filters.status !== "all") {
-    query = query.eq("status", filters.status);
+    query = query.filter("status", "eq", filters.status);
   }
   if (filters?.type && filters.type !== "all") {
-    query = query.eq("campaign_type", filters.type);
+    query = query.filter("campaign_type", "eq", filters.type);
   }
 
   const { data, error } = await query;
@@ -164,7 +174,7 @@ export async function getCampaigns(filters?: {
     throw error;
   }
 
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
     total_recipients: Number(row.total_recipients ?? 0),
     sent_count: Number(row.sent_count ?? 0),
@@ -174,12 +184,13 @@ export async function getCampaigns(filters?: {
 }
 
 export async function createCampaign(
-  input: z.infer<typeof campaignSchema>
+  input: z.infer<typeof campaignSchema>,
 ): Promise<{ id: string }> {
+  await requireActionPermission("automations.manage");
   const parsed = campaignSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
@@ -203,7 +214,7 @@ export async function createCampaign(
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "campaign_created",
@@ -217,10 +228,11 @@ export async function createCampaign(
 }
 
 export async function resolveCampaignRecipients(campaignId: string): Promise<number> {
-  const supabase = requireAdminClient();
+  await requireActionPermission("automations.manage");
+  requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   // Verificar propriedade
   const { data: campaign } = await adminSupabase
@@ -232,7 +244,7 @@ export async function resolveCampaignRecipients(campaignId: string): Promise<num
 
   if (!campaign) throw new Error("Campanha não encontrada");
 
-  const { data, error } = await adminSupabase.rpc("resolve_campaign_recipients", {
+  const { data, error } = await tenantRpc("resolve_campaign_recipients", {
     p_campaign_id: campaignId,
   });
 
@@ -242,10 +254,11 @@ export async function resolveCampaignRecipients(campaignId: string): Promise<num
 }
 
 export async function launchCampaign(campaignId: string): Promise<void> {
+  await requireActionPermission("automations.manage");
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   // Verificar propriedade
@@ -258,7 +271,8 @@ export async function launchCampaign(campaignId: string): Promise<void> {
 
   if (!campaign) throw new Error("Campanha não encontrada");
   if (campaign.status === "sending") throw new Error("Campanha já está em andamento");
-  if ((campaign as any).total_recipients === 0) throw new Error("Campanha sem destinatários. Resolva os destinatários primeiro.");
+  if (campaign.total_recipients === 0)
+    throw new Error("Campanha sem destinatários. Resolva os destinatários primeiro.");
 
   // Atualizar status para sending
   await supabase
@@ -270,11 +284,14 @@ export async function launchCampaign(campaignId: string): Promise<void> {
     .eq("id", campaignId);
 
   // Buscar destinatários pendentes e criar notification_logs
-  const { data: recipients } = await adminSupabase
-    .from("campaign_recipients")
-    .select("id, recipient_profile_id, recipient_phone, recipient_email, recipient_name")
-    .eq("campaign_id", campaignId)
-    .eq("status", "pending");
+  const { data: recipients } = await queryAll(
+    adminSupabase
+      .from("campaign_recipients")
+      .select("id, recipient_profile_id, recipient_phone, recipient_email, recipient_name")
+      .eq("campaign_id", campaignId)
+      .eq("status", "pending")
+      .order("id"),
+  );
 
   for (const recipient of recipients ?? []) {
     try {
@@ -292,10 +309,7 @@ export async function launchCampaign(campaignId: string): Promise<void> {
         metadata: { recipient_name: recipient.recipient_name },
       });
 
-      await supabase
-        .from("campaign_recipients")
-        .update({ status: "sent" })
-        .eq("id", recipient.id);
+      await supabase.from("campaign_recipients").update({ status: "sent" }).eq("id", recipient.id);
     } catch {
       await supabase
         .from("campaign_recipients")
@@ -320,7 +334,7 @@ export async function launchCampaign(campaignId: string): Promise<void> {
     })
     .eq("id", campaignId);
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "campaign_launched",
@@ -340,23 +354,26 @@ export async function getNotificationLogs(filters?: {
   channel?: string;
   limit?: number;
 }): Promise<NotificationLogEntry[]> {
+  await requireActionPermission("automations.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   let query = supabase
     .from("notification_logs")
-    .select("id, channel, recipient_phone, recipient_email, event_type, status, error_message, sent_at, delivered_at, created_at")
+    .select(
+      "id, channel, recipient_phone, recipient_email, event_type, status, error_message, sent_at, delivered_at, created_at",
+    )
     .eq("organization_id", org.id)
     .order("created_at", { ascending: false })
     .limit(filters?.limit ?? 100);
 
   if (filters?.status && filters.status !== "all") {
-    query = query.eq("status", filters.status);
+    query = query.filter("status", "eq", filters.status);
   }
   if (filters?.channel && filters.channel !== "all") {
-    query = query.eq("channel", filters.channel);
+    query = query.filter("channel", "eq", filters.channel);
   }
 
   const { data, error } = await query;
@@ -369,9 +386,10 @@ export async function getNotificationLogs(filters?: {
 }
 
 export async function retryFailedNotification(logId: string): Promise<void> {
+  await requireActionPermission("automations.manage");
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { error } = await supabase
     .from("notification_logs")
@@ -391,19 +409,12 @@ export async function retryFailedNotification(logId: string): Promise<void> {
 // TEMPLATES — CRUD de modelos de mensagem
 // ---------------------------------------------------------------------------
 
-export async function getNotificationTemplates(category?: string): Promise<{
-  id: string;
-  name: string;
-  category: string;
-  channel: string;
-  body: string;
-  variables: any[];
-  is_active: boolean;
-}[]> {
+export async function getNotificationTemplates(category?: string) {
+  await requireActionPermission("automations.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   let query = supabase
     .from("notification_templates")
@@ -412,13 +423,13 @@ export async function getNotificationTemplates(category?: string): Promise<{
     .order("name");
 
   if (category && category !== "all") {
-    query = query.eq("category", category);
+    query = query.filter("category", "eq", category);
   }
 
-  const { data, error } = await query;
+  const { data, error } = await queryAll(query.order("id"));
   if (error) throw error;
 
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
     variables: row.variables ?? [],
   }));
@@ -429,10 +440,11 @@ export async function getNotificationTemplates(category?: string): Promise<{
 // ---------------------------------------------------------------------------
 
 export async function getAutomationStats(): Promise<AutomationStats> {
+  await requireActionPermission("automations.view");
   const supabase = createAdminClient();
-  if (!supabase) return null as any;
+  if (!supabase) throw new Error("Configuração indisponível");
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { data, error } = await supabase
     .from("v_automation_stats")
@@ -470,14 +482,14 @@ export async function getAutomationStats(): Promise<AutomationStats> {
   }
 
   return {
-    today_notifications: Number((data as any).today_notifications ?? 0),
-    today_sent: Number((data as any).today_sent ?? 0),
-    today_delivered: Number((data as any).today_delivered ?? 0),
-    today_failed: Number((data as any).today_failed ?? 0),
-    pending_queue: Number((data as any).pending_queue ?? 0),
-    active_rules_triggered: Number((data as any).active_rules_triggered ?? 0),
-    completed_campaigns: Number((data as any).completed_campaigns ?? 0),
-    total_campaign_sends: Number((data as any).total_campaign_sends ?? 0),
+    today_notifications: Number(data.today_notifications ?? 0),
+    today_sent: Number(data.today_sent ?? 0),
+    today_delivered: Number(data.today_delivered ?? 0),
+    today_failed: Number(data.today_failed ?? 0),
+    pending_queue: Number(data.pending_queue ?? 0),
+    active_rules_triggered: Number(data.active_rules_triggered ?? 0),
+    completed_campaigns: Number(data.completed_campaigns ?? 0),
+    total_campaign_sends: Number(data.total_campaign_sends ?? 0),
   };
 }
 
@@ -493,14 +505,18 @@ export async function getWhatsappConfig(): Promise<{
   reminder_hours_before: number;
   expiry_reminder_days: number;
 } | null> {
+  await requireActionPermission("automations.view");
+  await requireFeatureAccess("integrations.whatsapp");
   const supabase = createAdminClient();
-  if (!supabase) return null as any;
+  if (!supabase) throw new Error("Configuração indisponível");
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { data, error } = await supabase
     .from("whatsapp_config")
-    .select("phone_number_id, waba_id, is_active, auto_reply_enabled, reminder_hours_before, expiry_reminder_days")
+    .select(
+      "phone_number_id, waba_id, is_active, auto_reply_enabled, reminder_hours_before, expiry_reminder_days",
+    )
     .eq("organization_id", org.id)
     .maybeSingle();
 
@@ -530,15 +546,17 @@ export async function upsertWhatsappConfig(input: {
   reminder_hours_before?: number;
   expiry_reminder_days?: number;
 }): Promise<void> {
+  await requireActionPermission("automations.manage");
+  await requireFeatureAccess("integrations.whatsapp");
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { error } = await supabase.from("whatsapp_config").upsert({
     organization_id: org.id,
     phone_number_id: input.phone_number_id,
     waba_id: input.waba_id,
-    access_token_encrypted: input.access_token, // Em produção, usar pgcrypto
+    access_token_encrypted: encryptSecret(input.access_token),
     is_active: input.is_active ?? false,
     auto_reply_enabled: input.auto_reply_enabled ?? false,
     reminder_hours_before: input.reminder_hours_before ?? 24,
@@ -553,11 +571,12 @@ export async function upsertWhatsappConfig(input: {
 // ---------------------------------------------------------------------------
 
 export async function processPendingAutomationEvents(): Promise<{ queued: number }> {
-  const supabase = requireAdminClient();
+  await requireActionPermission("automations.manage");
+  requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data: events, error } = await supabase.rpc("get_pending_automation_events", {
+  const { data: events, error } = await tenantRpc("get_pending_automation_events", {
     p_org_id: org.id,
   });
 
@@ -567,8 +586,8 @@ export async function processPendingAutomationEvents(): Promise<{ queued: number
   }
 
   let queued = 0;
-  for (const event of (events ?? []) as any[]) {
-    const result = await supabase.rpc("queue_automation_notification", {
+  for (const event of events ?? []) {
+    const result = await tenantRpc("queue_automation_notification", {
       p_org_id: org.id,
       p_event_type: event.event_type,
       p_recipient_id: event.recipient_id,

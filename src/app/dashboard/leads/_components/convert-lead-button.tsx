@@ -2,11 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, AlertTriangle, Loader2, UserPlus, X } from "lucide-react";
-import {
-  convertLeadToCustomer,
-  checkLeadDuplicates,
-} from "@/lib/crm/conversion";
+import { AlertTriangle, Loader2, UserPlus, X } from "lucide-react";
+import { convertLeadToCustomer, checkLeadDuplicates } from "@/lib/crm/conversion";
 import type { Customer } from "@/types/crm";
 
 interface ConvertLeadButtonProps {
@@ -109,8 +106,7 @@ export default function ConvertLeadButton({
   }
 
   const isOpen = modal.kind !== "idle";
-  const isLoading =
-    modal.kind === "checking" || modal.kind === "converting";
+  const isLoading = modal.kind === "checking" || modal.kind === "converting";
 
   return (
     <>
@@ -168,8 +164,8 @@ export default function ConvertLeadButton({
                   <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                     <p className="text-sm text-amber-800">
-                      Foram encontrados clientes com e-mail ou telefone
-                      semelhantes. Deseja continuar mesmo assim?
+                      Foram encontrados clientes com e-mail ou telefone semelhantes. Deseja
+                      continuar mesmo assim?
                     </p>
                   </div>
                   <ul className="max-h-48 space-y-2 overflow-y-auto">
@@ -178,9 +174,7 @@ export default function ConvertLeadButton({
                         key={dup.id}
                         className="rounded-lg border border-barber-border px-3 py-2 text-sm"
                       >
-                        <p className="font-medium text-barber-dark">
-                          {dup.name}
-                        </p>
+                        <p className="font-medium text-barber-dark">{dup.name}</p>
                         <div className="mt-0.5 text-xs text-barber-text-secondary">
                           {dup.email && <span>{dup.email}</span>}
                           {dup.email && dup.phone && <span> &middot; </span>}
@@ -195,16 +189,13 @@ export default function ConvertLeadButton({
               {modal.kind === "confirm" && (
                 <div className="space-y-3">
                   <p className="text-sm text-barber-text">
-                    O lead{" "}
-                    <strong className="text-barber-dark">{leadName}</strong>{" "}
-                    será convertido em um novo cliente com os seguintes dados:
+                    O lead <strong className="text-barber-dark">{leadName}</strong> será convertido
+                    em um novo cliente com os seguintes dados:
                   </p>
                   <dl className="rounded-lg border border-barber-border bg-barber-bg-secondary px-3 py-2.5 text-sm">
                     <div className="flex justify-between py-1">
                       <dt className="text-barber-text-secondary">Nome</dt>
-                      <dd className="font-medium text-barber-dark">
-                        {leadName}
-                      </dd>
+                      <dd className="font-medium text-barber-dark">{leadName}</dd>
                     </div>
                     {leadEmail && (
                       <div className="flex justify-between py-1">

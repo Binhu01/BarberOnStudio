@@ -1,6 +1,9 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import { tenantRpc } from "@/lib/tenant-rpc";
 
-import { createClient } from "@/lib/supabase/server";
+import { requirePermission as requireActionPermission } from "@/lib/permissions";
+
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { getUserIdFromHeader } from "@/lib/auth-user";
@@ -32,10 +35,11 @@ export async function getScheduleBlocks(filters?: {
   date_from?: string;
   date_to?: string;
 }): Promise<ScheduleBlock[]> {
+  await requireActionPermission("appointments.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   let query = supabase
     .from("schedule_blocks")
@@ -44,7 +48,7 @@ export async function getScheduleBlocks(filters?: {
       *,
       member:membership_id(profiles(full_name)),
       creator:created_by(profiles(full_name))
-    `
+    `,
     )
     .eq("organization_id", org.id)
     .order("start_at", { ascending: false });
@@ -59,24 +63,23 @@ export async function getScheduleBlocks(filters?: {
     query = query.lte("start_at", filters.date_to);
   }
 
-  const { data, error } = await query;
+  const { data, error } = await queryAll(query.order("id"));
   if (error) throw error;
 
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
     member_name: row.member?.profiles?.full_name ?? null,
     created_by_name: row.creator?.profiles?.full_name ?? null,
   })) as ScheduleBlock[];
 }
 
-export async function createScheduleBlock(
-  input: CreateScheduleBlockInput
-): Promise<string> {
+export async function createScheduleBlock(input: CreateScheduleBlockInput): Promise<string> {
+  await requireActionPermission("appointments.manage");
   const parsed = createScheduleBlockSchema.parse(input);
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   // Buscar membership_id do usuário (admin client para evitar RLS 42501)
@@ -95,6 +98,7 @@ export async function createScheduleBlock(
       organization_id: org.id,
       membership_id: parsed.membership_id ?? null,
       title: parsed.title,
+      block_type: "other",
       reason: parsed.reason ?? null,
       start_at: parsed.start_at,
       end_at: parsed.end_at,
@@ -108,7 +112,7 @@ export async function createScheduleBlock(
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "schedule_block_created",
@@ -123,12 +127,13 @@ export async function createScheduleBlock(
 
 export async function updateScheduleBlock(
   blockId: string,
-  input: UpdateScheduleBlockInput
+  input: UpdateScheduleBlockInput,
 ): Promise<void> {
+  await requireActionPermission("appointments.manage");
   const parsed = updateScheduleBlockSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { error } = await supabase
     .from("schedule_blocks")
@@ -140,9 +145,10 @@ export async function updateScheduleBlock(
 }
 
 export async function deleteScheduleBlock(blockId: string): Promise<void> {
+  await requireActionPermission("appointments.manage");
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   const { error } = await supabase
@@ -153,7 +159,7 @@ export async function deleteScheduleBlock(blockId: string): Promise<void> {
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "schedule_block_deleted",
@@ -169,10 +175,11 @@ export async function deleteScheduleBlock(blockId: string): Promise<void> {
 // =============================================================================
 
 export async function getBarbershopSettings(): Promise<BarbershopSettings | null> {
+  await requireActionPermission("appointments.view");
   const supabase = createAdminClient();
-  if (!supabase) return null as any;
+  if (!supabase) throw new Error("Configuração indisponível");
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { data, error } = await supabase
     .from("barbershop_settings")
@@ -185,13 +192,14 @@ export async function getBarbershopSettings(): Promise<BarbershopSettings | null
 }
 
 export async function upsertBarbershopSettings(
-  input: UpdateBarbershopSettingsInput
+  input: UpdateBarbershopSettingsInput,
 ): Promise<void> {
+  await requireActionPermission("appointments.manage");
   const parsed = updateBarbershopSettingsSchema.parse(input);
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   // Verificar se já existe settings (admin client para evitar RLS 42501)
@@ -218,7 +226,7 @@ export async function upsertBarbershopSettings(
     if (error) throw error;
   }
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "barbershop_settings_updated",

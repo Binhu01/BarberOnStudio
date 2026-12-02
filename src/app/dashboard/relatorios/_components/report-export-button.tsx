@@ -16,7 +16,7 @@ const FORMATS: { key: ExportFormat; label: string; Icon: typeof FileText; mime: 
   { key: "xlsx", label: "Excel", Icon: FileSpreadsheet, mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ext: "xlsx" },
 ];
 
-export function ReportExportButton({ reportType, title, data, className = "" }: ReportExportButtonProps) {
+export function ReportExportButton({ title, data, className = "" }: ReportExportButtonProps) {
   const [open, setOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
 

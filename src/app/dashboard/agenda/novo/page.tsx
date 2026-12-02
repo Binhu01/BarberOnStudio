@@ -31,22 +31,21 @@ export default async function NovoAgendamentoPage() {
         .eq("is_active", true)
         .order("name"),
       supabase
-        .from("profiles")
-        .select("id, full_name, phone")
+        .from("customers").select("id, full_name, phone").eq("organization_id",orgResult.org.id)
         .order("full_name")
         .limit(200),
     ]);
 
-    services = (servicesResult.data ?? []).map((s: any) => ({
+    services = (servicesResult.data ?? []).map((s) => ({
       id: s.id,
       name: s.name,
       duration_minutes: s.duration_minutes,
       price: Number(s.price ?? 0),
     }));
 
-    customers = (customersResult.data ?? []).map((c: any) => ({
+    customers = (customersResult.data ?? []).map((c) => ({
       id: c.id,
-      full_name: c.full_name,
+      full_name: c.full_name ?? 'Sem nome',
       phone: c.phone ?? null,
     }));
   }
@@ -70,7 +69,7 @@ export default async function NovoAgendamentoPage() {
         </p>
       </div>
 
-      <EventForm members={members} services={services} customers={customers} />
+      <EventForm members={members} services={services} customers={customers.map(customer => ({ ...customer, full_name: customer.full_name ?? "Sem nome" }))} />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ArrowLeftRight, Filter, Download } from "lucide-react";
+import { ArrowLeftRight, Filter } from "lucide-react";
+import { MovementsExportButton } from "../_components/movements-export-button";
 import { getInventoryMovements, getWarehouses } from "../actions";
 import { getProducts } from "@/app/dashboard/produtos/actions";
 
@@ -105,13 +106,7 @@ export default async function MovimentacoesPage({ searchParams }: PageProps) {
         <h1 className="font-display text-2xl font-bold text-barber-white">
           Movimentações
         </h1>
-        <button
-          type="button"
-          className="inline-flex items-center gap-2 border border-barber-border text-barber-light rounded-lg px-4 py-2 hover:bg-barber-dark/50 transition-colors"
-        >
-          <Download className="w-4 h-4" />
-          Exportar
-        </button>
+        <MovementsExportButton rows={movements.map(movement => [dateFormatter.format(new Date(movement.created_at)), MOVEMENT_TYPE_LABELS[movement.movement_type] ?? movement.movement_type, movement.product?.name ?? "", movement.variant?.name ?? "", Number(movement.quantity_delta), movement.warehouse?.name ?? "", movement.reason, movement.creator?.full_name ?? ""])} />
       </div>
 
       {/* Filters Bar */}

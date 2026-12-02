@@ -1,5 +1,6 @@
 // This page uses dynamic server data
 
+// This page uses dynamic server data
 import { connection } from "next/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -16,11 +17,10 @@ export default async function RenewSubscriptionPage() {
   // Opt out of static prerendering — required when cacheComponents: true
   await connection();
 
-  let userId: string;
   try {
-    userId = await getUserIdFromHeader();
+    await getUserIdFromHeader();
   } catch {
-    redirect("/auth/sign-in");
+    redirect("/login");
   }
 
   const [subscription, plans] = await Promise.all([

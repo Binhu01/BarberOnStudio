@@ -1,6 +1,7 @@
 // This page uses dynamic server data
 
-import { getComandaById } from "../actions";
+import { getComandaById, getComandaProducts } from "../actions";
+import { checkPermission } from "@/lib/permissions";
 import { ComandaDetailClient } from "./_components/comanda-detail-client";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -15,6 +16,7 @@ export default async function ComandaDetailPage({
   const comanda = await getComandaById(id);
 
   if (!comanda) notFound();
+  const products = await checkPermission("orders.edit") ? await getComandaProducts() : [];
 
   return (
     <div className="space-y-6">
@@ -27,7 +29,7 @@ export default async function ComandaDetailPage({
         Voltar para Comandas
       </Link>
 
-      <ComandaDetailClient comanda={comanda} />
+      <ComandaDetailClient comanda={comanda} products={products} />
     </div>
   );
 }

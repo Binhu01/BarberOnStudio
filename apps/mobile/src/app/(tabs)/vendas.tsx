@@ -1,8 +1,17 @@
-import { useEffect, useState } from "react";
-import { View, Text, FlatList, StyleSheet, ActivityIndicator, RefreshControl, TouchableOpacity } from "react-native";
+import { useQuery } from "@tanstack/react-query";
+
+import {
+  View,
+  Text,
+  FlatList,
+  StyleSheet,
+  ActivityIndicator,
+  RefreshControl,
+  TouchableOpacity,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "../../contexts/auth-context";
-import { Barber-OnTheme } from "../../contexts/theme-context";
+import { BarberOnTheme } from "../../contexts/theme-context";
 import { supabase } from "../../lib/supabase";
 
 interface Order {
@@ -22,49 +31,48 @@ function toNumber(v: number | string | null | undefined): number {
 
 export default function VendasScreen() {
   const { activeOrgId } = useAuth();
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
 
   async function load() {
-    if (!activeOrgId) return;
-    setLoading(true);
-    const { data } = await supabase
+    if (!activeOrgId) return [];
+    const { data, error } = await supabase
       .from("orders")
       .select("id, document_number, status, total, issued_at")
       .eq("organization_id", activeOrgId)
       .order("issued_at", { ascending: false })
       .limit(50);
-    setOrders((data ?? []) as Order[]);
-    setLoading(false);
-    setRefreshing(false);
+    if (error) throw error;
+    return (data ?? []) as Order[];
   }
 
-  useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeOrgId]);
+  const {
+    data: orders = [],
+    isPending: loading,
+    isRefetching: refreshing,
+    refetch,
+    error,
+  } = useQuery({ queryKey: ["orders", activeOrgId], queryFn: load, enabled: !!activeOrgId });
 
   const fmt = (v: number) =>
     new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v);
 
   const statusColor: Record<string, string> = {
-    draft: Barber-OnTheme.colors.textSecondary,
-    confirmed: Barber-OnTheme.colors.blue,
-    preparing: Barber-OnTheme.colors.warning,
-    completed: Barber-OnTheme.colors.success,
-    cancelled: Barber-OnTheme.colors.error,
+    draft: BarberOnTheme.colors.textSecondary,
+    confirmed: BarberOnTheme.colors.blue,
+    preparing: BarberOnTheme.colors.warning,
+    completed: BarberOnTheme.colors.success,
+    cancelled: BarberOnTheme.colors.error,
   };
 
   return (
     <SafeAreaView style={styles.container}>
+      {error && <Text accessibilityRole="alert">Não foi possível carregar os dados.</Text>}
       <View style={styles.header}>
         <Text style={styles.title}>Vendas</Text>
       </View>
 
       {loading && orders.length === 0 ? (
         <View style={styles.loader}>
-          <ActivityIndicator size="large" color={Barber-OnTheme.colors.blue} />
+          <ActivityIndicator size="large" color={BarberOnTheme.colors.blue} />
         </View>
       ) : (
         <FlatList
@@ -74,8 +82,7 @@ export default function VendasScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => {
-                setRefreshing(true);
-                load();
+                void refetch();
               }}
             />
           }
@@ -92,7 +99,7 @@ export default function VendasScreen() {
                 <Text
                   style={[
                     styles.statusBadge,
-                    { color: statusColor[item.status] ?? Barber-OnTheme.colors.textSecondary },
+                    { color: statusColor[item.status] ?? BarberOnTheme.colors.textSecondary },
                   ]}
                 >
                   {item.status}
@@ -111,23 +118,23 @@ export default function VendasScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Barber-OnTheme.colors.bg },
+  container: { flex: 1, backgroundColor: BarberOnTheme.colors.bg },
   header: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12 },
-  title: { fontSize: 22, fontWeight: "700", color: Barber-OnTheme.colors.dark },
+  title: { fontSize: 22, fontWeight: "700", color: BarberOnTheme.colors.dark },
   loader: { flex: 1, justifyContent: "center", alignItems: "center" },
   listContent: { padding: 16, gap: 10 },
   card: {
     backgroundColor: "#FFFFFF",
-    borderRadius: Barber-OnTheme.radius.md,
+    borderRadius: BarberOnTheme.radius.md,
     padding: 14,
     borderWidth: 1,
-    borderColor: Barber-OnTheme.colors.border,
+    borderColor: BarberOnTheme.colors.border,
   },
   cardHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  cardName: { fontSize: 15, fontWeight: "600", color: Barber-OnTheme.colors.dark },
+  cardName: { fontSize: 15, fontWeight: "600", color: BarberOnTheme.colors.dark },
   statusBadge: { fontSize: 11, fontWeight: "600", textTransform: "uppercase" },
-  cardValue: { fontSize: 16, fontWeight: "700", color: Barber-OnTheme.colors.dark, marginTop: 6 },
-  cardDate: { fontSize: 12, color: Barber-OnTheme.colors.textSecondary, marginTop: 4 },
+  cardValue: { fontSize: 16, fontWeight: "700", color: BarberOnTheme.colors.dark, marginTop: 6 },
+  cardDate: { fontSize: 12, color: BarberOnTheme.colors.textSecondary, marginTop: 4 },
   emptyBox: { padding: 32, alignItems: "center" },
-  emptyText: { fontSize: 13, color: Barber-OnTheme.colors.textSecondary },
+  emptyText: { fontSize: 13, color: BarberOnTheme.colors.textSecondary },
 });

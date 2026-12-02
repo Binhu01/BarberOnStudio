@@ -1,27 +1,12 @@
 "use client";
+import { useRouter } from "next/navigation";
+import { getErrorMessage } from "@/lib/error-message";
 
 import { useState, useTransition } from "react";
-import {
-  Plus,
-  Send,
-  Users,
-  Clock,
-  CheckCircle,
-  XCircle,
-  MessageCircle,
-  Calendar,
-  TrendingUp,
-  Search,
-  ChevronDown,
-  AlertTriangle,
-} from "lucide-react";
-import type {
-  ReactivationCampaign,
-  InactiveCustomer,
-} from "@/types/loyalty";
+import { Plus, Send, Users, Clock, CheckCircle, XCircle, TrendingUp, Search } from "lucide-react";
+import type { ReactivationCampaign, InactiveCustomer } from "@/types/loyalty";
 import {
   createReactivationCampaign,
-  updateReactivationCampaign,
   deleteReactivationCampaign,
   populateCampaignRecipients,
 } from "../actions";
@@ -54,6 +39,7 @@ const TYPE_LABELS: Record<string, string> = {
 };
 
 export function ReactivationManager({ campaigns, inactiveCustomers }: Props) {
+  const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [showForm, setShowForm] = useState(false);
   const [filterStatus, setFilterStatus] = useState("all");
@@ -63,7 +49,9 @@ export function ReactivationManager({ campaigns, inactiveCustomers }: Props) {
   // Form state
   const [campName, setCampName] = useState("");
   const [campDesc, setCampDesc] = useState("");
-  const [campType, setCampType] = useState<"inactive_clients" | "birthday" | "custom_segment" | "win_back">("inactive_clients");
+  const [campType, setCampType] = useState<
+    "inactive_clients" | "birthday" | "custom_segment" | "win_back"
+  >("inactive_clients");
   const [campDays, setCampDays] = useState("30");
   const [campMessage, setCampMessage] = useState("");
   const [campChannel, setCampChannel] = useState<"whatsapp" | "sms" | "email" | "push">("whatsapp");
@@ -91,9 +79,9 @@ export function ReactivationManager({ campaigns, inactiveCustomers }: Props) {
           channel: campChannel,
         });
         resetForm();
-        window.location.reload();
+        router.refresh();
       } catch (err) {
-        alert(err instanceof Error ? err.message : "Erro ao criar campanha");
+        alert(err instanceof Error ? getErrorMessage(err) : "Erro ao criar campanha");
       }
     });
   }
@@ -104,9 +92,9 @@ export function ReactivationManager({ campaigns, inactiveCustomers }: Props) {
       try {
         const count = await populateCampaignRecipients(campaignId);
         alert(`${count} clientes adicionados à campanha`);
-        window.location.reload();
+        router.refresh();
       } catch (err) {
-        alert(err instanceof Error ? err.message : "Erro ao carregar destinatários");
+        alert(err instanceof Error ? getErrorMessage(err) : "Erro ao carregar destinatários");
       }
     });
   }
@@ -116,9 +104,9 @@ export function ReactivationManager({ campaigns, inactiveCustomers }: Props) {
     startTransition(async () => {
       try {
         await deleteReactivationCampaign(id);
-        window.location.reload();
+        router.refresh();
       } catch (err) {
-        alert(err instanceof Error ? err.message : "Erro ao excluir campanha");
+        alert(err instanceof Error ? getErrorMessage(err) : "Erro ao excluir campanha");
       }
     });
   }
@@ -134,9 +122,7 @@ export function ReactivationManager({ campaigns, inactiveCustomers }: Props) {
   });
 
   // Filter inactive customers by days
-  const filteredInactive = inactiveCustomers.filter(
-    (c) => c.days_inactive >= inactiveDaysFilter
-  );
+  const filteredInactive = inactiveCustomers.filter((c) => c.days_inactive >= inactiveDaysFilter);
 
   return (
     <div className="space-y-6">
@@ -206,7 +192,7 @@ export function ReactivationManager({ campaigns, inactiveCustomers }: Props) {
               </label>
               <select
                 value={campType}
-                onChange={(e) => setCampType(e.target.value as any)}
+                onChange={(e) => setCampType(e.target.value as typeof campType)}
                 className="w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white focus:border-barber-gold focus:outline-none"
               >
                 <option value="inactive_clients">Clientes Inativos</option>
@@ -232,7 +218,7 @@ export function ReactivationManager({ campaigns, inactiveCustomers }: Props) {
               </label>
               <select
                 value={campChannel}
-                onChange={(e) => setCampChannel(e.target.value as any)}
+                onChange={(e) => setCampChannel(e.target.value as typeof campChannel)}
                 className="w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white focus:border-barber-gold focus:outline-none"
               >
                 <option value="whatsapp">WhatsApp</option>
@@ -243,7 +229,7 @@ export function ReactivationManager({ campaigns, inactiveCustomers }: Props) {
             </div>
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-medium text-barber-muted">
-                Mensagem * (use {'{nome}'} para personalizar)
+                Mensagem * (use {"{nome}"} para personalizar)
               </label>
               <textarea
                 value={campMessage}
@@ -294,9 +280,7 @@ export function ReactivationManager({ campaigns, inactiveCustomers }: Props) {
           {filteredCampaigns.length === 0 ? (
             <div className="rounded-xl border border-dashed border-barber-border bg-barber-graphite/50 p-12 text-center">
               <Send className="mx-auto h-10 w-10 text-barber-muted/40" />
-              <p className="mt-3 text-sm text-barber-muted">
-                Nenhuma campanha encontrada
-              </p>
+              <p className="mt-3 text-sm text-barber-muted">Nenhuma campanha encontrada</p>
             </div>
           ) : (
             <div className="space-y-3">
@@ -389,9 +373,7 @@ export function ReactivationManager({ campaigns, inactiveCustomers }: Props) {
               </select>
             </div>
             {filteredInactive.length === 0 ? (
-              <p className="text-xs text-barber-muted">
-                Nenhum cliente inativo neste período
-              </p>
+              <p className="text-xs text-barber-muted">Nenhum cliente inativo neste período</p>
             ) : (
               <div className="max-h-[400px] space-y-2 overflow-y-auto">
                 {filteredInactive.slice(0, 20).map((customer) => (

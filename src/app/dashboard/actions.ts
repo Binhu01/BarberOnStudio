@@ -1,8 +1,8 @@
 "use server";
 
 import { cookies } from "next/headers";
-import { createClient } from "@/lib/supabase/server";
-import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
+
+import { requireAdminClient } from "@/lib/supabase/admin";
 import { getUserIdFromHeader } from "@/lib/auth-user";
 
 export async function switchOrganization(organizationId: string) {
@@ -10,31 +10,14 @@ export async function switchOrganization(organizationId: string) {
 
   const userId = await getUserIdFromHeader();
 
-  // Verify membership — tenta admin client primeiro, fallback para anon
-  let membership: { id: string } | null = null;
-
-  const adminSupabase = createAdminClient();
-  if (adminSupabase) {
-    const { data } = await adminSupabase
-      .from("memberships")
-      .select("id")
-      .eq("organization_id", organizationId)
-      .eq("user_id", userId)
-      .maybeSingle();
-    membership = data ?? null;
-  }
-
-  // Fallback: verificar via anon client (RLS permite leitura da própria membership)
-  if (!membership) {
-    const { data } = await supabase
-      .from("memberships")
-      .select("id")
-      .eq("organization_id", organizationId)
-      .eq("user_id", userId)
-      .eq("status", "active")
-      .maybeSingle();
-    membership = data ?? null;
-  }
+  const { data: membership, error } = await supabase
+    .from("memberships")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("user_id", userId)
+    .eq("status", "active")
+    .maybeSingle();
+  if (error) throw new Error("Não foi possível verificar o acesso à organização");
 
   if (!membership) {
     return { error: "Você não tem acesso a esta organização." };

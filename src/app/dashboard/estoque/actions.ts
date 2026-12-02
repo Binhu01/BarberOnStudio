@@ -1,6 +1,9 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import { tenantRpc } from "@/lib/tenant-rpc";
 
-import { createClient } from "@/lib/supabase/server";
+import { requirePermission as requireActionPermission } from "@/lib/permissions";
+
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { getUserIdFromHeader } from "@/lib/auth-user";
@@ -41,30 +44,27 @@ async function getCtx() {
 // ============================================================================
 
 export async function getWarehouses(): Promise<Warehouse[]> {
+  await requireActionPermission("inventory.view");
   const admin = createAdminClient();
   if (!admin) return [];
   const activeData = await getOrgFromHeader();
   if (!activeData) return [];
   const orgId = activeData.org.id;
-  const { data, error } = await admin
-    .from("warehouses")
-    .select("*")
-    .eq("organization_id", orgId)
-    .order("name");
-  if (error) throw error;
+  const { data } = await queryAll(
+    admin.from("warehouses").select("*").eq("organization_id", orgId).order("name").order("id"),
+  );
+
   return (data ?? []) as Warehouse[];
 }
 
 export async function createWarehouse(input: CreateWarehouseInput) {
+  await requireActionPermission("inventory.adjust");
   const parsed = createWarehouseSchema.parse(input);
   const { supabase, orgId } = await getCtx();
 
   // If setting as default, unset other defaults first
   if (parsed.is_default) {
-    await supabase
-      .from("warehouses")
-      .update({ is_default: false })
-      .eq("organization_id", orgId);
+    await supabase.from("warehouses").update({ is_default: false }).eq("organization_id", orgId);
   }
 
   const { error } = await supabase.from("warehouses").insert({
@@ -82,6 +82,7 @@ export async function createWarehouse(input: CreateWarehouseInput) {
 }
 
 export async function updateWarehouse(id: string, input: UpdateWarehouseInput) {
+  await requireActionPermission("inventory.adjust");
   const parsed = updateWarehouseSchema.parse(input);
   const { supabase, orgId } = await getCtx();
 
@@ -112,6 +113,7 @@ export async function updateWarehouse(id: string, input: UpdateWarehouseInput) {
 }
 
 export async function deleteWarehouse(id: string) {
+  await requireActionPermission("inventory.adjust");
   const { supabase, orgId } = await getCtx();
 
   // Check for existing balances
@@ -149,6 +151,7 @@ export async function deleteWarehouse(id: string) {
 // ============================================================================
 
 export async function getInventoryBalances(warehouseId?: string) {
+  await requireActionPermission("inventory.view");
   const admin = createAdminClient();
   if (!admin) return [];
   const activeData = await getOrgFromHeader();
@@ -157,12 +160,14 @@ export async function getInventoryBalances(warehouseId?: string) {
 
   let query = admin
     .from("inventory_balances")
-    .select(`
+    .select(
+      `
       *,
       product:products(id, name, sku, unit, track_inventory, minimum_stock),
       variant:product_variants(id, name, sku),
       warehouse:warehouses(id, name, code)
-    `)
+    `,
+    )
     .eq("organization_id", orgId)
     .order("updated_at", { ascending: false });
 
@@ -170,13 +175,22 @@ export async function getInventoryBalances(warehouseId?: string) {
     query = query.eq("warehouse_id", warehouseId);
   }
 
-  const { data, error } = await query;
+  const { data, error } = await queryAll(query.order("id"));
   if (error) throw error;
-  return (data ?? []) as unknown as Array<InventoryBalance & {
-    product: { id: string; name: string; sku: string | null; unit: string; track_inventory: boolean; minimum_stock: number };
-    variant: { id: string; name: string; sku: string | null } | null;
-    warehouse: { id: string; name: string; code: string };
-  }>;
+  return (data ?? []) as unknown as Array<
+    InventoryBalance & {
+      product: {
+        id: string;
+        name: string;
+        sku: string | null;
+        unit: string;
+        track_inventory: boolean;
+        minimum_stock: number;
+      };
+      variant: { id: string; name: string; sku: string | null } | null;
+      warehouse: { id: string; name: string; code: string };
+    }
+  >;
 }
 
 // ============================================================================
@@ -184,6 +198,7 @@ export async function getInventoryBalances(warehouseId?: string) {
 // ============================================================================
 
 export async function recordStockEntry(input: StockEntryInput) {
+  await requireActionPermission("inventory.adjust");
   const parsed = stockEntrySchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
 
@@ -197,7 +212,7 @@ export async function recordStockEntry(input: StockEntryInput) {
   if (!product) throw new Error("Produto não encontrado");
   if (!product.track_inventory) throw new Error("Este produto não possui controle de estoque");
 
-  const { error } = await supabase.rpc("adjust_inventory", {
+  const { error } = await tenantRpc("adjust_inventory", {
     p_org_id: orgId,
     p_warehouse_id: parsed.warehouse_id,
     p_product_id: parsed.product_id,
@@ -218,6 +233,7 @@ export async function recordStockEntry(input: StockEntryInput) {
 }
 
 export async function recordStockExit(input: StockExitInput) {
+  await requireActionPermission("inventory.adjust");
   const parsed = stockExitSchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
 
@@ -237,17 +253,19 @@ export async function recordStockExit(input: StockExitInput) {
     .eq("warehouse_id", parsed.warehouse_id)
     .eq("product_id", parsed.product_id)
     .eq("organization_id", orgId)
-    .is("variant_id", parsed.variant_id ?? undefined)
+    .filter("variant_id", parsed.variant_id ? "eq" : "is", parsed.variant_id ?? null)
     .maybeSingle();
 
   const available = balance
     ? Number(balance.quantity_on_hand) - Number(balance.quantity_reserved)
     : 0;
   if (available < parsed.quantity) {
-    throw new Error(`Estoque insuficiente. Disponível: ${available}, Solicitado: ${parsed.quantity}`);
+    throw new Error(
+      `Estoque insuficiente. Disponível: ${available}, Solicitado: ${parsed.quantity}`,
+    );
   }
 
-  const { error } = await supabase.rpc("adjust_inventory", {
+  const { error } = await tenantRpc("adjust_inventory", {
     p_org_id: orgId,
     p_warehouse_id: parsed.warehouse_id,
     p_product_id: parsed.product_id,
@@ -268,6 +286,7 @@ export async function recordStockExit(input: StockExitInput) {
 }
 
 export async function recordStockAdjustment(input: StockAdjustmentInput) {
+  await requireActionPermission("inventory.adjust");
   const parsed = stockAdjustmentSchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
 
@@ -278,7 +297,7 @@ export async function recordStockAdjustment(input: StockAdjustmentInput) {
     .eq("warehouse_id", parsed.warehouse_id)
     .eq("product_id", parsed.product_id)
     .eq("organization_id", orgId)
-    .is("variant_id", parsed.variant_id ?? undefined)
+    .filter("variant_id", parsed.variant_id ? "eq" : "is", parsed.variant_id ?? null)
     .maybeSingle();
 
   const currentOnHand = balance ? Number(balance.quantity_on_hand) : 0;
@@ -288,7 +307,7 @@ export async function recordStockAdjustment(input: StockAdjustmentInput) {
 
   const movementType = delta > 0 ? "adjustment_in" : "adjustment_out";
 
-  const { error } = await supabase.rpc("adjust_inventory", {
+  const { error } = await tenantRpc("adjust_inventory", {
     p_org_id: orgId,
     p_warehouse_id: parsed.warehouse_id,
     p_product_id: parsed.product_id,
@@ -309,6 +328,7 @@ export async function recordStockAdjustment(input: StockAdjustmentInput) {
 }
 
 export async function transferStock(input: StockTransferInput) {
+  await requireActionPermission("inventory.transfer");
   const parsed = stockTransferSchema.parse(input);
   const { supabase, userId, orgId } = await getCtx();
 
@@ -323,18 +343,20 @@ export async function transferStock(input: StockTransferInput) {
     .eq("warehouse_id", parsed.source_warehouse_id)
     .eq("product_id", parsed.product_id)
     .eq("organization_id", orgId)
-    .is("variant_id", parsed.variant_id ?? undefined)
+    .filter("variant_id", parsed.variant_id ? "eq" : "is", parsed.variant_id ?? null)
     .maybeSingle();
 
   const available = balance
     ? Number(balance.quantity_on_hand) - Number(balance.quantity_reserved)
     : 0;
   if (available < parsed.quantity) {
-    throw new Error(`Estoque insuficiente na origem. Disponível: ${available}, Solicitado: ${parsed.quantity}`);
+    throw new Error(
+      `Estoque insuficiente na origem. Disponível: ${available}, Solicitado: ${parsed.quantity}`,
+    );
   }
 
   // Exit from source
-  const { error: exitErr } = await supabase.rpc("adjust_inventory", {
+  const { error: exitErr } = await tenantRpc("adjust_inventory", {
     p_org_id: orgId,
     p_warehouse_id: parsed.source_warehouse_id,
     p_product_id: parsed.product_id,
@@ -349,7 +371,7 @@ export async function transferStock(input: StockTransferInput) {
   if (exitErr) throw exitErr;
 
   // Entry at destination
-  const { error: entryErr } = await supabase.rpc("adjust_inventory", {
+  const { error: entryErr } = await tenantRpc("adjust_inventory", {
     p_org_id: orgId,
     p_warehouse_id: parsed.destination_warehouse_id,
     p_product_id: parsed.product_id,
@@ -380,6 +402,7 @@ export async function getInventoryMovements(params?: {
   page?: number;
   perPage?: number;
 }) {
+  await requireActionPermission("inventory.view");
   const admin = createAdminClient();
   if (!admin) return { movements: [] as unknown as MovementWithDetails[], total: 0 };
   const activeData = await getOrgFromHeader();
@@ -398,7 +421,7 @@ export async function getInventoryMovements(params?: {
       variant:product_variants(id, name),
       warehouse:warehouses(id, name, code),
       creator:profiles(id, full_name)`,
-      { count: "exact" }
+      { count: "exact" },
     )
     .eq("organization_id", orgId)
     .order("created_at", { ascending: false })
@@ -411,7 +434,7 @@ export async function getInventoryMovements(params?: {
     query = query.eq("warehouse_id", params.warehouse_id);
   }
   if (params?.movement_type && params.movement_type !== "all") {
-    query = query.eq("movement_type", params.movement_type);
+    query = query.filter("movement_type", "eq", params.movement_type);
   }
 
   const { data, error, count } = await query;
@@ -424,27 +447,34 @@ export async function getInventoryMovements(params?: {
 // ============================================================================
 
 export async function getInventoryAlerts(): Promise<InventoryAlert[]> {
+  await requireActionPermission("inventory.view");
   const admin = createAdminClient();
   if (!admin) return [];
   const activeData = await getOrgFromHeader();
   if (!activeData) return [];
   const orgId = activeData.org.id;
 
-  const { data: products } = await admin
-    .from("products")
-    .select("id, name, sku, minimum_stock, variants:product_variants(id, name, minimum_stock)")
-    .eq("organization_id", orgId)
-    .eq("is_active", true)
-    .eq("track_inventory", true);
+  const { data: products } = await queryAll(
+    admin
+      .from("products")
+      .select("id, name, sku, minimum_stock, variants:product_variants(id, name, minimum_stock)")
+      .eq("organization_id", orgId)
+      .eq("is_active", true)
+      .eq("track_inventory", true)
+      .order("id"),
+  );
 
   if (!products || products.length === 0) return [];
 
   const productIds = products.map((p) => p.id);
-  const { data: balances } = await admin
-    .from("inventory_balances")
-    .select("*, warehouse:warehouses(id, name)")
-    .in("product_id", productIds)
-    .eq("organization_id", orgId);
+  const { data: balances } = await queryAll(
+    admin
+      .from("inventory_balances")
+      .select("*, warehouse:warehouses(id, name)")
+      .in("product_id", productIds)
+      .eq("organization_id", orgId)
+      .order("id"),
+  );
 
   const alerts: InventoryAlert[] = [];
 
@@ -506,8 +536,9 @@ export async function getInventoryAlerts(): Promise<InventoryAlert[]> {
 // ============================================================================
 
 export async function getInventoryStats(orgId: string): Promise<InventoryStats> {
+  await requireActionPermission("inventory.view");
   const supabase = createAdminClient();
-  if (!supabase) return null as any;
+  if (!supabase) throw new Error("Configuração indisponível");
 
   const { count: warehouseCount } = await supabase
     .from("warehouses")
@@ -523,11 +554,14 @@ export async function getInventoryStats(orgId: string): Promise<InventoryStats> 
     .eq("organization_id", orgId)
     .gte("created_at", monthStart);
 
-  const { data: reservations } = await supabase
-    .from("stock_reservations")
-    .select("quantity, product_id")
-    .eq("organization_id", orgId)
-    .eq("status", "active");
+  const { data: reservations } = await queryAll(
+    supabase
+      .from("stock_reservations")
+      .select("quantity, product_id")
+      .eq("organization_id", orgId)
+      .eq("status", "active")
+      .order("id"),
+  );
 
   const totalReserved = (reservations ?? []).reduce((sum, r) => sum + Number(r.quantity), 0);
   const itemsWithReservations = new Set((reservations ?? []).map((r) => r.product_id)).size;

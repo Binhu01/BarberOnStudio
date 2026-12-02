@@ -1,20 +1,8 @@
 // This page uses dynamic server data
 
 import Link from "next/link";
-import {
-  Warehouse,
-  Package,
-  AlertTriangle,
-  ArrowLeftRight,
-  TrendingUp,
-  Box,
-} from "lucide-react";
-import {
-  getInventoryBalances,
-  getInventoryAlerts,
-  getInventoryStats,
-  getWarehouses,
-} from "./actions";
+import { Warehouse, Package, AlertTriangle, ArrowLeftRight, TrendingUp, Box } from "lucide-react";
+import { getInventoryBalances, getInventoryAlerts, getInventoryStats } from "./actions";
 import { getOrgFromHeader } from "@/lib/organizations";
 
 export default async function EstoquePage() {

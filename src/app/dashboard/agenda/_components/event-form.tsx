@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -133,7 +134,10 @@ export function EventForm({ members, services = [], customers = [] }: EventFormP
 
           {/* Service */}
           <div>
-            <label htmlFor="barber_service_id" className="block text-sm font-medium text-barber-white">
+            <label
+              htmlFor="barber_service_id"
+              className="block text-sm font-medium text-barber-white"
+            >
               Serviço
             </label>
             <select
@@ -152,7 +156,10 @@ export function EventForm({ members, services = [], customers = [] }: EventFormP
 
           {/* Barber */}
           <div>
-            <label htmlFor="assigned_barber_id" className="block text-sm font-medium text-barber-white">
+            <label
+              htmlFor="assigned_barber_id"
+              className="block text-sm font-medium text-barber-white"
+            >
               Profissional
             </label>
             <select
@@ -182,7 +189,8 @@ export function EventForm({ members, services = [], customers = [] }: EventFormP
               <option value="">Cliente não cadastrado</option>
               {customers.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.full_name}{c.phone ? ` — ${c.phone}` : ""}
+                  {c.full_name}
+                  {c.phone ? ` — ${c.phone}` : ""}
                 </option>
               ))}
             </select>
@@ -245,12 +253,12 @@ export function EventForm({ members, services = [], customers = [] }: EventFormP
         >
           {submitting ? "Salvando..." : "Criar agendamento"}
         </button>
-        <a
+        <Link
           href="/dashboard/agenda"
           className="inline-flex items-center gap-1.5 rounded-lg border border-barber-border bg-barber-graphite px-6 py-2.5 text-sm font-medium text-barber-white transition-colors hover:bg-barber-dark"
         >
           Cancelar
-        </a>
+        </Link>
       </div>
     </form>
   );

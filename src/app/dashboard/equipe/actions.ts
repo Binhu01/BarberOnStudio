@@ -1,10 +1,12 @@
 "use server";
+import { tenantRpc } from "@/lib/tenant-rpc";
 
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getOrgFromHeader } from "@/lib/organizations";
-import { getUserIdFromHeader } from "@/lib/auth-user";
-import { requirePermission, canManageRole } from "@/lib/permissions";
+import { firstRelation } from "@/lib/relations";
+import { queryAll } from "@/lib/query-all";
+import { dateFilterStart, dateFilterEnd } from "@/lib/business-date";
+import { getOrganizationTimeZone } from "@/lib/organizations";
+import { requireOrganizationPermission, checkPermission, canManageRole } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import type { UserRole } from "@/types/database";
 import type {
@@ -16,7 +18,6 @@ import type {
   AuditLog,
   ApprovalRequestWithDetails,
   RoleWithMemberCount,
-  EffectivePermissions,
   MemberFilters,
   AuditFilters,
 } from "@/types/team";
@@ -43,12 +44,14 @@ import {
   type VoteOnApprovalInput,
 } from "./schemas";
 
-async function getCtx() {
-  const userId = await getUserIdFromHeader();
-  const activeData = await getOrgFromHeader();
-  if (!activeData) throw new Error("Nenhuma organização ativa");
-  const supabase = requireAdminClient();
-  return { supabase, userId, orgId: activeData.org.id, membership: activeData.org.membership };
+async function getCtx(permission = "team.view") {
+  const org = await requireOrganizationPermission(permission);
+  return {
+    supabase: requireAdminClient(),
+    userId: org.membership.user_id,
+    orgId: org.id,
+    membership: org.membership,
+  };
 }
 
 function reval() {
@@ -60,20 +63,36 @@ function reval() {
 // ============================================================
 
 export async function getTeamDashboard(): Promise<TeamDashboardStats> {
-  const supabase = createAdminClient();
-  if (!supabase) return { total_active_members: 0, pending_invitations: 0, owner_count: 0, admin_count: 0, manager_count: 0, employee_count: 0, department_count: 0, recent_activities: [] };
+  const { supabase, orgId } = await getCtx("team.view");
 
-  const activeData = await getOrgFromHeader();
-  if (!activeData) return { total_active_members: 0, pending_invitations: 0, owner_count: 0, admin_count: 0, manager_count: 0, employee_count: 0, department_count: 0, recent_activities: [] };
-  const orgId = activeData.org.id;
-
+  const canReadAudit = await checkPermission("audit.view");
   const [membersResult, invitesResult, deptsResult, auditResult] = await Promise.all([
-    supabase.from("memberships").select("role, status").eq("organization_id", orgId),
-    supabase.from("invitations").select("id", { count: "exact", head: true }).eq("organization_id", orgId).is("accepted_at", null).is("revoked_at", null),
-    supabase.from("departments").select("id", { count: "exact", head: true }).eq("organization_id", orgId).eq("is_active", true),
-    supabase.from("audit_logs").select("*").eq("organization_id", orgId).order("created_at", { ascending: false }).limit(10),
+    queryAll(
+      supabase.from("memberships").select("role, status").eq("organization_id", orgId).order("id"),
+    ),
+    supabase
+      .from("invitations")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .is("accepted_at", null)
+      .is("revoked_at", null),
+    supabase
+      .from("departments")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .eq("is_active", true),
+    canReadAudit
+      ? supabase
+          .from("audit_logs")
+          .select("*")
+          .eq("organization_id", orgId)
+          .order("created_at", { ascending: false })
+          .limit(10)
+      : Promise.resolve({ data: [], error: null }),
   ]);
 
+  for (const result of [membersResult, invitesResult, deptsResult, auditResult])
+    if (result.error) throw result.error;
   const members = membersResult.data ?? [];
   const activeMembers = members.filter((m) => m.status === "active");
 
@@ -94,104 +113,30 @@ export async function getTeamDashboard(): Promise<TeamDashboardStats> {
 // ============================================================
 
 export async function getMembers(filters?: MemberFilters) {
-  const supabase = createAdminClient();
-  if (!supabase) return { members: [], total: 0 };
-
-  const activeData = await getOrgFromHeader();
-  if (!activeData) return { members: [], total: 0 };
-  const orgId = activeData.org.id;
-
-  const page = filters?.page ?? 1;
-  const perPage = filters?.perPage ?? 20;
-  const from = (page - 1) * perPage;
-  const to = from + perPage - 1;
-
-  let query = supabase
-    .from("memberships")
-    .select(`
-      id,
-      user_id,
-      role,
-      status,
-      created_at,
-      profiles!inner(id, full_name, email, avatar_url),
-      employee_profiles(id, department_id, job_title, professional_phone, start_date, notes, departments(id, name))
-    `, { count: "exact" })
-    .eq("organization_id", orgId)
-    .order("created_at", { ascending: false })
-    .range(from, to);
-
-  if (filters?.status) query = query.eq("status", filters.status);
-  if (filters?.role) query = query.eq("role", filters.role);
-
-  const { data, error, count } = await query;
+  const { orgId, userId } = await getCtx("team.view");
+  const { data, error } = await tenantRpc("search_team_members", {
+    p_org_id: orgId,
+    p_user_id: userId,
+    p_search: filters?.search?.trim() || null,
+    p_role: filters?.role || null,
+    p_status: filters?.status || null,
+    p_department_id: filters?.department_id || null,
+    p_page: Number.isSafeInteger(filters?.page) ? Math.max(1, filters!.page!) : 1,
+    p_per_page: Number.isSafeInteger(filters?.perPage)
+      ? Math.min(100, Math.max(1, filters!.perPage!))
+      : 20,
+  });
   if (error) throw error;
-
-  // Apply search and department filter client-side (Supabase doesn't support nested filtering well)
-  let results = (data ?? []) as unknown as Array<{
-    id: string;
-    user_id: string;
-    role: string;
-    status: string;
-    created_at: string;
-    profiles: { id: string; full_name: string | null; email: string; avatar_url: string | null };
-    employee_profiles: Array<{
-      id: string;
-      department_id: string | null;
-      job_title: string | null;
-      professional_phone: string | null;
-      start_date: string | null;
-      notes: string | null;
-      departments: { id: string; name: string } | null;
-    }>;
-  }>;
-
-  if (filters?.search) {
-    const s = filters.search.toLowerCase();
-    results = results.filter(
-      (r) =>
-        r.profiles.full_name?.toLowerCase().includes(s) ||
-        r.profiles.email.toLowerCase().includes(s)
-    );
-  }
-
-  if (filters?.department_id) {
-    results = results.filter(
-      (r) => r.employee_profiles?.[0]?.department_id === filters.department_id
-    );
-  }
-
-  const members: MemberWithDetails[] = results.map((r) => ({
-    membership_id: r.id,
-    user_id: r.user_id,
-    full_name: r.profiles.full_name,
-    email: r.profiles.email,
-    avatar_url: r.profiles.avatar_url,
-    role: r.role as UserRole,
-    status: r.status as "active" | "suspended",
-    joined_at: r.created_at,
-    department_id: r.employee_profiles?.[0]?.department_id ?? null,
-    department_name: r.employee_profiles?.[0]?.departments?.name ?? null,
-    job_title: r.employee_profiles?.[0]?.job_title ?? null,
-    professional_phone: r.employee_profiles?.[0]?.professional_phone ?? null,
-    start_date: r.employee_profiles?.[0]?.start_date ?? null,
-    notes: r.employee_profiles?.[0]?.notes ?? null,
-  }));
-
-  return { members, total: count ?? 0 };
+  if (!data) throw new Error("Não foi possível consultar a equipe");
+  return data as unknown as { members: MemberWithDetails[]; total: number };
 }
 
 export async function getMemberById(membershipId: string) {
-  const supabase = createAdminClient();
-  if (!supabase) return null;
-
-  const activeData = await getOrgFromHeader();
-  if (!activeData) return null;
-  const orgId = activeData.org.id;
-
+  const { supabase, orgId } = await getCtx("team.view");
   const { data, error } = await supabase
     .from("memberships")
-    .select(`
+    .select(
+      `
       id,
       user_id,
       role,
@@ -199,7 +144,8 @@ export async function getMemberById(membershipId: string) {
       created_at,
       profiles!inner(id, full_name, email, avatar_url),
       employee_profiles(id, department_id, job_title, professional_phone, start_date, notes, departments(id, name))
-    `)
+    `,
+    )
     .eq("id", membershipId)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -207,48 +153,30 @@ export async function getMemberById(membershipId: string) {
   if (error) throw error;
   if (!data) return null;
 
-  const r = data as unknown as {
-    id: string;
-    user_id: string;
-    role: string;
-    status: string;
-    created_at: string;
-    profiles: { id: string; full_name: string | null; email: string; avatar_url: string | null };
-    employee_profiles: Array<{
-      id: string;
-      department_id: string | null;
-      job_title: string | null;
-      professional_phone: string | null;
-      start_date: string | null;
-      notes: string | null;
-      departments: { id: string; name: string } | null;
-    }>;
-  };
-
-  const member: MemberWithDetails = {
-    membership_id: r.id,
-    user_id: r.user_id,
-    full_name: r.profiles.full_name,
-    email: r.profiles.email,
-    avatar_url: r.profiles.avatar_url,
-    role: r.role as UserRole,
-    status: r.status as "active" | "suspended",
-    joined_at: r.created_at,
-    department_id: r.employee_profiles?.[0]?.department_id ?? null,
-    department_name: r.employee_profiles?.[0]?.departments?.name ?? null,
-    job_title: r.employee_profiles?.[0]?.job_title ?? null,
-    professional_phone: r.employee_profiles?.[0]?.professional_phone ?? null,
-    start_date: r.employee_profiles?.[0]?.start_date ?? null,
-    notes: r.employee_profiles?.[0]?.notes ?? null,
-  };
-
-  return member;
+  const profile = firstRelation(data.profiles);
+  const employee = firstRelation(data.employee_profiles);
+  if (!profile) throw new Error("Perfil do membro não encontrado");
+  return {
+    membership_id: data.id,
+    user_id: data.user_id,
+    full_name: profile.full_name,
+    email: profile.email,
+    avatar_url: profile.avatar_url,
+    role: data.role as UserRole,
+    status: data.status as "active" | "suspended",
+    joined_at: data.created_at,
+    department_id: employee?.department_id ?? null,
+    department_name: firstRelation(employee?.departments)?.name ?? null,
+    job_title: employee?.job_title ?? null,
+    professional_phone: employee?.professional_phone ?? null,
+    start_date: employee?.start_date ?? null,
+    notes: employee?.notes ?? null,
+  } satisfies MemberWithDetails;
 }
 
 export async function updateMemberProfile(membershipId: string, input: UpdateMemberProfileInput) {
   const parsed = updateMemberProfileSchema.parse(input);
-  const { supabase, userId, orgId } = await getCtx();
-  await requirePermission("team.edit_profile");
+  const { supabase, userId, orgId } = await getCtx("team.edit_profile");
 
   // Verify membership belongs to this org
   const { data: mem } = await supabase
@@ -260,19 +188,22 @@ export async function updateMemberProfile(membershipId: string, input: UpdateMem
   if (!mem) throw new Error("Membro não encontrado");
 
   // Upsert employee_profile
-  const { error } = await supabase.from("employee_profiles").upsert({
-    organization_id: orgId,
-    membership_id: membershipId,
-    job_title: parsed.job_title ?? null,
-    department_id: parsed.department_id ?? null,
-    professional_phone: parsed.professional_phone ?? null,
-    start_date: parsed.start_date ?? null,
-    notes: parsed.notes ?? null,
-  }, { onConflict: "membership_id" });
+  const { error } = await supabase.from("employee_profiles").upsert(
+    {
+      organization_id: orgId,
+      membership_id: membershipId,
+      job_title: parsed.job_title ?? null,
+      department_id: parsed.department_id ?? null,
+      professional_phone: parsed.professional_phone ?? null,
+      start_date: parsed.start_date ?? null,
+      notes: parsed.notes ?? null,
+    },
+    { onConflict: "membership_id" },
+  );
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: orgId,
     p_actor: userId,
     p_action: "member_profile_updated",
@@ -287,8 +218,7 @@ export async function updateMemberProfile(membershipId: string, input: UpdateMem
 
 export async function updateMemberRole(membershipId: string, input: UpdateMemberRoleInput) {
   const parsed = updateMemberRoleSchema.parse(input);
-  const { supabase, userId, orgId, membership } = await getCtx();
-  await requirePermission("team.edit_role");
+  const { supabase, userId, orgId, membership } = await getCtx("team.edit_role");
 
   // Get target member
   const { data: target } = await supabase
@@ -309,7 +239,9 @@ export async function updateMemberRole(membershipId: string, input: UpdateMember
 
   // If promoting to OWNER, requires approval flow
   if (parsed.role === "OWNER" && target.role !== "OWNER") {
-    throw new Error("Promoção para Proprietário requer aprovação. Use a funcionalidade de aprovações.");
+    throw new Error(
+      "Promoção para Proprietário requer aprovação. Use a funcionalidade de aprovações.",
+    );
   }
 
   // Cannot change OWNER role through this endpoint
@@ -324,7 +256,7 @@ export async function updateMemberRole(membershipId: string, input: UpdateMember
     .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: orgId,
     p_actor: userId,
     p_action: "member_role_changed",
@@ -339,8 +271,7 @@ export async function updateMemberRole(membershipId: string, input: UpdateMember
 }
 
 export async function suspendMember(membershipId: string) {
-  const { supabase, userId, orgId, membership } = await getCtx();
-  await requirePermission("team.suspend");
+  const { supabase, userId, orgId, membership } = await getCtx("team.suspend");
 
   const { data: target } = await supabase
     .from("memberships")
@@ -349,16 +280,19 @@ export async function suspendMember(membershipId: string) {
     .eq("organization_id", orgId)
     .maybeSingle();
   if (!target) throw new Error("Membro não encontrado");
+  if (!canManageRole(membership.role, target.role))
+    throw new Error("Você não tem autoridade para suspender este membro");
   if (target.role === "OWNER") throw new Error("Proprietários não podem ser suspensos");
   if (target.id === membership.id) throw new Error("Você não pode suspender a si mesmo");
 
   const { error } = await supabase
     .from("memberships")
     .update({ status: "suspended" })
-    .eq("id", membershipId);
+    .eq("id", membershipId)
+    .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: orgId,
     p_actor: userId,
     p_action: "member_suspended",
@@ -372,9 +306,18 @@ export async function suspendMember(membershipId: string) {
 }
 
 export async function reactivateMember(membershipId: string) {
-  const { supabase, userId, orgId } = await getCtx();
-  await requirePermission("team.suspend");
+  const { supabase, userId, orgId, membership } = await getCtx("team.suspend");
 
+  const { data: target, error: targetError } = await supabase
+    .from("memberships")
+    .select("role")
+    .eq("id", membershipId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (targetError) throw targetError;
+  if (!target) throw new Error("Membro não encontrado");
+  if (!canManageRole(membership.role, target.role))
+    throw new Error("Você não tem autoridade para reativar este membro");
   const { error } = await supabase
     .from("memberships")
     .update({ status: "active" })
@@ -382,7 +325,7 @@ export async function reactivateMember(membershipId: string) {
     .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: orgId,
     p_actor: userId,
     p_action: "member_reactivated",
@@ -396,8 +339,7 @@ export async function reactivateMember(membershipId: string) {
 }
 
 export async function removeMember(membershipId: string) {
-  const { supabase, userId, orgId, membership } = await getCtx();
-  await requirePermission("team.remove");
+  const { supabase, userId, orgId, membership } = await getCtx("team.remove");
 
   const { data: target } = await supabase
     .from("memberships")
@@ -406,7 +348,10 @@ export async function removeMember(membershipId: string) {
     .eq("organization_id", orgId)
     .maybeSingle();
   if (!target) throw new Error("Membro não encontrado");
-  if (target.role === "OWNER") throw new Error("Remoção de Proprietário requer aprovação. Use a área de Aprovações.");
+  if (!canManageRole(membership.role, target.role))
+    throw new Error("Você não tem autoridade para remover este membro");
+  if (target.role === "OWNER")
+    throw new Error("Remoção de Proprietário requer aprovação. Use a área de Aprovações.");
   if (target.id === membership.id) throw new Error("Você não pode remover a si mesmo");
 
   // Delete membership (cascades employee_profile)
@@ -417,7 +362,7 @@ export async function removeMember(membershipId: string) {
     .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: orgId,
     p_actor: userId,
     p_action: "member_removed",
@@ -436,23 +381,18 @@ export async function removeMember(membershipId: string) {
 // ============================================================
 
 export async function getDepartments() {
-  const supabase = createAdminClient();
-  if (!supabase) return [];
+  const { supabase, orgId } = await getCtx("departments.view");
 
-  const activeData = await getOrgFromHeader();
-  if (!activeData) return [];
-  const orgId = activeData.org.id;
+  const { data } = await queryAll(
+    supabase
+      .from("departments")
+      .select("*, employee_profiles(count)")
+      .eq("organization_id", orgId)
+      .order("name")
+      .order("id"),
+  );
 
-  const { data, error } = await supabase
-    .from("departments")
-    .select("*, employee_profiles(count)")
-    .eq("organization_id", orgId)
-    .order("name");
-
-  if (error) throw error;
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (data ?? []).map((d: any) => ({
+  return (data ?? []).map((d) => ({
     ...d,
     member_count: d.employee_profiles?.[0]?.count ?? 0,
   })) as (Department & { member_count: number })[];
@@ -460,8 +400,7 @@ export async function getDepartments() {
 
 export async function createDepartment(input: CreateDepartmentInput) {
   const parsed = createDepartmentSchema.parse(input);
-  const { supabase, userId, orgId } = await getCtx();
-  await requirePermission("departments.manage");
+  const { supabase, userId, orgId } = await getCtx("departments.manage");
 
   const { data, error } = await supabase
     .from("departments")
@@ -470,7 +409,7 @@ export async function createDepartment(input: CreateDepartmentInput) {
     .single();
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: orgId,
     p_actor: userId,
     p_action: "department_created",
@@ -485,8 +424,7 @@ export async function createDepartment(input: CreateDepartmentInput) {
 
 export async function updateDepartment(id: string, input: UpdateDepartmentInput) {
   const parsed = updateDepartmentSchema.parse(input);
-  const { supabase, userId, orgId } = await getCtx();
-  await requirePermission("departments.manage");
+  const { supabase, userId, orgId } = await getCtx("departments.manage");
 
   const { error } = await supabase
     .from("departments")
@@ -495,7 +433,7 @@ export async function updateDepartment(id: string, input: UpdateDepartmentInput)
     .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: orgId,
     p_actor: userId,
     p_action: "department_updated",
@@ -509,8 +447,7 @@ export async function updateDepartment(id: string, input: UpdateDepartmentInput)
 }
 
 export async function archiveDepartment(id: string) {
-  const { supabase, userId, orgId } = await getCtx();
-  await requirePermission("departments.manage");
+  const { supabase, userId, orgId } = await getCtx("departments.manage");
 
   // Check for active members
   const { count } = await supabase
@@ -520,7 +457,9 @@ export async function archiveDepartment(id: string) {
     .eq("organization_id", orgId);
 
   if ((count ?? 0) > 0) {
-    throw new Error("Não é possível arquivar um departamento com membros ativos. Reatribua os membros primeiro.");
+    throw new Error(
+      "Não é possível arquivar um departamento com membros ativos. Reatribua os membros primeiro.",
+    );
   }
 
   const { error } = await supabase
@@ -530,7 +469,7 @@ export async function archiveDepartment(id: string) {
     .eq("organization_id", orgId);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: orgId,
     p_actor: userId,
     p_action: "department_archived",
@@ -548,32 +487,30 @@ export async function archiveDepartment(id: string) {
 // ============================================================
 
 export async function getInvitations(status?: "pending" | "accepted" | "revoked") {
-  const supabase = createAdminClient();
-  if (!supabase) return [];
+  const { supabase, orgId } = await getCtx("team.invite");
 
-  const activeData = await getOrgFromHeader();
-  if (!activeData) return [];
-  const orgId = activeData.org.id;
-
-  let query = supabase
+  const query = supabase
     .from("invitations")
-    .select(`
-      *,
+    .select(
+      `
+      id,organization_id,email,role_id,department_id,job_title,invited_by,expires_at,accepted_at,revoked_at,created_at,
       organization_roles(name),
       departments(name),
       inviter:profiles!invited_by(full_name)
-    `)
+    `,
+    )
     .eq("organization_id", orgId)
     .order("created_at", { ascending: false });
 
-  const { data, error } = await query;
+  const { data, error } = await queryAll(query.order("id"));
   if (error) throw error;
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let results = (data ?? []) as any[];
+  let results = data ?? [];
 
   if (status === "pending") {
-    results = results.filter((i) => !i.accepted_at && !i.revoked_at && new Date(i.expires_at) > new Date());
+    results = results.filter(
+      (i) => !i.accepted_at && !i.revoked_at && new Date(i.expires_at) > new Date(),
+    );
   } else if (status === "accepted") {
     results = results.filter((i) => i.accepted_at);
   } else if (status === "revoked") {
@@ -590,9 +527,10 @@ export async function getInvitations(status?: "pending" | "accepted" | "revoked"
 
 export async function createInvitation(input: CreateInvitationInput) {
   const parsed = createInvitationSchema.parse(input);
-  const { supabase, userId, orgId } = await getCtx();
-  await requirePermission("team.invite");
+  const { supabase, userId, orgId, membership } = await getCtx("team.invite");
 
+  if (!canManageRole(membership.role, parsed.role))
+    throw new Error("Você não pode convidar alguém para esse papel");
   // Check if email already a member
   const { data: existingUser } = await supabase
     .from("profiles")
@@ -660,7 +598,7 @@ export async function createInvitation(input: CreateInvitationInput) {
     .single();
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: orgId,
     p_actor: userId,
     p_action: "invitation_created",
@@ -676,8 +614,7 @@ export async function createInvitation(input: CreateInvitationInput) {
 }
 
 export async function revokeInvitation(invitationId: string) {
-  const { supabase, userId, orgId } = await getCtx();
-  await requirePermission("team.invite");
+  const { supabase, userId, orgId } = await getCtx("team.invite");
 
   const { error } = await supabase
     .from("invitations")
@@ -687,7 +624,7 @@ export async function revokeInvitation(invitationId: string) {
     .is("accepted_at", null);
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: orgId,
     p_actor: userId,
     p_action: "invitation_revoked",
@@ -705,27 +642,27 @@ export async function revokeInvitation(invitationId: string) {
 // ============================================================
 
 export async function getRoles(): Promise<RoleWithMemberCount[]> {
-  const supabase = createAdminClient();
-  if (!supabase) return [];
+  const { supabase, orgId } = await getCtx("roles.view");
 
-  const activeData = await getOrgFromHeader();
-  if (!activeData) return [];
-  const orgId = activeData.org.id;
-
-  const { data: roles, error } = await supabase
-    .from("organization_roles")
-    .select("*")
-    .eq("organization_id", orgId)
-    .order("is_system_role", { ascending: false })
-    .order("name");
-  if (error) throw error;
+  const { data: roles } = await queryAll(
+    supabase
+      .from("organization_roles")
+      .select("*")
+      .eq("organization_id", orgId)
+      .order("is_system_role", { ascending: false })
+      .order("name")
+      .order("id"),
+  );
 
   // Count members per role (system roles match by name, custom by role_id)
-  const { data: memberships } = await supabase
-    .from("memberships")
-    .select("role")
-    .eq("organization_id", orgId)
-    .eq("status", "active");
+  const { data: memberships } = await queryAll(
+    supabase
+      .from("memberships")
+      .select("role")
+      .eq("organization_id", orgId)
+      .eq("status", "active")
+      .order("id"),
+  );
 
   const roleCounts: Record<string, number> = {};
   for (const m of memberships ?? []) {
@@ -739,187 +676,83 @@ export async function getRoles(): Promise<RoleWithMemberCount[]> {
 }
 
 export async function getRolePermissions(roleId: string) {
-  const supabase = createAdminClient();
-  if (!supabase) return [];
+  const { supabase, orgId } = await getCtx("roles.view");
 
-  const activeData = await getOrgFromHeader();
-  if (!activeData) return [];
-  const orgId = activeData.org.id;
-
-  const { data, error } = await supabase
-    .from("role_permissions")
-    .select("permission_id, granted, permissions!inner(permission_key, module, action, description)")
-    .eq("organization_id", orgId)
-    .eq("role_id", roleId);
-  if (error) throw error;
+  const { data } = await queryAll(
+    supabase
+      .from("role_permissions")
+      .select(
+        "permission_id, granted, permissions!inner(permission_key, module, action, description)",
+      )
+      .eq("organization_id", orgId)
+      .eq("role_id", roleId)
+      .order("id"),
+  );
 
   return data ?? [];
 }
 
 export async function createCustomRole(input: CreateCustomRoleInput) {
   const parsed = createCustomRoleSchema.parse(input);
-  const { supabase, userId, orgId } = await getCtx();
-  await requirePermission("roles.manage");
-
-  // Create role
-  const { data: role, error: roleErr } = await supabase
-    .from("organization_roles")
-    .insert({ organization_id: orgId, name: parsed.name, description: parsed.description ?? null, is_system_role: false })
-    .select()
-    .single();
-  if (roleErr) throw roleErr;
-
-  // Assign permissions
-  const { data: perms } = await supabase
-    .from("permissions")
-    .select("id")
-    .in("permission_key", parsed.permissions);
-
-  if (perms && perms.length > 0) {
-    const rolePerms = perms.map((p) => ({
-      organization_id: orgId,
-      role_id: role.id,
-      permission_id: p.id,
-      granted: true,
-    }));
-    const { error: permErr } = await supabase.from("role_permissions").insert(rolePerms);
-    if (permErr) throw permErr;
-  }
-
-  await supabase.rpc("log_audit", {
+  const { orgId, userId } = await getCtx("roles.manage");
+  const { data, error } = await tenantRpc("save_custom_role_permissions", {
     p_org_id: orgId,
-    p_actor: userId,
-    p_action: "custom_role_created",
-    p_module: "team",
-    p_resource_type: "role",
-    p_resource_id: role.id,
+    p_user_id: userId,
+    p_role_id: null,
+    p_name: parsed.name,
+    p_description: parsed.description ?? null,
+    p_keys: parsed.permissions,
   });
-
+  if (error) throw error;
+  if (!data) throw new Error("Papel não criado");
   reval();
-  return { success: true, id: role.id };
+  return { success: true, id: data };
 }
 
 export async function updateRolePermissions(roleId: string, input: UpdateRolePermissionsInput) {
   const parsed = updateRolePermissionsSchema.parse(input);
-  const { supabase, userId, orgId } = await getCtx();
-  await requirePermission("roles.manage");
-
-  // Verify role is not a system role
-  const { data: role } = await supabase
-    .from("organization_roles")
-    .select("is_system_role, name")
-    .eq("id", roleId)
-    .eq("organization_id", orgId)
-    .maybeSingle();
-  if (!role) throw new Error("Papel não encontrado");
-  if (role.is_system_role) throw new Error("Papéis do sistema não podem ser editados");
-
-  // Delete existing permissions
-  await supabase.from("role_permissions").delete().eq("role_id", roleId).eq("organization_id", orgId);
-
-  // Insert new permissions
-  const { data: perms } = await supabase
-    .from("permissions")
-    .select("id")
-    .in("permission_key", parsed.permissions);
-
-  if (perms && perms.length > 0) {
-    const rolePerms = perms.map((p) => ({
-      organization_id: orgId,
-      role_id: roleId,
-      permission_id: p.id,
-      granted: true,
-    }));
-    const { error } = await supabase.from("role_permissions").insert(rolePerms);
-    if (error) throw error;
-  }
-
-  await supabase.rpc("log_audit", {
+  const { orgId, userId } = await getCtx("roles.manage");
+  const { error } = await tenantRpc("save_custom_role_permissions", {
     p_org_id: orgId,
-    p_actor: userId,
-    p_action: "role_permissions_updated",
-    p_module: "team",
-    p_resource_type: "role",
-    p_resource_id: roleId,
+    p_user_id: userId,
+    p_role_id: roleId,
+    p_name: parsed.name ?? null,
+    p_description: parsed.description ?? null,
+    p_keys: parsed.permissions,
   });
-
+  if (error) throw error;
   reval();
   return { success: true };
 }
 
-export async function updateMemberPermissions(membershipId: string, input: UpdateMemberPermissionsInput) {
+export async function deleteCustomRole(roleId: string) {
+  const { supabase, orgId } = await getCtx("roles.manage");
+  const { data, error } = await supabase.from("organization_roles")
+    .delete().eq("id", roleId).eq("organization_id", orgId).eq("is_system_role", false).select("id").maybeSingle();
+  if (error) throw new Error("Não foi possível excluir o cargo. Verifique se ele está em uso.");
+  if (!data) throw new Error("Cargo personalizado não encontrado.");
+  reval();
+}
+
+export async function updateMemberPermissions(
+  membershipId: string,
+  input: UpdateMemberPermissionsInput,
+) {
   const parsed = updateMemberPermissionsSchema.parse(input);
-  const { supabase, userId, orgId } = await getCtx();
-  await requirePermission("roles.manage");
-
-  // Remove existing overrides
-  await supabase
-    .from("membership_permissions")
-    .delete()
-    .eq("membership_id", membershipId)
-    .eq("organization_id", orgId);
-
-  // Insert new overrides
-  if (parsed.overrides.length > 0) {
-    const permKeys = parsed.overrides.map((o) => o.permission_key);
-    const { data: perms } = await supabase
-      .from("permissions")
-      .select("id, permission_key")
-      .in("permission_key", permKeys);
-
-    const permMap = new Map((perms ?? []).map((p) => [p.permission_key, p.id]));
-
-    const inserts = parsed.overrides
-      .filter((o) => permMap.has(o.permission_key))
-      .map((o) => ({
-        organization_id: orgId,
-        membership_id: membershipId,
-        permission_id: permMap.get(o.permission_key)!,
-        effect: o.effect,
-        created_by: userId,
-      }));
-
-    if (inserts.length > 0) {
-      const { error } = await supabase.from("membership_permissions").insert(inserts);
-      if (error) throw error;
-    }
-  }
-
-  await supabase.rpc("log_audit", {
+  const { orgId, userId } = await getCtx("roles.manage");
+  const { error } = await tenantRpc("set_member_permission_overrides", {
     p_org_id: orgId,
-    p_actor: userId,
-    p_action: "member_permissions_updated",
-    p_module: "team",
-    p_resource_type: "membership",
-    p_resource_id: membershipId,
+    p_user_id: userId,
+    p_membership_id: membershipId,
+    p_overrides: parsed.overrides,
   });
-
+  if (error) throw error;
   reval();
   return { success: true };
 }
 
 export async function resetMemberPermissions(membershipId: string) {
-  const { supabase, userId, orgId } = await getCtx();
-  await requirePermission("roles.manage");
-
-  const { error } = await supabase
-    .from("membership_permissions")
-    .delete()
-    .eq("membership_id", membershipId)
-    .eq("organization_id", orgId);
-  if (error) throw error;
-
-  await supabase.rpc("log_audit", {
-    p_org_id: orgId,
-    p_actor: userId,
-    p_action: "member_permissions_reset",
-    p_module: "team",
-    p_resource_type: "membership",
-    p_resource_id: membershipId,
-  });
-
-  reval();
-  return { success: true };
+  return updateMemberPermissions(membershipId, { overrides: [] });
 }
 
 // ============================================================
@@ -927,40 +760,43 @@ export async function resetMemberPermissions(membershipId: string) {
 // ============================================================
 
 export async function getApprovalRequests(status?: string): Promise<ApprovalRequestWithDetails[]> {
-  const supabase = createAdminClient();
-  if (!supabase) return [];
-
-  const activeData = await getOrgFromHeader();
-  if (!activeData) return [];
-  const orgId = activeData.org.id;
+  const { supabase, orgId } = await getCtx("approvals.view");
 
   let query = supabase
     .from("approval_requests")
-    .select(`
+    .select(
+      `
       *,
       requester:profiles!requested_by(full_name),
       target:memberships!target_membership_id(user_id, profiles(full_name)),
       votes:approval_votes(voter_user_id, decision, note, created_at, voter:profiles(full_name))
-    `)
+    `,
+    )
     .eq("organization_id", orgId)
     .order("created_at", { ascending: false });
 
-  if (status) query = query.eq("status", status);
+  if (status) query = query.filter("status", "eq", status);
 
-  const { data, error } = await query;
+  const { data, error } = await queryAll(query.order("id"));
   if (error) throw error;
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (data ?? []).map((r: any) => ({
+  return (data ?? []).map((r) => ({
     ...r,
     requester_name: r.requester?.full_name ?? null,
     target_member_name: r.target?.profiles?.full_name ?? null,
-    votes: (r.votes ?? []).map((v: any) => ({
-      voter_name: v.voter?.full_name ?? null,
-      decision: v.decision,
-      note: v.note,
-      created_at: v.created_at,
-    })),
+    votes: (r.votes ?? []).map(
+      (v: {
+        voter?: { full_name?: string | null };
+        decision: string;
+        note?: string | null;
+        created_at: string;
+      }) => ({
+        voter_name: v.voter?.full_name ?? null,
+        decision: v.decision,
+        note: v.note,
+        created_at: v.created_at,
+      }),
+    ),
   })) as ApprovalRequestWithDetails[];
 }
 
@@ -969,7 +805,8 @@ export async function createApprovalRequest(input: CreateApprovalRequestInput) {
   const { supabase, userId, orgId, membership } = await getCtx();
 
   // Only OWNERs can create approval requests
-  if (membership.role !== "OWNER") throw new Error("Apenas proprietários podem criar solicitações de aprovação");
+  if (membership.role !== "OWNER")
+    throw new Error("Apenas proprietários podem criar solicitações de aprovação");
 
   // Validate target exists
   const { data: target } = await supabase
@@ -984,7 +821,10 @@ export async function createApprovalRequest(input: CreateApprovalRequestInput) {
   if (parsed.request_type === "promote_to_owner" && target.role === "OWNER") {
     throw new Error("Este membro já é proprietário");
   }
-  if ((parsed.request_type === "demote_owner" || parsed.request_type === "remove_owner") && target.role !== "OWNER") {
+  if (
+    (parsed.request_type === "demote_owner" || parsed.request_type === "remove_owner") &&
+    target.role !== "OWNER"
+  ) {
     throw new Error("Este membro não é proprietário");
   }
 
@@ -1013,7 +853,7 @@ export async function createApprovalRequest(input: CreateApprovalRequestInput) {
     .single();
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: orgId,
     p_actor: userId,
     p_action: "approval_request_created",
@@ -1062,7 +902,7 @@ export async function voteOnApproval(requestId: string, input: VoteOnApprovalInp
   });
   if (voteErr) throw voteErr;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: orgId,
     p_actor: userId,
     p_action: `approval_${parsed.decision}d`,
@@ -1072,7 +912,7 @@ export async function voteOnApproval(requestId: string, input: VoteOnApprovalInp
   });
 
   // Try to resolve
-  await supabase.rpc("resolve_approval", { p_request_id: requestId });
+  await tenantRpc("resolve_approval", { p_request_id: requestId });
 
   reval();
   return { success: true };
@@ -1081,7 +921,8 @@ export async function voteOnApproval(requestId: string, input: VoteOnApprovalInp
 export async function cancelApprovalRequest(requestId: string) {
   const { supabase, userId, orgId, membership } = await getCtx();
 
-  if (membership.role !== "OWNER") throw new Error("Apenas proprietários podem cancelar solicitações");
+  if (membership.role !== "OWNER")
+    throw new Error("Apenas proprietários podem cancelar solicitações");
 
   const { error } = await supabase
     .from("approval_requests")
@@ -1091,7 +932,7 @@ export async function cancelApprovalRequest(requestId: string) {
     .eq("status", "pending");
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: orgId,
     p_actor: userId,
     p_action: "approval_cancelled",
@@ -1109,13 +950,7 @@ export async function cancelApprovalRequest(requestId: string) {
 // ============================================================
 
 export async function getAuditLogs(filters?: AuditFilters) {
-  const supabase = createAdminClient();
-  if (!supabase) return { logs: [], total: 0 };
-
-  const activeData = await getOrgFromHeader();
-  if (!activeData) return { logs: [], total: 0 };
-  const orgId = activeData.org.id;
-  await requirePermission("audit.view");
+  const { supabase, orgId } = await getCtx("audit.view");
 
   const page = filters?.page ?? 1;
   const perPage = filters?.perPage ?? 20;
@@ -1132,29 +967,38 @@ export async function getAuditLogs(filters?: AuditFilters) {
   if (filters?.user_id) query = query.eq("actor_user_id", filters.user_id);
   if (filters?.module) query = query.eq("module", filters.module);
   if (filters?.action) query = query.eq("action", filters.action);
-  if (filters?.date_from) query = query.gte("created_at", filters.date_from);
-  if (filters?.date_to) query = query.lte("created_at", filters.date_to);
+  const zone = await getOrganizationTimeZone();
+  if (filters?.date_from) query = query.gte("created_at", dateFilterStart(filters.date_from, zone));
+  if (filters?.date_to) query = query.lt("created_at", dateFilterEnd(filters.date_to, zone));
 
   const { data, error, count } = await query;
   if (error) throw error;
 
-  return { logs: (data ?? []) as (AuditLog & { actor?: { full_name: string | null; email: string } })[], total: count ?? 0 };
+  return {
+    logs: (data ?? []) as (AuditLog & { actor?: { full_name: string | null; email: string } })[],
+    total: count ?? 0,
+  };
 }
 
 // ============================================================
 // PERMISSIONS CATALOG (for UI)
 // ============================================================
 
-export async function getPermissionsCatalog(): Promise<Record<string, { key: string; label: string }[]>> {
+export async function getPermissionsCatalog(): Promise<
+  Record<string, { key: string; label: string }[]>
+> {
+  await getCtx("roles.view");
   const supabase = createAdminClient();
   if (!supabase) return {};
 
-  const { data, error } = await supabase
-    .from("permissions")
-    .select("permission_key, module, description")
-    .order("module")
-    .order("action");
-  if (error) throw error;
+  const { data } = await queryAll(
+    supabase
+      .from("permissions")
+      .select("permission_key, module, description")
+      .order("module")
+      .order("action")
+      .order("id"),
+  );
 
   const grouped: Record<string, { key: string; label: string }[]> = {};
   for (const p of data ?? []) {

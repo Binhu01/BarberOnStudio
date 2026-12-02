@@ -1,6 +1,14 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import type { TableUpdate } from "@/types/database";
+
+import { requirePermission as requireActionPermission } from "@/lib/permissions";
+
+import { tenantRpc } from "@/lib/tenant-rpc";
+import { databaseJson } from "@/lib/database-json";
 
 import { createClient } from "@/lib/supabase/server";
+import { requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { revalidatePath } from "next/cache";
 import type { OrderWithDetails, OrderStatusHistoryEntry } from "@/types/sales";
@@ -14,24 +22,22 @@ import {
 
 async function getCtx() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
   if (!user) throw new Error("Não autenticado");
   const activeData = await getOrgFromHeader();
   if (!activeData) throw new Error("Nenhuma organização ativa");
   return { supabase, user, orgId: activeData.org.id };
 }
 
-function calcTotals(items: { quantity: number; unit_price: number; discount: number }[]) {
-  let subtotal = 0;
-  let totalDiscount = 0;
-  for (const item of items) {
-    subtotal += item.quantity * item.unit_price;
-    totalDiscount += item.discount;
-  }
-  return { subtotal, discount: totalDiscount, tax: 0, total: subtotal - totalDiscount };
-}
-
-export async function getOrders(params?: { search?: string; status?: string; page?: number; perPage?: number }) {
+export async function getOrders(params?: {
+  search?: string;
+  status?: string;
+  page?: number;
+  perPage?: number;
+}) {
+  await requireActionPermission("orders.view");
   const { supabase, orgId } = await getCtx();
   const page = params?.page ?? 1;
   const perPage = params?.perPage ?? 20;
@@ -40,12 +46,16 @@ export async function getOrders(params?: { search?: string; status?: string; pag
 
   let query = supabase
     .from("orders")
-    .select(`*, customer:customers!inner(id, name, email), channel:sales_channels(id, name), creator:profiles!inner(id, full_name), items:order_items(*)`, { count: "exact" })
+    .select(
+      `*, customer:customers!inner(id, name, email), channel:sales_channels(id, name), creator:profiles!inner(id, full_name), items:order_items(*)`,
+      { count: "exact" },
+    )
     .eq("organization_id", orgId)
     .order("issued_at", { ascending: false })
     .range(from, to);
 
-  if (params?.status && params.status !== "all") query = query.eq("status", params.status);
+  if (params?.status && params.status !== "all")
+    query = query.filter("status", "eq", params.status);
   if (params?.search) query = query.or(`document_number.ilike.%${params.search}%`);
 
   const { data, error, count } = await query;
@@ -54,174 +64,83 @@ export async function getOrders(params?: { search?: string; status?: string; pag
 }
 
 export async function getOrderById(id: string) {
+  await requireActionPermission("orders.view");
   const { supabase, orgId } = await getCtx();
   const { data, error } = await supabase
     .from("orders")
-    .select(`*, customer:customers!inner(id, name, email), channel:sales_channels(id, name), creator:profiles!inner(id, full_name), items:order_items(*)`)
-    .eq("id", id).eq("organization_id", orgId).single();
-  if (error) { if (error.code === "PGRST116") return null; throw error; }
+    .select(
+      `*, customer:customers!inner(id, name, email), channel:sales_channels(id, name), creator:profiles!inner(id, full_name), items:order_items(*)`,
+    )
+    .eq("id", id)
+    .eq("organization_id", orgId)
+    .single();
+  if (error) {
+    if (error.code === "PGRST116") return null;
+    throw error;
+  }
   return data as unknown as OrderWithDetails;
 }
 
 export async function createOrder(input: CreateOrderInput) {
+  await requireActionPermission("orders.create");
   const parsed = createOrderSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
-  const { data: docNum, error: docErr } = await supabase.rpc("next_document_number", { p_org_id: orgId, p_type: "order" });
-  if (docErr) throw docErr;
-  const totals = calcTotals(parsed.items);
-
-  const { data: order, error: orderErr } = await supabase.from("orders").insert({
-    organization_id: orgId, customer_id: parsed.customer_id, channel_id: parsed.channel_id ?? null,
-    lead_id: parsed.lead_id ?? null, document_number: docNum, status: "draft",
-    subtotal: totals.subtotal, discount: totals.discount, tax: totals.tax, total: totals.total,
-    notes: parsed.notes ?? null, created_by: user.id,
-  }).select("id").single();
-  if (orderErr) throw orderErr;
-
-  // Build items with optional product linkage and snapshots
-  const itemsWithSnapshots = await Promise.all(
-    parsed.items.map(async (item) => {
-      const base = {
-        order_id: order.id, organization_id: orgId, description: item.description,
-        quantity: item.quantity, unit_price: item.unit_price, discount: item.discount,
-        total: item.quantity * item.unit_price - item.discount,
-        product_id: item.product_id ?? null,
-        variant_id: item.variant_id ?? null,
-        product_name_snapshot: null as string | null,
-        product_sku_snapshot: null as string | null,
-        product_unit_snapshot: null as string | null,
-        cost_price_snapshot: null as number | null,
-      };
-      if (item.product_id) {
-        const { data: prod } = await supabase
-          .from("products")
-          .select("name, sku, unit, cost_price")
-          .eq("id", item.product_id)
-          .eq("organization_id", orgId)
-          .single();
-        if (prod) {
-          base.product_name_snapshot = prod.name;
-          base.product_sku_snapshot = prod.sku;
-          base.product_unit_snapshot = prod.unit;
-          base.cost_price_snapshot = prod.cost_price ? Number(prod.cost_price) : null;
-        }
-      }
-      // Override cost with variant price if available
-      if (item.variant_id) {
-        const { data: variant } = await supabase
-          .from("product_variants")
-          .select("cost_price_override")
-          .eq("id", item.variant_id)
-          .eq("organization_id", orgId)
-          .maybeSingle();
-        if (variant?.cost_price_override) {
-          base.cost_price_snapshot = Number(variant.cost_price_override);
-        }
-      }
-      return base;
-    })
-  );
-  const { error: itemsErr } = await supabase.from("order_items").insert(itemsWithSnapshots);
-  if (itemsErr) throw itemsErr;
-
-  await supabase.from("order_status_history").insert({
-    order_id: order.id, organization_id: orgId, from_status: null, to_status: "draft", changed_by: user.id,
+  const { orgId, user } = await getCtx();
+  const { data: id, error } = await tenantRpc("save_sales_document", {
+    p_org_id: orgId,
+    p_user_id: user.id,
+    p_kind: "order",
+    p_document_id: null,
+    p_document: databaseJson(parsed),
   });
-
+  if (error) throw error;
+  if (!id) throw new Error("Não foi possível salvar o documento");
   revalidatePath("/dashboard/vendas/pedidos");
-  return { success: true, id: order.id };
+  return { success: true, id };
 }
 
 export async function updateOrder(id: string, input: UpdateOrderInput) {
+  await requireActionPermission("orders.edit");
   const parsed = updateOrderSchema.parse(input);
-  const { supabase, orgId } = await getCtx();
-
-  // Block editing non-draft orders to prevent inventory inconsistency
-  const { data: currentOrder } = await supabase
-    .from("orders")
-    .select("status")
-    .eq("id", id)
-    .eq("organization_id", orgId)
-    .single();
-  if (!currentOrder) throw new Error("Pedido não encontrado");
-  if (currentOrder.status !== "draft") {
-    throw new Error("Apenas pedidos em rascunho podem ser editados. Cancele ou duplique o pedido para alterar itens.");
-  }
-
-  const totals = calcTotals(parsed.items);
-
-  const { error: orderErr } = await supabase.from("orders").update({
-    customer_id: parsed.customer_id, channel_id: parsed.channel_id ?? null, lead_id: parsed.lead_id ?? null,
-    notes: parsed.notes ?? null, subtotal: totals.subtotal, discount: totals.discount, tax: totals.tax, total: totals.total,
-  }).eq("id", id).eq("organization_id", orgId);
-  if (orderErr) throw orderErr;
-
-  await supabase.from("order_items").delete().eq("order_id", id).eq("organization_id", orgId);
-  const itemsWithSnapshots = await Promise.all(
-    parsed.items.map(async (item) => {
-      const base = {
-        order_id: id, organization_id: orgId, description: item.description,
-        quantity: item.quantity, unit_price: item.unit_price, discount: item.discount,
-        total: item.quantity * item.unit_price - item.discount,
-        product_id: item.product_id ?? null,
-        variant_id: item.variant_id ?? null,
-        product_name_snapshot: null as string | null,
-        product_sku_snapshot: null as string | null,
-        product_unit_snapshot: null as string | null,
-        cost_price_snapshot: null as number | null,
-      };
-      if (item.product_id) {
-        const { data: prod } = await supabase
-          .from("products")
-          .select("name, sku, unit, cost_price")
-          .eq("id", item.product_id)
-          .eq("organization_id", orgId)
-          .single();
-        if (prod) {
-          base.product_name_snapshot = prod.name;
-          base.product_sku_snapshot = prod.sku;
-          base.product_unit_snapshot = prod.unit;
-          base.cost_price_snapshot = prod.cost_price ? Number(prod.cost_price) : null;
-        }
-      }
-      if (item.variant_id) {
-        const { data: variant } = await supabase
-          .from("product_variants")
-          .select("cost_price_override")
-          .eq("id", item.variant_id)
-          .eq("organization_id", orgId)
-          .maybeSingle();
-        if (variant?.cost_price_override) {
-          base.cost_price_snapshot = Number(variant.cost_price_override);
-        }
-      }
-      return base;
-    })
-  );
-  const { error: itemsErr } = await supabase.from("order_items").insert(itemsWithSnapshots);
-  if (itemsErr) throw itemsErr;
-
+  const { orgId, user } = await getCtx();
+  const { error } = await tenantRpc("save_sales_document", {
+    p_org_id: orgId,
+    p_user_id: user.id,
+    p_kind: "order",
+    p_document_id: id,
+    p_document: databaseJson(parsed),
+  });
+  if (error) throw error;
   revalidatePath("/dashboard/vendas/pedidos");
   revalidatePath(`/dashboard/vendas/pedidos/${id}`);
   return { success: true };
 }
 
 export async function updateOrderStatus(id: string, input: { status: string; reason?: string }) {
+  await requireActionPermission("orders.edit");
   const parsed = updateOrderStatusSchema.parse(input);
-  const { supabase, orgId, user } = await getCtx();
+  const { orgId, user } = await getCtx();
+  const supabase = requireAdminClient();
 
-  const { data: current } = await supabase.from("orders").select("status").eq("id", id).eq("organization_id", orgId).single();
+  const { data: current } = await supabase
+    .from("orders")
+    .select("status")
+    .eq("id", id)
+    .eq("organization_id", orgId)
+    .single();
   if (!current) throw new Error("Pedido não encontrado");
 
   // Inventory integration: reserve on confirm, consume on complete, release on cancel
   if (parsed.status === "confirmed" && current.status !== "confirmed") {
     // Gather items with product_id for reservation
-    const { data: orderItems } = await supabase
-      .from("order_items")
-      .select("id, product_id, variant_id, quantity")
-      .eq("order_id", id)
-      .eq("organization_id", orgId)
-      .not("product_id", "is", null);
+    const { data: orderItems } = await queryAll(
+      supabase
+        .from("order_items")
+        .select("id, product_id, variant_id, quantity")
+        .eq("order_id", id)
+        .eq("organization_id", orgId)
+        .not("product_id", "is", null)
+        .order("id"),
+    );
 
     if (orderItems && orderItems.length > 0) {
       // Get default warehouse
@@ -233,7 +152,9 @@ export async function updateOrderStatus(id: string, input: { status: string; rea
         .maybeSingle();
 
       if (!defaultWh) {
-        throw new Error("Nenhum depósito padrão configurado. Configure um depósito padrão antes de confirmar pedidos com produtos de estoque.");
+        throw new Error(
+          "Nenhum depósito padrão configurado. Configure um depósito padrão antes de confirmar pedidos com produtos de estoque.",
+        );
       }
 
       {
@@ -245,7 +166,7 @@ export async function updateOrderStatus(id: string, input: { status: string; rea
           quantity: item.quantity,
         }));
 
-        const { error: reserveErr } = await supabase.rpc("reserve_stock", {
+        const { error: reserveErr } = await tenantRpc("reserve_stock", {
           p_org_id: orgId,
           p_order_id: id,
           p_items: itemsForReservation,
@@ -254,29 +175,37 @@ export async function updateOrderStatus(id: string, input: { status: string; rea
       }
     }
   } else if (parsed.status === "completed" && current.status !== "completed") {
-    const { error: consumeErr } = await supabase.rpc("consume_reservations", {
+    const { error: consumeErr } = await tenantRpc("consume_reservations", {
       p_org_id: orgId,
       p_order_id: id,
     });
     if (consumeErr) throw new Error(`Falha ao consumir estoque: ${consumeErr.message}`);
   } else if (parsed.status === "cancelled" && current.status !== "cancelled") {
-    const { error: releaseErr } = await supabase.rpc("release_reservations", {
+    const { error: releaseErr } = await tenantRpc("release_reservations", {
       p_org_id: orgId,
       p_order_id: id,
     });
     if (releaseErr) throw new Error(`Falha ao liberar estoque: ${releaseErr.message}`);
   }
 
-  const updateData: Record<string, unknown> = { status: parsed.status };
+  const updateData: TableUpdate<"orders"> = { status: parsed.status };
   if (parsed.status === "completed") updateData.completed_at = new Date().toISOString();
   if (parsed.status === "cancelled") updateData.cancelled_at = new Date().toISOString();
 
-  const { error } = await supabase.from("orders").update(updateData).eq("id", id).eq("organization_id", orgId);
+  const { error } = await supabase
+    .from("orders")
+    .update(updateData)
+    .eq("id", id)
+    .eq("organization_id", orgId);
   if (error) throw error;
 
   await supabase.from("order_status_history").insert({
-    order_id: id, organization_id: orgId, from_status: current.status, to_status: parsed.status,
-    reason: parsed.reason ?? null, changed_by: user.id,
+    order_id: id,
+    organization_id: orgId,
+    from_status: current.status,
+    to_status: parsed.status,
+    reason: parsed.reason ?? null,
+    changed_by: user.id,
   });
 
   revalidatePath("/dashboard/vendas/pedidos");
@@ -286,9 +215,17 @@ export async function updateOrderStatus(id: string, input: { status: string; rea
 }
 
 export async function getOrderStatusHistory(orderId: string): Promise<OrderStatusHistoryEntry[]> {
+  await requireActionPermission("orders.view");
   const { supabase, orgId } = await getCtx();
-  const { data, error } = await supabase.from("order_status_history")
-    .select("*").eq("order_id", orderId).eq("organization_id", orgId).order("created_at", { ascending: false });
-  if (error) throw error;
+  const { data } = await queryAll(
+    supabase
+      .from("order_status_history")
+      .select("*")
+      .eq("order_id", orderId)
+      .eq("organization_id", orgId)
+      .order("created_at", { ascending: false })
+      .order("id"),
+  );
+
   return (data ?? []) as OrderStatusHistoryEntry[];
 }

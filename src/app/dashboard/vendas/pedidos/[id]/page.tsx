@@ -1,10 +1,12 @@
 // This page uses dynamic server data
 
+// This page uses dynamic server data
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Edit, Printer, DollarSign } from "lucide-react";
+import { PrintButton } from "@/components/ui/print-button";
+import { ArrowLeft, Edit, DollarSign } from "lucide-react";
 import { getOrderById, getOrderStatusHistory } from "../../actions";
-import type { OrderWithDetails, OrderStatusHistoryEntry, OrderStatus } from "@/types/sales";
+import type { OrderStatus } from "@/types/sales";
 import { StatusChangeForm } from "./_components/status-change-form";
 import { StatusTimeline } from "./_components/status-timeline";
 import { requireAdminClient } from "@/lib/supabase/admin";
@@ -23,12 +25,12 @@ const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
   year: "numeric",
 });
 
-const dateTimeFormatter = new Intl.DateTimeFormat("pt-BR", {
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
+new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
 });
 
 function formatCurrency(value: number): string {
@@ -43,13 +45,7 @@ function formatDate(iso: string): string {
   }
 }
 
-function formatDateTime(iso: string): string {
-  try {
-    return dateTimeFormatter.format(new Date(iso));
-  } catch {
-    return iso;
-  }
-}
+
 
 // --- Status Badge ---
 
@@ -128,13 +124,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           <StatusBadge status={order.status} />
         </div>
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-2 rounded-lg border border-barber-border bg-barber-graphite px-3 py-2 text-sm font-medium text-barber-white transition-colors hover:bg-barber-dark/50 print:hidden"
-          >
-            <Printer className="h-4 w-4" />
-            Imprimir
-          </button>
+          <PrintButton />
           <Link
             href={`/dashboard/vendas/pedidos/${order.id}/editar`}
             className="inline-flex items-center gap-2 rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-barber-white shadow-sm transition-colors hover:bg-barber-copper print:hidden"

@@ -1,9 +1,8 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import { requireOrganizationPermission } from "@/lib/permissions";
 
-import { cookies } from "next/headers";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
-import { getUserIdFromHeader } from "@/lib/auth-user";
 import type { Customer, CustomerType, CustomerStatus } from "@/types/crm";
 import {
   createCustomerSchema,
@@ -15,49 +14,6 @@ import {
 // Schemas and types are exported from ./schemas.ts
 // Re-exporting non-function values from a "use server" file is not allowed.
 
-// --- Helpers ---
-
-async function getActiveOrg(supabase: Awaited<ReturnType<typeof createClient>>) {
-  const userId = await getUserIdFromHeader();
-
-  const cookieStore = await cookies();
-  const activeOrgCookie = cookieStore.get("barber_active_org")?.value;
-
-  let organizationId: string | undefined;
-
-  if (activeOrgCookie) {
-    const { data: membership } = await supabase
-      .from("memberships")
-      .select("organization_id")
-      .eq("organization_id", activeOrgCookie)
-      .eq("user_id", userId)
-      .maybeSingle();
-
-    if (membership) {
-      organizationId = membership.organization_id;
-    }
-  }
-
-  if (!organizationId) {
-    const { data: firstMembership } = await supabase
-      .from("memberships")
-      .select("organization_id")
-      .eq("user_id", userId)
-      .limit(1)
-      .maybeSingle();
-
-    if (firstMembership) {
-      organizationId = firstMembership.organization_id;
-    }
-  }
-
-  if (!organizationId) {
-    return { error: "Nenhuma organização encontrada." };
-  }
-
-  return { userId: userId, organizationId };
-}
-
 // --- Server Actions ---
 
 export async function getCustomers(params: {
@@ -68,13 +24,9 @@ export async function getCustomers(params: {
   page?: number;
   pageSize?: number;
 }) {
+  const org = await requireOrganizationPermission("customers.view");
   const supabase = createAdminClient();
-  if (!supabase) return null as any;
-  const org = await getActiveOrg(supabase);
-
-  if ("error" in org) {
-    return { customers: [] as Customer[], total: 0, page: 1, pageSize: 20, error: org.error };
-  }
+  if (!supabase) throw new Error("Configuração indisponível");
 
   const { search, type, category, status, page = 1, pageSize = 20 } = params;
   const offset = (page - 1) * pageSize;
@@ -82,14 +34,12 @@ export async function getCustomers(params: {
   let query = supabase
     .from("customers")
     .select("*", { count: "exact" })
-    .eq("organization_id", org.organizationId)
+    .eq("organization_id", org.id)
     .is("archived_at", null)
     .order("name", { ascending: true });
 
   if (search) {
-    query = query.or(
-      `name.ilike.%${search}%,email.ilike.%${search}%,phone.ilike.%${search}%`
-    );
+    query = query.or(`name.ilike.%${search}%,email.ilike.%${search}%,phone.ilike.%${search}%`);
   }
 
   if (type) {
@@ -121,19 +71,15 @@ export async function getCustomers(params: {
 }
 
 export async function getCustomerById(id: string) {
+  const org = await requireOrganizationPermission("customers.view");
   const supabase = createAdminClient();
-  if (!supabase) return null as any;
-  const org = await getActiveOrg(supabase);
-
-  if ("error" in org) {
-    return null;
-  }
+  if (!supabase) throw new Error("Configuração indisponível");
 
   const { data, error } = await supabase
     .from("customers")
     .select("*")
     .eq("id", id)
-    .eq("organization_id", org.organizationId)
+    .eq("organization_id", org.id)
     .maybeSingle();
 
   if (error || !data) {
@@ -144,25 +90,20 @@ export async function getCustomerById(id: string) {
 }
 
 export async function createCustomer(data: CreateCustomerInput) {
+  const org = await requireOrganizationPermission("customers.create");
   const validated = createCustomerSchema.safeParse(data);
 
   if (!validated.success) {
-    return { error: validated.error.errors[0].message };
+    return { error: validated.error.issues[0].message };
   }
 
   const supabase = requireAdminClient();
-  const adminSupabase = requireAdminClient();
-  const org = await getActiveOrg(adminSupabase);
-
-  if ("error" in org) {
-    return { error: org.error };
-  }
 
   const { data: inserted, error } = await supabase
     .from("customers")
     .insert({
       ...validated.data,
-      organization_id: org.organizationId,
+      organization_id: org.id,
     })
     .select()
     .single();
@@ -175,26 +116,21 @@ export async function createCustomer(data: CreateCustomerInput) {
 }
 
 export async function updateCustomer(id: string, data: UpdateCustomerInput) {
+  const org = await requireOrganizationPermission("customers.edit");
   const validated = updateCustomerSchema.safeParse(data);
 
   if (!validated.success) {
-    return { error: validated.error.errors[0].message };
+    return { error: validated.error.issues[0].message };
   }
 
   const supabase = requireAdminClient();
-  const adminSupabase = requireAdminClient();
-  const org = await getActiveOrg(adminSupabase);
-
-  if ("error" in org) {
-    return { error: org.error };
-  }
 
   // Verify customer belongs to user's org
-  const { data: existing } = await adminSupabase
+  const { data: existing } = await supabase
     .from("customers")
     .select("id")
     .eq("id", id)
-    .eq("organization_id", org.organizationId)
+    .eq("organization_id", org.id)
     .maybeSingle();
 
   if (!existing) {
@@ -205,6 +141,7 @@ export async function updateCustomer(id: string, data: UpdateCustomerInput) {
     .from("customers")
     .update(validated.data)
     .eq("id", id)
+    .eq("organization_id", org.id)
     .select()
     .single();
 
@@ -216,20 +153,15 @@ export async function updateCustomer(id: string, data: UpdateCustomerInput) {
 }
 
 export async function archiveCustomer(id: string) {
+  const org = await requireOrganizationPermission("customers.delete");
   const supabase = requireAdminClient();
-  const adminSupabase = requireAdminClient();
-  const org = await getActiveOrg(adminSupabase);
-
-  if ("error" in org) {
-    return { error: org.error };
-  }
 
   // Verify customer belongs to user's org
-  const { data: existing } = await adminSupabase
+  const { data: existing } = await supabase
     .from("customers")
     .select("id")
     .eq("id", id)
-    .eq("organization_id", org.organizationId)
+    .eq("organization_id", org.id)
     .maybeSingle();
 
   if (!existing) {
@@ -239,7 +171,8 @@ export async function archiveCustomer(id: string) {
   const { error } = await supabase
     .from("customers")
     .update({ archived_at: new Date().toISOString(), status: "inactive" })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("organization_id", org.id);
 
   if (error) {
     return { error: error.message };
@@ -248,19 +181,21 @@ export async function archiveCustomer(id: string) {
   return { success: true as const };
 }
 
-export async function getCustomerStats(orgId: string) {
+export async function getCustomerStats(orgId?: string) {
+  const org = await requireOrganizationPermission("customers.view");
+
+  if (orgId && orgId !== org.id) throw new Error("Organização inválida");
   const supabase = createAdminClient();
   if (!supabase) return { active: 0, inactive: 0, total: 0 };
 
-  const { data, error } = await supabase
-    .from("customers")
-    .select("status")
-    .eq("organization_id", orgId)
-    .is("archived_at", null);
-
-  if (error) {
-    return { active: 0, inactive: 0, total: 0 };
-  }
+  const { data } = await queryAll(
+    supabase
+      .from("customers")
+      .select("status")
+      .eq("organization_id", org.id)
+      .is("archived_at", null)
+      .order("id"),
+  );
 
   const active = data?.filter((c) => c.status === "active").length ?? 0;
   const inactive = data?.filter((c) => c.status === "inactive").length ?? 0;

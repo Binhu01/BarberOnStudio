@@ -1,9 +1,10 @@
 "use client";
+import Link from "next/link";
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Save, X, Plus, Trash2 } from "lucide-react";
-import type { SupplierWithDetails, SupplierType, SupplierStatus } from "@/types/purchases";
+import type { SupplierWithDetails, SupplierType } from "@/types/purchases";
 import {
   createSupplier,
   updateSupplier,
@@ -25,8 +26,23 @@ export function SupplierForm({ supplier }: SupplierFormProps) {
   // Local state for dynamic sub-resource lists
   const [addresses, setAddresses] = useState(supplier?.addresses ?? []);
   const [contacts, setContacts] = useState(supplier?.contacts ?? []);
-  const [newAddr, setNewAddr] = useState({ address_type: "main" as const, postal_code: "", street: "", number: "", complement: "", neighborhood: "", city: "", state: "" });
-  const [newContact, setNewContact] = useState({ name: "", job_title: "", email: "", phone: "", whatsapp: "" });
+  const [newAddr, setNewAddr] = useState({
+    address_type: "main" as const,
+    postal_code: "",
+    street: "",
+    number: "",
+    complement: "",
+    neighborhood: "",
+    city: "",
+    state: "",
+  });
+  const [newContact, setNewContact] = useState({
+    name: "",
+    job_title: "",
+    email: "",
+    phone: "",
+    whatsapp: "",
+  });
   const [showAddrForm, setShowAddrForm] = useState(false);
   const [showContactForm, setShowContactForm] = useState(false);
 
@@ -68,7 +84,16 @@ export function SupplierForm({ supplier }: SupplierFormProps) {
     try {
       await addSupplierAddress(supplier.id, newAddr);
       router.refresh();
-      setNewAddr({ address_type: "main", postal_code: "", street: "", number: "", complement: "", neighborhood: "", city: "", state: "" });
+      setNewAddr({
+        address_type: "main",
+        postal_code: "",
+        street: "",
+        number: "",
+        complement: "",
+        neighborhood: "",
+        city: "",
+        state: "",
+      });
       setShowAddrForm(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao adicionar endereço.");
@@ -118,7 +143,9 @@ export function SupplierForm({ supplier }: SupplierFormProps) {
       <form action={handleSubmit} className="space-y-6">
         {/* Basic Info */}
         <div className="rounded-xl border border-barber-border bg-white p-6 shadow-sm">
-          <h2 className="font-display text-lg font-semibold text-barber-dark">Dados do fornecedor</h2>
+          <h2 className="font-display text-lg font-semibold text-barber-dark">
+            Dados do fornecedor
+          </h2>
 
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <div>
@@ -142,7 +169,9 @@ export function SupplierForm({ supplier }: SupplierFormProps) {
               />
             </div>
             <div>
-              <label className="mb-1 block text-sm font-medium text-barber-dark">Razão social / Nome *</label>
+              <label className="mb-1 block text-sm font-medium text-barber-dark">
+                Razão social / Nome *
+              </label>
               <input
                 name="legal_name"
                 required
@@ -151,7 +180,9 @@ export function SupplierForm({ supplier }: SupplierFormProps) {
               />
             </div>
             <div>
-              <label className="mb-1 block text-sm font-medium text-barber-dark">Nome fantasia</label>
+              <label className="mb-1 block text-sm font-medium text-barber-dark">
+                Nome fantasia
+              </label>
               <input
                 name="trade_name"
                 defaultValue={supplier?.trade_name ?? ""}
@@ -168,7 +199,9 @@ export function SupplierForm({ supplier }: SupplierFormProps) {
               />
             </div>
             <div>
-              <label className="mb-1 block text-sm font-medium text-barber-dark">Inscrição estadual</label>
+              <label className="mb-1 block text-sm font-medium text-barber-dark">
+                Inscrição estadual
+              </label>
               <input
                 name="state_registration"
                 defaultValue={supplier?.state_registration ?? ""}
@@ -243,13 +276,13 @@ export function SupplierForm({ supplier }: SupplierFormProps) {
             <Save className="h-4 w-4" />
             {isPending ? "Salvando…" : isEditing ? "Salvar alterações" : "Cadastrar fornecedor"}
           </button>
-          <a
+          <Link
             href="/dashboard/compras/fornecedores"
             className="inline-flex items-center gap-2 rounded-lg border border-barber-border bg-white px-6 py-2.5 text-sm font-medium text-barber-dark transition-colors hover:bg-barber-bg-secondary"
           >
             <X className="h-4 w-4" />
             Cancelar
-          </a>
+          </Link>
         </div>
       </form>
 
@@ -276,7 +309,12 @@ export function SupplierForm({ supplier }: SupplierFormProps) {
                   <label className="mb-1 block text-xs font-medium text-barber-dark">Tipo</label>
                   <select
                     value={newAddr.address_type}
-                    onChange={(e) => setNewAddr({ ...newAddr, address_type: e.target.value as typeof newAddr.address_type })}
+                    onChange={(e) =>
+                      setNewAddr({
+                        ...newAddr,
+                        address_type: e.target.value as typeof newAddr.address_type,
+                      })
+                    }
                     className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm"
                   >
                     <option value="main">Principal</option>
@@ -287,36 +325,79 @@ export function SupplierForm({ supplier }: SupplierFormProps) {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-barber-dark">CEP</label>
-                  <input value={newAddr.postal_code} onChange={(e) => setNewAddr({ ...newAddr, postal_code: e.target.value })} className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm" />
+                  <input
+                    value={newAddr.postal_code}
+                    onChange={(e) => setNewAddr({ ...newAddr, postal_code: e.target.value })}
+                    className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm"
+                  />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="mb-1 block text-xs font-medium text-barber-dark">Logradouro *</label>
-                  <input value={newAddr.street} onChange={(e) => setNewAddr({ ...newAddr, street: e.target.value })} className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm" />
+                  <label className="mb-1 block text-xs font-medium text-barber-dark">
+                    Logradouro *
+                  </label>
+                  <input
+                    value={newAddr.street}
+                    onChange={(e) => setNewAddr({ ...newAddr, street: e.target.value })}
+                    className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm"
+                  />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-barber-dark">Número</label>
-                  <input value={newAddr.number} onChange={(e) => setNewAddr({ ...newAddr, number: e.target.value })} className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm" />
+                  <input
+                    value={newAddr.number}
+                    onChange={(e) => setNewAddr({ ...newAddr, number: e.target.value })}
+                    className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm"
+                  />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-barber-dark">Complemento</label>
-                  <input value={newAddr.complement} onChange={(e) => setNewAddr({ ...newAddr, complement: e.target.value })} className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm" />
+                  <label className="mb-1 block text-xs font-medium text-barber-dark">
+                    Complemento
+                  </label>
+                  <input
+                    value={newAddr.complement}
+                    onChange={(e) => setNewAddr({ ...newAddr, complement: e.target.value })}
+                    className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm"
+                  />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-barber-dark">Bairro</label>
-                  <input value={newAddr.neighborhood} onChange={(e) => setNewAddr({ ...newAddr, neighborhood: e.target.value })} className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm" />
+                  <input
+                    value={newAddr.neighborhood}
+                    onChange={(e) => setNewAddr({ ...newAddr, neighborhood: e.target.value })}
+                    className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm"
+                  />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-barber-dark">Cidade</label>
-                  <input value={newAddr.city} onChange={(e) => setNewAddr({ ...newAddr, city: e.target.value })} className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm" />
+                  <input
+                    value={newAddr.city}
+                    onChange={(e) => setNewAddr({ ...newAddr, city: e.target.value })}
+                    className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm"
+                  />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-barber-dark">UF</label>
-                  <input value={newAddr.state} onChange={(e) => setNewAddr({ ...newAddr, state: e.target.value })} maxLength={2} className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm uppercase" />
+                  <input
+                    value={newAddr.state}
+                    onChange={(e) => setNewAddr({ ...newAddr, state: e.target.value })}
+                    maxLength={2}
+                    className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm uppercase"
+                  />
                 </div>
               </div>
               <div className="mt-3 flex gap-2">
-                <button onClick={handleAddAddress} className="rounded-md bg-barber-blue px-3 py-1.5 text-xs font-semibold text-white hover:bg-barber-blue/90">Adicionar</button>
-                <button onClick={() => setShowAddrForm(false)} className="rounded-md border border-barber-border px-3 py-1.5 text-xs font-medium text-barber-dark hover:bg-barber-bg-secondary">Cancelar</button>
+                <button
+                  onClick={handleAddAddress}
+                  className="rounded-md bg-barber-blue px-3 py-1.5 text-xs font-semibold text-white hover:bg-barber-blue/90"
+                >
+                  Adicionar
+                </button>
+                <button
+                  onClick={() => setShowAddrForm(false)}
+                  className="rounded-md border border-barber-border px-3 py-1.5 text-xs font-medium text-barber-dark hover:bg-barber-bg-secondary"
+                >
+                  Cancelar
+                </button>
               </div>
             </div>
           )}
@@ -324,13 +405,29 @@ export function SupplierForm({ supplier }: SupplierFormProps) {
           {addresses.length > 0 && (
             <div className="mt-4 space-y-2">
               {addresses.map((addr) => (
-                <div key={addr.id} className="flex items-center justify-between rounded-lg border border-barber-border/50 p-3">
+                <div
+                  key={addr.id}
+                  className="flex items-center justify-between rounded-lg border border-barber-border/50 p-3"
+                >
                   <div>
-                    <span className="rounded bg-barber-bg-secondary px-1.5 py-0.5 text-[10px] font-bold uppercase text-barber-text-secondary">{addr.address_type}</span>
-                    <p className="mt-1 text-sm text-barber-dark">{[addr.street, addr.number, addr.complement].filter(Boolean).join(", ")}</p>
-                    <p className="text-xs text-barber-text-secondary">{[addr.neighborhood, addr.city, addr.state, addr.postal_code].filter(Boolean).join(" · ")}</p>
+                    <span className="rounded bg-barber-bg-secondary px-1.5 py-0.5 text-[10px] font-bold uppercase text-barber-text-secondary">
+                      {addr.address_type}
+                    </span>
+                    <p className="mt-1 text-sm text-barber-dark">
+                      {[addr.street, addr.number, addr.complement].filter(Boolean).join(", ")}
+                    </p>
+                    <p className="text-xs text-barber-text-secondary">
+                      {[addr.neighborhood, addr.city, addr.state, addr.postal_code]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
                   </div>
-                  <button onClick={() => handleDeleteAddress(addr.id)} className="rounded p-1.5 text-red-500 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button>
+                  <button
+                    onClick={() => handleDeleteAddress(addr.id)}
+                    className="rounded p-1.5 text-red-500 hover:bg-red-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
                 </div>
               ))}
             </div>
@@ -342,7 +439,9 @@ export function SupplierForm({ supplier }: SupplierFormProps) {
       {isEditing && supplier && (
         <div className="rounded-xl border border-barber-border bg-white p-6 shadow-sm">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-semibold text-barber-dark">Contatos adicionais</h2>
+            <h2 className="font-display text-lg font-semibold text-barber-dark">
+              Contatos adicionais
+            </h2>
             {!showContactForm && (
               <button
                 onClick={() => setShowContactForm(true)}
@@ -359,28 +458,63 @@ export function SupplierForm({ supplier }: SupplierFormProps) {
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-barber-dark">Nome *</label>
-                  <input value={newContact.name} onChange={(e) => setNewContact({ ...newContact, name: e.target.value })} className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm" />
+                  <input
+                    value={newContact.name}
+                    onChange={(e) => setNewContact({ ...newContact, name: e.target.value })}
+                    className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm"
+                  />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-barber-dark">Cargo</label>
-                  <input value={newContact.job_title} onChange={(e) => setNewContact({ ...newContact, job_title: e.target.value })} className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm" />
+                  <input
+                    value={newContact.job_title}
+                    onChange={(e) => setNewContact({ ...newContact, job_title: e.target.value })}
+                    className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm"
+                  />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-barber-dark">Email</label>
-                  <input type="email" value={newContact.email} onChange={(e) => setNewContact({ ...newContact, email: e.target.value })} className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm" />
+                  <input
+                    type="email"
+                    value={newContact.email}
+                    onChange={(e) => setNewContact({ ...newContact, email: e.target.value })}
+                    className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm"
+                  />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-barber-dark">Telefone</label>
-                  <input value={newContact.phone} onChange={(e) => setNewContact({ ...newContact, phone: e.target.value })} className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm" />
+                  <label className="mb-1 block text-xs font-medium text-barber-dark">
+                    Telefone
+                  </label>
+                  <input
+                    value={newContact.phone}
+                    onChange={(e) => setNewContact({ ...newContact, phone: e.target.value })}
+                    className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm"
+                  />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-barber-dark">WhatsApp</label>
-                  <input value={newContact.whatsapp} onChange={(e) => setNewContact({ ...newContact, whatsapp: e.target.value })} className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm" />
+                  <label className="mb-1 block text-xs font-medium text-barber-dark">
+                    WhatsApp
+                  </label>
+                  <input
+                    value={newContact.whatsapp}
+                    onChange={(e) => setNewContact({ ...newContact, whatsapp: e.target.value })}
+                    className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm"
+                  />
                 </div>
               </div>
               <div className="mt-3 flex gap-2">
-                <button onClick={handleAddContact} className="rounded-md bg-barber-blue px-3 py-1.5 text-xs font-semibold text-white hover:bg-barber-blue/90">Adicionar</button>
-                <button onClick={() => setShowContactForm(false)} className="rounded-md border border-barber-border px-3 py-1.5 text-xs font-medium text-barber-dark hover:bg-barber-bg-secondary">Cancelar</button>
+                <button
+                  onClick={handleAddContact}
+                  className="rounded-md bg-barber-blue px-3 py-1.5 text-xs font-semibold text-white hover:bg-barber-blue/90"
+                >
+                  Adicionar
+                </button>
+                <button
+                  onClick={() => setShowContactForm(false)}
+                  className="rounded-md border border-barber-border px-3 py-1.5 text-xs font-medium text-barber-dark hover:bg-barber-bg-secondary"
+                >
+                  Cancelar
+                </button>
               </div>
             </div>
           )}
@@ -388,16 +522,26 @@ export function SupplierForm({ supplier }: SupplierFormProps) {
           {contacts.length > 0 && (
             <div className="mt-4 space-y-2">
               {contacts.map((contact) => (
-                <div key={contact.id} className="flex items-center justify-between rounded-lg border border-barber-border/50 p-3">
+                <div
+                  key={contact.id}
+                  className="flex items-center justify-between rounded-lg border border-barber-border/50 p-3"
+                >
                   <div>
                     <p className="text-sm font-medium text-barber-dark">{contact.name}</p>
-                    {contact.job_title && <p className="text-xs text-barber-text-secondary">{contact.job_title}</p>}
+                    {contact.job_title && (
+                      <p className="text-xs text-barber-text-secondary">{contact.job_title}</p>
+                    )}
                     <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-barber-text-secondary">
                       {contact.email && <span>{contact.email}</span>}
                       {contact.phone && <span>{contact.phone}</span>}
                     </div>
                   </div>
-                  <button onClick={() => handleDeleteContact(contact.id)} className="rounded p-1.5 text-red-500 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button>
+                  <button
+                    onClick={() => handleDeleteContact(contact.id)}
+                    className="rounded p-1.5 text-red-500 hover:bg-red-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
                 </div>
               ))}
             </div>

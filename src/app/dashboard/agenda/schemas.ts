@@ -17,15 +17,15 @@ export const appointmentStatusSchema = z.enum([
 export const createAppointmentSchema = z.object({
   title: z.string().min(1).max(200),
   description: z.string().max(1000).optional().nullable(),
-  start_at: z.string().min(1), // ISO string
-  end_at: z.string().min(1), // ISO string
+  start_at: z.iso.datetime({offset:true}),
+  end_at: z.iso.datetime({offset:true}),
   barber_service_id: z.string().uuid().optional().nullable(),
   assigned_barber_id: z.string().uuid().optional().nullable(),
   customer_id: z.string().uuid().optional().nullable(),
   total_price: z.number().min(0).optional().nullable(),
   notes: z.string().max(2000).optional().nullable(),
   color: z.string().max(20).optional().nullable(),
-});
+}).refine(data=>new Date(data.end_at)>new Date(data.start_at),{path:['end_at'],message:'O término deve ser posterior ao início.'});
 
 export const changeStatusSchema = z.object({
   event_id: z.string().uuid(),
@@ -35,10 +35,10 @@ export const changeStatusSchema = z.object({
 
 export const rescheduleAppointmentSchema = z.object({
   event_id: z.string().uuid(),
-  new_start_at: z.string().min(1),
-  new_end_at: z.string().min(1),
+  new_start_at: z.iso.datetime({offset:true}),
+  new_end_at: z.iso.datetime({offset:true}),
   reason: z.string().max(500).optional().nullable(),
-});
+}).refine(data=>new Date(data.new_end_at)>new Date(data.new_start_at),{path:['new_end_at'],message:'O término deve ser posterior ao início.'});
 
 // ---------------------------------------------------------------------------
 // Types

@@ -1,3 +1,4 @@
+import { getActiveOrganization } from '@/lib/organizations';
 // ============================================================================
 // BARBER-ON INTELLIGENCE — Authorized Tool Registry
 // ============================================================================
@@ -5,6 +6,7 @@
 // The AI model NEVER executes arbitrary SQL or accesses the DB directly.
 
 import { createClient } from "@/lib/supabase/server";
+import { requireOrganizationPermission } from "@/lib/permissions";
 import type { ToolDefinition } from "@/types/ai";
 
 // ---------------------------------------------------------------------------
@@ -12,19 +14,16 @@ import type { ToolDefinition } from "@/types/ai";
 // ---------------------------------------------------------------------------
 
 async function getCtx() {
+ await requireOrganizationPermission("ai.view");
  const supabase = await createClient();
  const { data: { user } } = await supabase.auth.getUser();
  if (!user) throw new Error("Não autenticado");
 
- const { data: membership } = await supabase
- .from("memberships")
- .select("organization_id, role, id")
- .eq("user_id", user.id)
- .eq("status", "active")
- .single();
- if (!membership) throw new Error("Organização não encontrada");
+ const active = await getActiveOrganization();
+ if (!active) throw new Error('Organização não encontrada');
+ const membership = active.org.membership;
 
- return { supabase, user, orgId: membership.organization_id, role: membership.role, membershipId: membership.id };
+ return { supabase, user, orgId: active.org.id, role: membership.role, membershipId: membership.id };
 }
 
 // ---------------------------------------------------------------------------
@@ -232,32 +231,32 @@ export async function executeAiTool(
 
  let query = supabase
  .from("leads")
- .select("id, name, company, stage, estimated_value, source, assigned_to, next_follow_up_date")
+ .select("id, name, company_name, stage:pipeline_stages!inner(name), estimated_value, source, assigned_to, expected_return_at")
  .eq("organization_id", orgId)
  .neq("status", "won")
  .neq("status", "lost")
  .limit(limit);
 
  if (args.stage) {
- query = query.eq("stage", args.stage as string);
+ query = query.filter("stage.name", "eq", String(args.stage));
  }
 
  const { data, error } = await query;
  if (error) throw new Error(error.message);
 
- const leads = (data ?? []).map((lead: Record<string, unknown>) => ({
+ const leads = (data ?? []).map((lead) => ({
  lead_id: lead.id,
  name: lead.name,
- company: lead.company ?? null,
- stage: lead.stage,
+ company: lead.company_name ?? null,
+ stage: lead.stage?.name ?? null,
  value: Number(lead.estimated_value ?? 0),
  source: lead.source ?? "Desconhecida",
  assigned_to: lead.assigned_to ?? null,
- next_follow_up: lead.next_follow_up_date ?? null,
- days_without_contact: lead.next_follow_up_date
- ? Math.max(0, Math.floor((Date.now() - new Date(lead.next_follow_up_date as string).getTime()) / 86400000))
+ next_follow_up: lead.expected_return_at ?? null,
+ days_without_contact: lead.expected_return_at
+ ? Math.max(0, Math.floor((Date.now() - new Date(lead.expected_return_at as string).getTime()) / 86400000))
  : null,
- is_stale: lead.next_follow_up_date ? new Date(lead.next_follow_up_date as string) < new Date(staleThreshold) : false,
+ is_stale: lead.expected_return_at ? new Date(lead.expected_return_at as string) < new Date(staleThreshold) : false,
  }));
 
  return { result: leads };
@@ -307,7 +306,7 @@ export async function executeAiTool(
  // Receivables
  let recvQuery = supabase
  .from("receivables")
- .select("amount, paid_amount, status, due_date")
+ .select("original_amount, amount_received, status, due_date")
  .eq("organization_id", orgId)
  .neq("status", "cancelled");
  if (from) recvQuery = recvQuery.gte("due_date", from);
@@ -317,7 +316,7 @@ export async function executeAiTool(
  // Payables
  let payQuery = supabase
  .from("payables")
- .select("amount, paid_amount, status, due_date")
+ .select("original_amount, amount_paid, status, due_date")
  .eq("organization_id", orgId)
  .neq("status", "cancelled");
  if (from) payQuery = payQuery.gte("due_date", from);
@@ -326,33 +325,33 @@ export async function executeAiTool(
 
  // Account balances
  const { data: accounts } = await supabase
- .from("financial_accounts")
- .select("id, balance")
+ .from("financial_transactions")
+ .select("amount, financial_accounts!inner(is_active)")
  .eq("organization_id", orgId)
- .eq("is_active", true);
+ .eq("financial_accounts.is_active", true);
 
  const openReceivables = (receivables ?? [])
- .filter((r: Record<string, unknown>) => r.status !== "paid")
- .reduce((s: number, r: Record<string, unknown>) => s + (Number(r.amount) - Number(r.paid_amount ?? 0)), 0);
+ .filter((r) => r.status !== "received")
+ .reduce((s, r) => s + (Number(r.original_amount) - Number(r.amount_received ?? 0)), 0);
 
  const overdueReceivables = (receivables ?? [])
- .filter((r: Record<string, unknown>) => r.status !== "paid" && new Date(r.due_date as string) < new Date())
- .reduce((s: number, r: Record<string, unknown>) => s + (Number(r.amount) - Number(r.paid_amount ?? 0)), 0);
+ .filter((r) => r.status !== "received" && new Date(r.due_date as string) < new Date())
+ .reduce((s, r) => s + (Number(r.original_amount) - Number(r.amount_received ?? 0)), 0);
 
  const openPayables = (payables ?? [])
- .filter((p: Record<string, unknown>) => p.status !== "paid")
- .reduce((s: number, p: Record<string, unknown>) => s + (Number(p.amount) - Number(p.paid_amount ?? 0)), 0);
+ .filter((p) => p.status !== "paid")
+ .reduce((s, p) => s + (Number(p.original_amount) - Number(p.amount_paid ?? 0)), 0);
 
  const overduePayables = (payables ?? [])
- .filter((p: Record<string, unknown>) => p.status !== "paid" && new Date(p.due_date as string) < new Date())
- .reduce((s: number, p: Record<string, unknown>) => s + (Number(p.amount) - Number(p.paid_amount ?? 0)), 0);
+ .filter((p) => p.status !== "paid" && new Date(p.due_date as string) < new Date())
+ .reduce((s, p) => s + (Number(p.original_amount) - Number(p.amount_paid ?? 0)), 0);
 
- const accountBalance = (accounts ?? []).reduce((s: number, a: Record<string, unknown>) => s + Number(a.balance ?? 0), 0);
+ const accountBalance = (accounts ?? []).reduce((s, a) => s + Number(a.amount ?? 0), 0);
 
  return {
  result: {
- total_received: (receivables ?? []).reduce((s: number, r: Record<string, unknown>) => s + Number(r.paid_amount ?? 0), 0),
- total_paid: (payables ?? []).reduce((s: number, p: Record<string, unknown>) => s + Number(p.paid_amount ?? 0), 0),
+ total_received: (receivables ?? []).reduce((s, r) => s + Number(r.amount_received ?? 0), 0),
+ total_paid: (payables ?? []).reduce((s, p) => s + Number(p.amount_paid ?? 0), 0),
  account_balance: accountBalance,
  open_receivables: openReceivables,
  open_payables: openPayables,
@@ -403,7 +402,7 @@ export async function executeAiTool(
  .eq("organization_id", orgId);
 
  if (args.status) {
- query = query.eq("status", args.status as string);
+ query = query.filter("status", 'eq', args.status as string);
  }
  if (args.from) {
  query = query.gte("issue_date", args.from as string);

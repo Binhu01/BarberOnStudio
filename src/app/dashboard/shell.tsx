@@ -1,4 +1,6 @@
 "use client";
+import Image from "next/image";
+import { switchOrganization } from "./actions";
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -134,6 +136,7 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 interface DashboardShellProps {
+  preview?: boolean;
   user: {
     id: string;
     name: string | null;
@@ -155,8 +158,14 @@ export function DashboardShell({
   activeOrg,
   allOrgs,
   children,
+  preview = false,
 }: DashboardShellProps) {
-  const pathname = usePathname();
+  const currentPath = usePathname();
+  const pathname = preview
+    ? currentPath.replace(/^\/preview\/dashboard/, "/dashboard")
+    : currentPath;
+  const destination = (href: string) =>
+    preview ? href.replace(/^\/dashboard/, "/preview/dashboard") : href;
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [orgMenuOpen, setOrgMenuOpen] = useState(false);
@@ -167,6 +176,10 @@ export function DashboardShell({
   }
 
   async function handleLogout() {
+    if (preview) {
+      router.push("/");
+      return;
+    }
     const supabase = createClient();
     await supabase.auth.signOut();
     router.push("/login");
@@ -174,8 +187,10 @@ export function DashboardShell({
 
   async function handleSwitchOrg(orgId: string) {
     setOrgMenuOpen(false);
+    if (preview) return;
     // Set cookie client-side and refresh — avoids importing server actions
-    document.cookie = `barber_active_org=${orgId};path=/;max-age=31536000;samesite=lax`;
+    const result = await switchOrganization(orgId);
+    if (result.error) throw new Error(result.error);
     router.refresh();
   }
 
@@ -207,9 +222,7 @@ export function DashboardShell({
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-barber-gold font-display text-sm font-bold text-barber-dark">
             B
           </div>
-          <span className="font-display text-lg font-bold text-barber-white">
-            Barber-On
-          </span>
+          <span className="font-display text-lg font-bold text-barber-white">Barber-On</span>
         </div>
 
         <nav className="flex-1 space-y-0.5 overflow-y-auto p-3">
@@ -217,7 +230,7 @@ export function DashboardShell({
             // Submenu with children (e.g. Vendas)
             if (item.children) {
               const isChildActive = item.children.some(
-                (child) => child.href && pathname.startsWith(child.href)
+                (child) => child.href && pathname.startsWith(child.href),
               );
               const isOpen = openSubmenus[item.label] ?? isChildActive;
 
@@ -243,8 +256,8 @@ export function DashboardShell({
                         const childActive = pathname.startsWith(child.href);
                         return (
                           <Link
-                            key={child.href}
-                            href={child.href}
+                            key={child.label}
+                            href={destination(child.href)}
                             onClick={() => setSidebarOpen(false)}
                             className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                               childActive
@@ -283,7 +296,7 @@ export function DashboardShell({
             return (
               <Link
                 key={item.href}
-                href={item.href!}
+                href={destination(item.href!)}
                 onClick={() => setSidebarOpen(false)}
                 className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
                   isActive
@@ -300,7 +313,7 @@ export function DashboardShell({
 
         <div className="border-t border-barber-border p-3">
           <Link
-            href="/dashboard/perfil"
+            href={destination("/dashboard/perfil")}
             onClick={() => setSidebarOpen(false)}
             className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
               pathname === "/dashboard/perfil"
@@ -324,10 +337,11 @@ export function DashboardShell({
       </aside>
 
       {/* Main content */}
-      <div className="flex flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col">
         {/* Header */}
         <header className="flex h-16 items-center justify-between border-b border-barber-border bg-barber-dark px-6">
           <button
+            aria-label="Abrir menu"
             onClick={() => setSidebarOpen(true)}
             className="rounded-lg p-2 text-barber-muted hover:bg-barber-graphite md:hidden"
           >
@@ -344,17 +358,12 @@ export function DashboardShell({
               <span className="max-w-[200px] truncate font-medium text-barber-white">
                 {activeOrg?.name ?? "Selecionar barbearia"}
               </span>
-              {allOrgs.length > 1 && (
-                <ChevronDown className="h-3.5 w-3.5 text-barber-muted" />
-              )}
+              {allOrgs.length > 1 && <ChevronDown className="h-3.5 w-3.5 text-barber-muted" />}
             </button>
 
             {orgMenuOpen && allOrgs.length > 1 && (
               <>
-                <div
-                  className="fixed inset-0 z-10"
-                  onClick={() => setOrgMenuOpen(false)}
-                />
+                <div className="fixed inset-0 z-10" onClick={() => setOrgMenuOpen(false)} />
                 <div className="absolute left-0 top-full z-20 mt-1 w-64 rounded-lg border border-barber-border bg-barber-graphite py-1 shadow-lg">
                   {allOrgs.map((org) => (
                     <button
@@ -381,19 +390,20 @@ export function DashboardShell({
           {/* User menu */}
           <div className="ml-auto flex items-center gap-3">
             <div className="hidden text-right sm:block">
-              <p className="text-sm font-medium text-barber-white">
-                {user.name ?? "Usuário"}
-              </p>
+              <p className="text-sm font-medium text-barber-white">{user.name ?? "Usuário"}</p>
               <p className="text-xs text-barber-muted">
                 {activeOrg ? (roleName[activeOrg.role] ?? activeOrg.role) : ""}
               </p>
             </div>
             <Link
-              href="/dashboard/perfil"
+              href={destination("/dashboard/perfil")}
               className="flex h-9 w-9 items-center justify-center rounded-full bg-barber-gold/10 text-sm font-medium text-barber-gold transition-colors hover:bg-barber-gold/20"
             >
               {user.avatarUrl ? (
-                <img
+                <Image
+                  unoptimized
+                  width={36}
+                  height={36}
                   src={user.avatarUrl}
                   alt="Avatar"
                   className="h-9 w-9 rounded-full object-cover"
@@ -405,10 +415,16 @@ export function DashboardShell({
           </div>
         </header>
 
+        {preview && (
+          <div
+            role="status"
+            className="border-b border-barber-gold/20 bg-barber-gold/10 px-6 py-3 text-xs text-barber-gold"
+          >
+            Demonstração local · dados fictícios · operações reais desativadas
+          </div>
+        )}
         {/* Page content */}
-        <main className="flex-1 p-6">
-          {children}
-        </main>
+        <main className="min-w-0 flex-1 p-4 sm:p-6">{children}</main>
       </div>
     </div>
   );

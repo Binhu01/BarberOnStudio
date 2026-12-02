@@ -1,6 +1,9 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import { tenantRpc } from "@/lib/tenant-rpc";
 
-import { createClient } from "@/lib/supabase/server";
+import { requirePermission as requireActionPermission } from "@/lib/permissions";
+
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { getUserIdFromHeader } from "@/lib/auth-user";
@@ -27,28 +30,32 @@ async function getOrg() {
 // =============================================================================
 
 export async function getReactivationCampaigns(): Promise<ReactivationCampaign[]> {
+  await requireActionPermission("loyalty.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase
-    .from("reactivation_campaigns")
-    .select("*")
-    .eq("organization_id", org.id)
-    .order("created_at", { ascending: false });
+  const { data } = await queryAll(
+    supabase
+      .from("reactivation_campaigns")
+      .select("*")
+      .eq("organization_id", org.id)
+      .order("created_at", { ascending: false })
+      .order("id"),
+  );
 
-  if (error) throw error;
   return (data ?? []) as ReactivationCampaign[];
 }
 
 export async function createReactivationCampaign(
-  input: CreateReactivationCampaignInput
+  input: CreateReactivationCampaignInput,
 ): Promise<string> {
+  await requireActionPermission("loyalty.manage");
   const parsed = createReactivationCampaignSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   // Buscar membership do usuário (admin client para evitar RLS 42501)
@@ -79,7 +86,7 @@ export async function createReactivationCampaign(
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "reactivation_campaign_created",
@@ -94,12 +101,13 @@ export async function createReactivationCampaign(
 
 export async function updateReactivationCampaign(
   campaignId: string,
-  input: UpdateReactivationCampaignInput
+  input: UpdateReactivationCampaignInput,
 ): Promise<void> {
+  await requireActionPermission("loyalty.manage");
   const parsed = updateReactivationCampaignSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { error } = await supabase
     .from("reactivation_campaigns")
@@ -111,9 +119,10 @@ export async function updateReactivationCampaign(
 }
 
 export async function deleteReactivationCampaign(campaignId: string): Promise<void> {
+  await requireActionPermission("loyalty.manage");
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   const { error } = await supabase
@@ -124,7 +133,7 @@ export async function deleteReactivationCampaign(campaignId: string): Promise<vo
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "reactivation_campaign_deleted",
@@ -139,22 +148,21 @@ export async function deleteReactivationCampaign(campaignId: string): Promise<vo
 // INACTIVE CUSTOMERS
 // =============================================================================
 
-export async function getInactiveCustomers(
-  inactiveDays: number = 30
-): Promise<InactiveCustomer[]> {
+export async function getInactiveCustomers(inactiveDays: number = 30): Promise<InactiveCustomer[]> {
+  await requireActionPermission("loyalty.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase.rpc("get_inactive_customers", {
+  const { data, error } = await tenantRpc("get_inactive_customers", {
     p_org_id: org.id,
     p_inactive_days: inactiveDays,
   });
 
   if (error) throw error;
 
-  return ((data ?? []) as any[]).map((row) => ({
+  return (data ?? []).map((row: import("@/types/loyalty").InactiveCustomer) => ({
     customer_id: row.customer_id,
     full_name: row.full_name,
     phone: row.phone,
@@ -170,93 +178,43 @@ export async function getInactiveCustomers(
 // CAMPAIGN RECIPIENTS
 // =============================================================================
 
-export async function getCampaignRecipients(
-  campaignId: string
-): Promise<ReactivationRecipient[]> {
+export async function getCampaignRecipients(campaignId: string): Promise<ReactivationRecipient[]> {
+  await requireActionPermission("loyalty.view");
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase
-    .from("reactivation_recipients")
-    .select(
-      `
+  const { data } = await queryAll(
+    supabase
+      .from("reactivation_recipients")
+      .select(
+        `
       *,
-      customer:customer_profile_id(full_name)
-    `
-    )
-    .eq("campaign_id", campaignId)
-    .order("created_at", { ascending: false });
+      customer:customer_profile_id(full_name:name)
+    `,
+      )
+      .eq("campaign_id", campaignId)
+      .eq("organization_id", org.id)
+      .order("created_at", { ascending: false })
+      .order("id"),
+  );
 
-  if (error) throw error;
-
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
     customer_name: row.customer?.full_name ?? null,
   })) as ReactivationRecipient[];
 }
 
-export async function populateCampaignRecipients(
-  campaignId: string
-): Promise<number> {
-  const supabase = requireAdminClient();
-  const adminSupabase = requireAdminClient();
+export async function populateCampaignRecipients(campaignId: string): Promise<number> {
+  await requireActionPermission("loyalty.manage");
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
-
-  // Buscar dados da campanha (admin client to bypass RLS on reads)
-  const { data: campaign } = await adminSupabase
-    .from("reactivation_campaigns")
-    .select("inactive_days_threshold")
-    .eq("id", campaignId)
-    .eq("organization_id", org.id)
-    .single();
-
-  if (!campaign) throw new Error("Campanha não encontrada");
-
-  // Buscar clientes inativos
-  const inactiveCustomers = await getInactiveCustomers(campaign.inactive_days_threshold);
-
-  if (inactiveCustomers.length === 0) return 0;
-
-  // Inserir recipients
-  const recipients = inactiveCustomers.map((c) => ({
-    campaign_id: campaignId,
-    customer_profile_id: c.customer_id,
-    phone: c.phone,
-    email: c.email,
-    last_visit_at: c.last_visit_at,
-    days_inactive: c.days_inactive,
-    status: "pending" as const,
-  }));
-
-  // Batch insert (Supabase handles up to ~1000 rows per call)
-  const batchSize = 100;
-  let inserted = 0;
-
-  for (let i = 0; i < recipients.length; i += batchSize) {
-    const batch = recipients.slice(i, i + batchSize);
-    const { error } = await supabase.from("reactivation_recipients").insert(batch);
-    if (error) throw error;
-    inserted += batch.length;
-  }
-
-  // Atualizar target_count na campanha
-  await supabase
-    .from("reactivation_campaigns")
-    .update({ target_count: inserted })
-    .eq("id", campaignId);
-
-  await supabase.rpc("log_audit", {
+  const { data, error } = await tenantRpc("populate_reactivation_campaign", {
     p_org_id: org.id,
-    p_actor: userId,
-    p_action: "reactivation_recipients_populated",
-    p_module: "reactivation",
-    p_resource_type: "reactivation_campaign",
-    p_resource_id: campaignId,
-    p_metadata: { count: inserted },
+    p_user_id: userId,
+    p_reactivation_campaign_id: campaignId,
   });
-
-  return inserted;
+  if (error) throw new Error(error.code === "P0001" ? error.message : "Não foi possível carregar os destinatários");
+  return Number(data ?? 0);
 }

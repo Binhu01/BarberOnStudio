@@ -1,35 +1,33 @@
 "use server";
+import { publicBookingResult } from '@/lib/public-booking-result';
+import { getErrorMessage } from '@/lib/error-message';
 
-import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+
+import { requireAdminClient } from '@/lib/supabase/admin';
+import { z } from 'zod';
+import { getPublicCatalogPreview, isLocalPublicPreview } from '@/lib/preview/public-catalog';
 
 // =============================================================================
 // LANDING PAGE DATA — Dados dinâmicos do Supabase para a landing page
 // Usa createClient direto (não SSR) para evitar problemas com cookies no Vercel
 // =============================================================================
 
-function getSupabase() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) {
-    throw new Error("Supabase credentials not configured");
-  }
-  return createSupabaseClient(url, key);
-}
+function getSupabase() { return requireAdminClient(); }
 
 export async function getLandingData() {
+  const preview = getPublicCatalogPreview();
+  if (preview) return preview;
   let supabase;
   try {
     supabase = getSupabase();
-  } catch (e: any) {
-    console.error("[getLandingData] Credenciais Supabase não configuradas:", e.message);
+  } catch (e: unknown) {
+    console.error("[getLandingData] Credenciais Supabase não configuradas:", getErrorMessage(e));
     return { barbers: [], services: [], products: [], settings: null };
   }
 
   // 1. Buscar organização
   const { data: orgs, error: orgError } = await supabase
-    .from("organizations")
-    .select("id, name, slug")
-    .limit(1);
+    .from('organizations').select('id,name,slug').eq('slug',process.env.NEXT_PUBLIC_BARBER_SLUG??'barber-on-studio').limit(1);
 
   if (orgError || !orgs || orgs.length === 0) {
     console.error("[getLandingData] Erro ao buscar organização:", orgError?.message);
@@ -51,7 +49,7 @@ export async function getLandingData() {
     console.error("[getLandingData] Erro ao buscar membros:", membersError.message);
   }
 
-  const memberIds = (activeMembers ?? []).map((m: any) => m.user_id);
+  const memberIds = (activeMembers ?? []).map((m) => m.user_id);
   const memberRoles: Record<string, string> = {};
   for (const m of activeMembers ?? []) {
     memberRoles[m.user_id] = m.role;
@@ -114,21 +112,21 @@ export async function getLandingData() {
       : { data: [], error: { message: String(settingsResult.reason) } };
 
   // Log errors for debugging
-  if ((barbersRes as any).error)
-    console.error("[getLandingData] Erro barbers:", (barbersRes as any).error.message);
-  if ((servicesRes as any).error)
-    console.error("[getLandingData] Erro services:", (servicesRes as any).error.message);
-  if ((productsRes as any).error)
-    console.error("[getLandingData] Erro products:", (productsRes as any).error.message);
-  if ((settingsRes as any).error)
-    console.error("[getLandingData] Erro settings:", (settingsRes as any).error.message);
+  if ((barbersRes).error)
+    console.error("[getLandingData] Erro barbers:", (barbersRes).error.message);
+  if ((servicesRes).error)
+    console.error("[getLandingData] Erro services:", (servicesRes).error.message);
+  if ((productsRes).error)
+    console.error("[getLandingData] Erro products:", (productsRes).error.message);
+  if ((settingsRes).error)
+    console.error("[getLandingData] Erro settings:", (settingsRes).error.message);
 
   const settingsData = Array.isArray(settingsRes.data)
     ? settingsRes.data[0]
-    : (settingsRes as any).data;
+    : (settingsRes).data;
 
   return {
-    barbers: ((barbersRes as any).data ?? []).map((b: any) => {
+    barbers: ((barbersRes).data ?? []).map((b) => {
       // Mapear roles internos para labels amigáveis na landing page
       const roleMap: Record<string, string> = {
         EMPLOYEE: "Barbeiro",
@@ -145,7 +143,7 @@ export async function getLandingData() {
         instagram: null,
       };
     }),
-    services: ((servicesRes as any).data ?? []).map((s: any) => ({
+    services: ((servicesRes).data ?? []).map((s) => ({
       id: s.id,
       name: s.name,
       description: s.description,
@@ -153,7 +151,7 @@ export async function getLandingData() {
       duration_minutes: s.duration_minutes,
       image_url: null,
     })),
-    products: ((productsRes as any).data ?? []).map((p: any) => ({
+    products: ((productsRes).data ?? []).map((p) => ({
       id: p.id,
       name: p.name,
       description: p.description,
@@ -173,6 +171,7 @@ export async function getAvailableSlotsForLanding(params: {
   barberId?: string | null;
   date: string; // YYYY-MM-DD
 }) {
+  if (isLocalPublicPreview()) return { slots: [], error: 'As reservas estão desativadas nesta prévia local.' };
   let supabase;
   try {
     supabase = getSupabase();
@@ -181,9 +180,7 @@ export async function getAvailableSlotsForLanding(params: {
   }
 
   const { data: orgs } = await supabase
-    .from("organizations")
-    .select("id")
-    .limit(1);
+    .from('organizations').select('id').eq('slug',process.env.NEXT_PUBLIC_BARBER_SLUG??'barber-on-studio').limit(1);
 
   if (!orgs || orgs.length === 0)
     return { slots: [], error: "Organização não encontrada" };
@@ -247,6 +244,7 @@ export async function getAvailableSlotsForLanding(params: {
  * Retorna um mapa barberId → { date, time } ou null se sem disponibilidade.
  */
 export async function getNextAvailableSlots(barberIds: string[]) {
+  if (isLocalPublicPreview()) return Object.fromEntries(barberIds.map(id => [id, null]));
   let supabase;
   try {
     supabase = getSupabase();
@@ -255,12 +253,12 @@ export async function getNextAvailableSlots(barberIds: string[]) {
   }
 
   const { data: orgs } = await supabase
-    .from("organizations")
-    .select("id")
-    .limit(1);
+    .from('organizations').select('id').eq('slug',process.env.NEXT_PUBLIC_BARBER_SLUG??'barber-on-studio').limit(1);
 
   if (!orgs || orgs.length === 0) return {};
   const org = orgs[0];
+  const {data:shopSettings}=await supabase.from('barbershop_settings').select('default_timezone').eq('organization_id',org.id).single();
+  const shopTimeZone=shopSettings?.default_timezone??'America/Sao_Paulo';
 
   // A RPC get_public_available_slots usa membership_id, não user_id.
   // Buscar o mapa user_id → membership_id para os barbeiros informados.
@@ -295,7 +293,7 @@ export async function getNextAvailableSlots(barberIds: string[]) {
   for (let i = 0; i < 7; i++) {
     const d = new Date(today);
     d.setDate(d.getDate() + i);
-    datesToCheck.push(d.toISOString().split("T")[0]);
+    datesToCheck.push(new Intl.DateTimeFormat('en-CA',{timeZone:shopTimeZone,year:'numeric',month:'2-digit',day:'2-digit'}).format(d));
   }
 
   for (const barberId of barberIds) {
@@ -321,27 +319,10 @@ export async function getNextAvailableSlots(barberIds: string[]) {
 
       // Se é hoje, filtrar slots que já passaram
       const nowISO = new Date().toISOString();
-      const futureSlots = slots.filter((s: any) => s.slot_start > nowISO);
-      const pick = futureSlots.length > 0 ? futureSlots[0] : slots[0];
-
-      // Extrair data/hora diretamente da string ISO para evitar conversão de timezone
-      // O timestamp vem como "2026-12-01T09:00:00+00:00" — usar substring garante
-      // que exibimos a hora UTC (que corresponde ao horário local do banco/barbearia)
-      // em vez de converter para o timezone do servidor Vercel (que pode ser UTC-3).
-      const isoStr = pick.slot_start; // ex: "2026-12-01T09:00:00+00:00"
-      const datePart = isoStr.substring(0, 10); // "2026-12-01"
-      const timePart = isoStr.substring(11, 16); // "09:00"
-      const [yearFull, monthRaw, dayRaw] = datePart.split("-");
-      const day = dayRaw;
-      const month = monthRaw;
-      const year = yearFull.slice(-2);
-      const hours = timePart.substring(0, 2);
-      const minutes = timePart.substring(3, 5);
-
-      result[barberId] = {
-        date: `${day}/${month}/${year}`,
-        time: `${hours}:${minutes}`,
-      };
+      const futureSlots = slots.filter((s: {slot_start: string}) => s.slot_start > nowISO);
+      if(!futureSlots.length) continue;
+      const pick=futureSlots[0], instant=new Date(pick.slot_start);
+      result[barberId]={date:new Intl.DateTimeFormat('pt-BR',{timeZone:shopTimeZone,year:'2-digit',month:'2-digit',day:'2-digit'}).format(instant),time:new Intl.DateTimeFormat('pt-BR',{timeZone:shopTimeZone,hour:'2-digit',minute:'2-digit'}).format(instant)};
       found = true;
     }
     if (!found) result[barberId] = null;
@@ -360,159 +341,15 @@ export async function createPublicBookingFromLanding(input: {
   customerEmail?: string;
   notes?: string;
 }) {
-  let supabase;
-  try {
-    supabase = getSupabase();
-  } catch {
-    throw new Error("Serviço indisponível");
-  }
-
-  const { data: orgs } = await supabase
-    .from("organizations")
-    .select("id, name")
-    .limit(1);
-
-  if (!orgs || orgs.length === 0) throw new Error("Organização não encontrada");
-  const org = orgs[0];
-
-  const { data: service } = await supabase
-    .from("barber_services")
-    .select("id, name, duration_minutes, price")
-    .eq("id", input.serviceId)
-    .eq("organization_id", org.id)
-    .maybeSingle();
-
-  if (!service) throw new Error("Serviço não encontrado");
-
-  // Adicionar timezone UTC explícito para evitar interpretação ambígua pelo PostgreSQL
-  // Os slots da RPC vêm em UTC, então o horário escolhido pelo usuário já está em UTC
-  const scheduledAt = `${input.date}T${input.timeSlot}:00+00:00`;
-
-  // A RPC e a tabela public_bookings usam membership_id, não user_id
-  let membershipId: string | null = null;
-  if (input.barberId) {
-    const { data: membership } = await supabase
-      .from("memberships")
-      .select("id")
-      .eq("organization_id", org.id)
-      .eq("user_id", input.barberId)
-      .maybeSingle();
-
-    if (membership) {
-      membershipId = membership.id;
-
-      // check_public_availability retorna BOOLEAN (true/false), não array
-      const { data: isAvailable, error: rpcError } = await supabase.rpc(
-        "check_public_availability",
-        {
-          p_org_id: org.id,
-          p_barber_id: membership.id,
-          p_scheduled_at: scheduledAt,
-          p_duration_minutes: service.duration_minutes,
-        }
-      );
-
-      if (rpcError) {
-        console.error("[createPublicBooking] RPC error:", rpcError.message);
-      } else if (!isAvailable) {
-        throw new Error(
-          "Este horário não está mais disponível. Por favor, escolha outro."
-        );
-      }
-    }
-  }
-
-  const { data: booking, error } = await supabase
-    .from("public_bookings")
-    .insert({
-      organization_id: org.id,
-      barber_service_id: input.serviceId,
-      assigned_barber_id: membershipId,
-      customer_name: input.customerName,
-      customer_phone: input.customerPhone,
-      customer_email: input.customerEmail ?? null,
-      scheduled_at: scheduledAt,
-      duration_minutes: service.duration_minutes,
-      status: "confirmed",
-      notes: input.notes ?? null,
-      confirmed_at: new Date().toISOString(),
-    })
-    .select("id")
-    .single();
-
-  if (error) throw new Error(`Erro ao criar agendamento: ${error.message}`);
-
-  // Criar registro correspondente em calendar_events via RPC SECURITY DEFINER
-  // (INSERT direto falha por RLS com anon key)
-  const endAt = new Date(
-    new Date(scheduledAt).getTime() + service.duration_minutes * 60 * 1000
-  ).toISOString();
-
-  try {
-    // Buscar user_id do barbeiro para created_by (FK para profiles.id)
-    // IMPORTANTE: created_by é FK para profiles.id, NÃO memberships.id.
-    // Se não conseguirmos resolver o user_id, passamos null (a RPC aceita).
-    // O fallback anterior usava membershipId, causando violação de FK 23503.
-    let createdBy: string | null = null;
-    if (membershipId) {
-      const { data: memberRow } = await supabase
-        .from("memberships")
-        .select("user_id")
-        .eq("id", membershipId)
-        .maybeSingle();
-      if (memberRow?.user_id) {
-        createdBy = memberRow.user_id;
-      } else {
-        console.warn("[createPublicBooking] Não foi possível resolver user_id para membership", membershipId, "- created_by será null");
-      }
-    }
-
-    const rpcResult = await supabase.rpc("create_public_calendar_event", {
-      p_organization_id: org.id,
-      p_title: `${service.name} — ${input.customerName}`,
-      p_description: input.notes ?? null,
-      p_start_at: scheduledAt,
-      p_end_at: endAt,
-      p_barber_service_id: input.serviceId,
-      p_assigned_barber_id: membershipId,
-      p_total_price: service.price,
-      p_status: "confirmed",
-      p_notes: `Agendamento público via landing page\nTelefone: ${input.customerPhone}${input.customerEmail ? `\nEmail: ${input.customerEmail}` : ""}`,
-      p_created_by: createdBy,
-    });
-    if (rpcResult.error) {
-      console.error("[createPublicBooking] RPC create_public_calendar_event falhou:", rpcResult.error.message, "| scheduledAt:", scheduledAt, "| membershipId:", membershipId, "| createdBy:", createdBy);
-    } else {
-      console.log("[createPublicBooking] calendar_event criado com sucesso:", rpcResult.data);
-    }
-  } catch (calErr: any) {
-    // Não bloqueia a confirmação do booking se calendar_events falhar
-    console.error("[createPublicBooking] Exceção ao criar calendar_event:", calErr?.message);
-  }
-
-  try {
-    await supabase.rpc("log_audit", {
-      p_org_id: org.id,
-      p_actor: null,
-      p_action: "public_booking_created",
-      p_module: "bookings",
-      p_resource_type: "public_booking",
-      p_resource_id: booking.id,
-      p_metadata: {
-        customer: input.customerName,
-        service: service.name,
-        date: scheduledAt,
-      },
-    });
-  } catch {
-    // Audit log failure should not block booking confirmation
-  }
-
-  return {
-    bookingId: booking.id,
-    serviceName: service.name,
-    price: service.price,
-    scheduledAt,
-    durationMinutes: service.duration_minutes,
-  };
+  if (isLocalPublicPreview()) throw new Error('As reservas estão desativadas nesta prévia local.');
+  const parsed=z.object({serviceId:z.uuid(),barberId:z.uuid().nullable().optional(),date:z.iso.date(),timeSlot:z.iso.datetime({offset:true}),customerName:z.string().trim().min(2).max(100),customerPhone:z.string().min(10).max(30),customerEmail:z.email().optional(),notes:z.string().max(1000).optional()}).parse(input);
+  const db=getSupabase();
+  const {data:org,error:orgError}=await db.from('organizations').select('id').eq('slug',process.env.NEXT_PUBLIC_BARBER_SLUG??'barber-on-studio').single();
+  if(orgError||!org) throw new Error('Barbearia não encontrada');
+  let memberId: string|null=null;
+  if(parsed.barberId){const {data:member,error}=await db.from('memberships').select('id').eq('organization_id',org.id).eq('user_id',parsed.barberId).eq('status','active').single();if(error||!member)throw new Error('Profissional inválido');memberId=member.id;}
+  const {data,error}=await db.rpc('create_public_booking_atomic',{p_org_id:org.id,p_service_id:parsed.serviceId,p_barber_id:memberId,p_scheduled_at:parsed.timeSlot,p_name:parsed.customerName,p_phone:parsed.customerPhone.replace(/\D/g,''),p_email:parsed.customerEmail??null,p_notes:parsed.notes??null});
+  if(error) throw new Error(error.message);
+  const booking = publicBookingResult.parse(data);
+  return {bookingId:booking.booking_id,serviceName:booking.service_name,price:booking.price,scheduledAt:booking.scheduled_at,durationMinutes:booking.duration_minutes};
 }

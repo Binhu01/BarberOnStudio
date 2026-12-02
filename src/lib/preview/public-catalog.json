@@ -1,0 +1,148 @@
+{
+  "source": "https://barber-on-studio.vercel.app/",
+  "capturedAt": "2026-12-01T04:30:30.921Z",
+  "barbers": [
+    {
+      "id": "825814d0-1a7a-489b-b64e-c16d173408e7",
+      "full_name": "Lucas",
+      "avatar_url": "/avatars/lucas.webp",
+      "role": "Barbeiro"
+    },
+    {
+      "id": "18b63a2d-2fe4-451c-939d-6f3f7ed1c4ba",
+      "full_name": "Ruan",
+      "avatar_url": "/avatars/ruan.webp",
+      "role": "Barbeiro"
+    }
+  ],
+  "services": [
+    {
+      "id": "a333979b-bf67-4d95-afda-e546898efa76",
+      "name": "Corte social 1 pente",
+      "description": "Corte social com 1 pente",
+      "price": 20,
+      "duration_minutes": 15,
+      "image_url": null
+    },
+    {
+      "id": "a8a9048c-4fa6-48ba-90d8-41e8cdf98fbe",
+      "name": "Corte",
+      "description": "Corte masculino tradicional",
+      "price": 28,
+      "duration_minutes": 20,
+      "image_url": null
+    },
+    {
+      "id": "e4cfa377-9e06-4fba-8117-9c975a0ac311",
+      "name": "Corte e sobrancelha",
+      "description": "Corte com design de sobrancelha",
+      "price": 30,
+      "duration_minutes": 20,
+      "image_url": null
+    },
+    {
+      "id": "be52669d-004d-4535-8c4d-17f6431d709a",
+      "name": "Corte + Barba",
+      "description": "Corte masculino + barba completa",
+      "price": 45,
+      "duration_minutes": 30,
+      "image_url": null
+    },
+    {
+      "id": "ea3d84a3-886e-4c83-845a-064ba0d1b21a",
+      "name": "Corte + Hidratacao",
+      "description": "Corte + hidratacao capilar",
+      "price": 40,
+      "duration_minutes": 30,
+      "image_url": null
+    },
+    {
+      "id": "dc0d7258-356f-46dc-9ca2-b783b6db4fd6",
+      "name": "Corte + limpeza de pele",
+      "description": "Corte + limpeza de pele facial",
+      "price": 45,
+      "duration_minutes": 40,
+      "image_url": null
+    },
+    {
+      "id": "c46f5ea0-93f1-4fe4-b9de-fc7de5645f90",
+      "name": "Corte + Pigmentacao",
+      "description": "Corte + pigmentacao capilar",
+      "price": 45,
+      "duration_minutes": 35,
+      "image_url": null
+    },
+    {
+      "id": "1e717ece-fc7d-4960-a037-b5897cbe9d83",
+      "name": "Cabelo e barba + pigmentacao",
+      "description": "Corte + barba + pigmentacao",
+      "price": 70,
+      "duration_minutes": 45,
+      "image_url": null
+    },
+    {
+      "id": "351c8f0b-99fb-459c-a5c8-0da211788f96",
+      "name": "Corte + Alisamento",
+      "description": "Corte + alisamento capilar",
+      "price": 60,
+      "duration_minutes": 40,
+      "image_url": null
+    },
+    {
+      "id": "220c6dd7-704d-436f-a011-6d4398d3feab",
+      "name": "Corte + Barba + Alisamento",
+      "description": "Corte + barba + alisamento",
+      "price": 75,
+      "duration_minutes": 55,
+      "image_url": null
+    },
+    {
+      "id": "ff6e3a66-fc08-4ae9-b059-1bc6a5937d87",
+      "name": "Corte + Progressiva",
+      "description": "Corte + escova progressiva",
+      "price": 80,
+      "duration_minutes": 70,
+      "image_url": null
+    },
+    {
+      "id": "5a5d8883-49a6-4cf7-a992-05fda1199691",
+      "name": "Corte + Barba + Progressiva",
+      "description": "Corte + barba + escova progressiva",
+      "price": 100,
+      "duration_minutes": 70,
+      "image_url": null
+    },
+    {
+      "id": "7605a857-9676-4c29-a0fc-cb7176ee81f2",
+      "name": "Cabelo + Barba + Pigmentacao + Progressiva",
+      "description": "Combo completo: corte, barba, pigmentacao e progressiva",
+      "price": 100,
+      "duration_minutes": 70,
+      "image_url": null
+    },
+    {
+      "id": "6cb12ded-468c-4e23-862f-bbdb48dc991d",
+      "name": "Reflexo + Corte",
+      "description": "Reflexo/mechas + corte masculino",
+      "price": 80,
+      "duration_minutes": 90,
+      "image_url": null
+    },
+    {
+      "id": "6a23603b-d4e6-433d-93e4-642a246bdd6c",
+      "name": "CLUB ON PRATA 89,99",
+      "description": "Plano de assinatura mensal - Prata",
+      "price": 0.01,
+      "duration_minutes": 30,
+      "image_url": null
+    },
+    {
+      "id": "acc0eee5-0860-4749-b8aa-e4acb6581dc5",
+      "name": "CLUB ON OURO 109,99",
+      "description": "Plano de assinatura mensal - Ouro",
+      "price": 0.01,
+      "duration_minutes": 50,
+      "image_url": null
+    }
+  ]
+}

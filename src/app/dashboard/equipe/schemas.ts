@@ -55,6 +55,8 @@ export const createCustomRoleSchema = z.object({
 export type CreateCustomRoleInput = z.infer<typeof createCustomRoleSchema>;
 
 export const updateRolePermissionsSchema = z.object({
+  name: z.string().min(2).max(100).optional(),
+  description: z.string().max(500).optional().nullable(),
   permissions: z.array(z.string()),
 });
 

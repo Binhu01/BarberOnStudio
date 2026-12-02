@@ -1,8 +1,9 @@
 "use client";
+import Link from "next/link";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { createTask } from "../actions";
+import { createTask, updateTask } from "../actions";
 import type { TaskStatus, TaskPriority } from "@/types/tasks-calendar";
 
 interface Member {
@@ -52,7 +53,7 @@ export function TaskForm({ members, initialData, taskId }: TaskFormProps) {
       };
 
       if (taskId) {
-        await createTask(input);
+        await updateTask(taskId, input);
       } else {
         await createTask(input);
       }
@@ -190,12 +191,12 @@ export function TaskForm({ members, initialData, taskId }: TaskFormProps) {
         >
           {submitting ? "Salvando..." : taskId ? "Atualizar tarefa" : "Criar tarefa"}
         </button>
-        <a
+        <Link
           href="/dashboard/tarefas"
           className="inline-flex items-center gap-1.5 rounded-lg border border-barber-border bg-white px-6 py-2.5 text-sm font-medium text-barber-dark transition-colors hover:bg-barber-bg-secondary"
         >
           Cancelar
-        </a>
+        </Link>
       </div>
     </form>
   );

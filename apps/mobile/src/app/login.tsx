@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 import { useAuth } from "../contexts/auth-context";
-import { Barber-OnTheme } from "../contexts/theme-context";
+import { BarberOnTheme } from "../contexts/theme-context";
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -50,7 +50,7 @@ export default function LoginScreen() {
           <TextInput
             style={styles.input}
             placeholder="E-mail"
-            placeholderTextColor={Barber-OnTheme.colors.textSecondary}
+            placeholderTextColor={BarberOnTheme.colors.textSecondary}
             value={email}
             onChangeText={setEmail}
             autoCapitalize="none"
@@ -61,7 +61,7 @@ export default function LoginScreen() {
           <TextInput
             style={styles.input}
             placeholder="Senha"
-            placeholderTextColor={Barber-OnTheme.colors.textSecondary}
+            placeholderTextColor={BarberOnTheme.colors.textSecondary}
             value={password}
             onChangeText={setPassword}
             secureTextEntry
@@ -97,7 +97,7 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Barber-OnTheme.colors.bg,
+    backgroundColor: BarberOnTheme.colors.bg,
   },
   inner: {
     flex: 1,
@@ -112,7 +112,7 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 16,
-    backgroundColor: Barber-OnTheme.colors.blue,
+    backgroundColor: BarberOnTheme.colors.blue,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 16,
@@ -125,11 +125,11 @@ const styles = StyleSheet.create({
   brandName: {
     fontSize: 28,
     fontWeight: "700",
-    color: Barber-OnTheme.colors.dark,
+    color: BarberOnTheme.colors.dark,
   },
   slogan: {
     fontSize: 14,
-    color: Barber-OnTheme.colors.textSecondary,
+    color: BarberOnTheme.colors.textSecondary,
     marginTop: 4,
   },
   form: {
@@ -138,16 +138,16 @@ const styles = StyleSheet.create({
   input: {
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: Barber-OnTheme.colors.border,
-    borderRadius: Barber-OnTheme.radius.md,
+    borderColor: BarberOnTheme.colors.border,
+    borderRadius: BarberOnTheme.radius.md,
     paddingHorizontal: 16,
     paddingVertical: 14,
     fontSize: 16,
-    color: Barber-OnTheme.colors.text,
+    color: BarberOnTheme.colors.text,
   },
   button: {
-    backgroundColor: Barber-OnTheme.colors.blue,
-    borderRadius: Barber-OnTheme.radius.md,
+    backgroundColor: BarberOnTheme.colors.blue,
+    borderRadius: BarberOnTheme.radius.md,
     paddingVertical: 16,
     alignItems: "center",
     marginTop: 8,
@@ -165,19 +165,19 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   linkText: {
-    color: Barber-OnTheme.colors.blue,
+    color: BarberOnTheme.colors.blue,
     fontSize: 14,
     fontWeight: "500",
   },
   errorBox: {
     backgroundColor: "#FEF2F2",
     borderLeftWidth: 3,
-    borderLeftColor: Barber-OnTheme.colors.error,
+    borderLeftColor: BarberOnTheme.colors.error,
     borderRadius: 8,
     padding: 12,
   },
   errorText: {
-    color: Barber-OnTheme.colors.error,
+    color: BarberOnTheme.colors.error,
     fontSize: 13,
   },
 });

@@ -97,9 +97,10 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
-      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
-      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/images/logo-barberon.png?v=2", type: "image/png" },
+      { url: "/icon.svg?v=2", sizes: "any", type: "image/svg+xml" },
     ],
+    shortcut: "/icon.svg?v=2",
     apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
 };

@@ -3,6 +3,7 @@
 import { connection } from "next/server";
 import { MailPlus, Clock, CheckCircle2, XCircle, UserPlus } from "lucide-react";
 import { getInvitations, getDepartments, createInvitation, revokeInvitation } from "../actions";
+import { MutationForm } from "@/components/ui/mutation-form";
 
 const statusConfig: Record<string, { label: string; icon: typeof Clock; className: string }> = {
   pending: { label: "Pendente", icon: Clock, className: "bg-amber-500/10 text-amber-400" },
@@ -15,33 +16,26 @@ export default async function ConvitesPage() {
   await connection();
   const [invitations, departments] = await Promise.all([getInvitations(), getDepartments()]);
 
-  const pending = invitations.filter((i) => !i.accepted_at && !i.revoked_at);
-  const past = invitations.filter((i) => i.accepted_at || i.revoked_at);
+  const pending = invitations.filter((i) => !i.accepted_at && !i.revoked_at && new Date(i.expires_at) > new Date());
+  const past = invitations.filter((i) => !pending.includes(i));
 
   async function handleCreateInvite(formData: FormData) {
     "use server";
     const email = formData.get("email") as string;
     const role = formData.get("role") as "OWNER" | "ADMIN" | "MANAGER" | "EMPLOYEE";
     const departmentId = formData.get("department_id") as string | null;
-    if (!email || !role) return;
-    try {
-      await createInvitation({
+    if (!email || !role) throw new Error("Informe o e-mail e o papel.");
+    const result = await createInvitation({
         email,
         role,
         department_id: departmentId || undefined,
-      });
-    } catch {
-      // Error handling via revalidation / UI feedback
-    }
+    });
+    return { token: result.token };
   }
 
   async function handleRevoke(invitationId: string) {
     "use server";
-    try {
-      await revokeInvitation(invitationId);
-    } catch {
-      // Error handling via revalidation
-    }
+    await revokeInvitation(invitationId);
   }
 
   return (
@@ -64,14 +58,15 @@ export default async function ConvitesPage() {
           <div>
             <h2 className="font-display text-lg font-semibold text-barber-white">Novo convite</h2>
             <p className="text-xs text-barber-muted">
-              O link de convite será exibido uma única vez após a criação
+              O código de convite será exibido uma única vez após a criação
             </p>
           </div>
         </div>
-        <form action={handleCreateInvite} className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <MutationForm action={handleCreateInvite} submitLabel="Gerar convite">
           <div className="lg:col-span-1">
-            <label className="mb-1 block text-xs font-medium text-barber-muted">E-mail</label>
+            <label htmlFor="invite-email" className="mb-1 block text-xs font-medium text-barber-muted">E-mail</label>
             <input
+              id="invite-email"
               type="email"
               name="email"
               required
@@ -80,8 +75,9 @@ export default async function ConvitesPage() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-barber-muted">Papel</label>
+            <label htmlFor="invite-role" className="mb-1 block text-xs font-medium text-barber-muted">Papel</label>
             <select
+              id="invite-role"
               name="role"
               className="w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white focus:border-barber-gold focus:outline-none focus:ring-1 focus:ring-barber-gold"
             >
@@ -91,8 +87,9 @@ export default async function ConvitesPage() {
             </select>
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-barber-muted">Departamento</label>
+            <label htmlFor="invite-department" className="mb-1 block text-xs font-medium text-barber-muted">Departamento</label>
             <select
+              id="invite-department"
               name="department_id"
               className="w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white focus:border-barber-gold focus:outline-none focus:ring-1 focus:ring-barber-gold"
             >
@@ -102,15 +99,7 @@ export default async function ConvitesPage() {
               ))}
             </select>
           </div>
-          <div className="flex items-end">
-            <button
-              type="submit"
-              className="w-full rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
-            >
-              Gerar convite
-            </button>
-          </div>
-        </form>
+        </MutationForm>
       </div>
 
       {/* Pending Invitations */}
@@ -148,14 +137,7 @@ export default async function ConvitesPage() {
                       {new Date(inv.expires_at).toLocaleDateString("pt-BR")}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <form action={handleRevoke.bind(null, inv.id)} className="inline">
-                        <button
-                          type="submit"
-                          className="rounded-lg border border-barber-error/30 px-3 py-1.5 text-xs font-medium text-barber-error hover:bg-barber-error/10 transition-colors"
-                        >
-                          Revogar
-                        </button>
-                      </form>
+                      <MutationForm action={handleRevoke.bind(null, inv.id)} submitLabel="Revogar" />
                     </td>
                   </tr>
                 ))}

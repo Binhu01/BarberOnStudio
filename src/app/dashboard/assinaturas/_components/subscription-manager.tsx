@@ -1,20 +1,9 @@
 "use client";
+import { useRouter } from "next/navigation";
+import { getErrorMessage } from "@/lib/error-message";
 
 import { useState, useTransition } from "react";
-import {
-  CreditCard,
-  Plus,
-  MoreVertical,
-  Pause,
-  Play,
-  XCircle,
-  RefreshCw,
-  Users,
-  TrendingUp,
-  Calendar,
-  Check,
-  AlertTriangle,
-} from "lucide-react";
+import { CreditCard, Plus, Pause, Play, XCircle, RefreshCw, Users } from "lucide-react";
 import type {
   SubscriptionPlan,
   ClientSubscription,
@@ -24,7 +13,6 @@ import {
   createSubscriptionPlan,
   updateSubscriptionPlan,
   deleteSubscriptionPlan,
-  createClientSubscription,
   updateClientSubscription,
   processRenewals,
 } from "../actions";
@@ -33,6 +21,8 @@ interface Props {
   plans: SubscriptionPlan[];
   subscriptions: ClientSubscription[];
   summary: SubscriptionSummary;
+  initialPlanId?: string;
+  initialShowPlanForm?: boolean;
 }
 
 type Tab = "plans" | "subscriptions";
@@ -51,21 +41,22 @@ const CYCLE_LABELS: Record<string, string> = {
   annual: "Anual",
 };
 
-export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
+export function SubscriptionManager({ plans, subscriptions, initialPlanId, initialShowPlanForm = false }: Props) {
+  const router = useRouter();
+  const initialPlan = plans.find(plan => plan.id === initialPlanId);
   const [tab, setTab] = useState<Tab>("plans");
   const [isPending, startTransition] = useTransition();
-  const [showPlanForm, setShowPlanForm] = useState(false);
-  const [editingPlan, setEditingPlan] = useState<SubscriptionPlan | null>(null);
-  const [showSubForm, setShowSubForm] = useState(false);
+  const [showPlanForm, setShowPlanForm] = useState(initialShowPlanForm || !!initialPlan);
+  const [editingPlan, setEditingPlan] = useState<SubscriptionPlan | null>(initialPlan ?? null);
 
   // Plan form state
-  const [planName, setPlanName] = useState("");
-  const [planPrice, setPlanPrice] = useState("");
-  const [planCycle, setPlanCycle] = useState<"monthly" | "quarterly" | "annual">("monthly");
-  const [planTrial, setPlanTrial] = useState("0");
-  const [planMaxServices, setPlanMaxServices] = useState("");
-  const [planDiscount, setPlanDiscount] = useState("0");
-  const [planDescription, setPlanDescription] = useState("");
+  const [planName, setPlanName] = useState(initialPlan?.name ?? "");
+  const [planPrice, setPlanPrice] = useState(initialPlan ? String(initialPlan.price) : "");
+  const [planCycle, setPlanCycle] = useState<"monthly" | "quarterly" | "annual">(initialPlan?.billing_cycle ?? "monthly");
+  const [planTrial, setPlanTrial] = useState(String(initialPlan?.trial_days ?? 0));
+  const [planMaxServices, setPlanMaxServices] = useState(initialPlan?.max_services_per_month ? String(initialPlan.max_services_per_month) : "");
+  const [planDiscount, setPlanDiscount] = useState(String(initialPlan?.discount_percentage ?? 0));
+  const [planDescription, setPlanDescription] = useState(initialPlan?.description ?? "");
 
   function resetPlanForm() {
     setPlanName("");
@@ -112,9 +103,9 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
           await createSubscriptionPlan(input);
         }
         resetPlanForm();
-        window.location.reload();
+        router.refresh();
       } catch (err) {
-        alert(err instanceof Error ? err.message : "Erro ao salvar plano");
+        alert(err instanceof Error ? getErrorMessage(err) : "Erro ao salvar plano");
       }
     });
   }
@@ -124,9 +115,9 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
     startTransition(async () => {
       try {
         await deleteSubscriptionPlan(planId);
-        window.location.reload();
+        router.refresh();
       } catch (err) {
-        alert(err instanceof Error ? err.message : "Erro ao excluir plano");
+        alert(err instanceof Error ? getErrorMessage(err) : "Erro ao excluir plano");
       }
     });
   }
@@ -135,9 +126,9 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
     startTransition(async () => {
       try {
         await updateSubscriptionPlan(plan.id, { is_active: !plan.is_active });
-        window.location.reload();
+        router.refresh();
       } catch (err) {
-        alert(err instanceof Error ? err.message : "Erro ao atualizar plano");
+        alert(err instanceof Error ? getErrorMessage(err) : "Erro ao atualizar plano");
       }
     });
   }
@@ -148,9 +139,9 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
       try {
         const result = await processRenewals();
         alert(`Renovadas: ${result.renewed_count}, Expiradas: ${result.expired_count}`);
-        window.location.reload();
+        router.refresh();
       } catch (err) {
-        alert(err instanceof Error ? err.message : "Erro ao processar renovações");
+        alert(err instanceof Error ? getErrorMessage(err) : "Erro ao processar renovações");
       }
     });
   }
@@ -165,9 +156,9 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
           status,
           cancellation_reason: reason ?? undefined,
         });
-        window.location.reload();
+        router.refresh();
       } catch (err) {
-        alert(err instanceof Error ? err.message : "Erro ao atualizar assinatura");
+        alert(err instanceof Error ? getErrorMessage(err) : "Erro ao atualizar assinatura");
       }
     });
   }
@@ -206,7 +197,10 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold text-barber-white">Planos de Assinatura</h2>
             <button
-              onClick={() => { resetPlanForm(); setShowPlanForm(true); }}
+              onClick={() => {
+                resetPlanForm();
+                setShowPlanForm(true);
+              }}
               className="flex items-center gap-2 rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-barber-dark transition-colors hover:bg-barber-gold/90"
             >
               <Plus className="h-4 w-4" />
@@ -231,7 +225,9 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-barber-muted">Preço (R$) *</label>
+                  <label className="mb-1 block text-xs font-medium text-barber-muted">
+                    Preço (R$) *
+                  </label>
                   <input
                     type="number"
                     step="0.01"
@@ -245,7 +241,7 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
                   <label className="mb-1 block text-xs font-medium text-barber-muted">Ciclo</label>
                   <select
                     value={planCycle}
-                    onChange={(e) => setPlanCycle(e.target.value as any)}
+                    onChange={(e) => setPlanCycle(e.target.value as typeof planCycle)}
                     className="w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white focus:border-barber-gold focus:outline-none"
                   >
                     <option value="monthly">Mensal</option>
@@ -254,7 +250,9 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-barber-muted">Dias de Trial</label>
+                  <label className="mb-1 block text-xs font-medium text-barber-muted">
+                    Dias de Trial
+                  </label>
                   <input
                     type="number"
                     value={planTrial}
@@ -264,7 +262,9 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-barber-muted">Máx. Serviços/Mês</label>
+                  <label className="mb-1 block text-xs font-medium text-barber-muted">
+                    Máx. Serviços/Mês
+                  </label>
                   <input
                     type="number"
                     value={planMaxServices}
@@ -274,7 +274,9 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-barber-muted">Desconto (%)</label>
+                  <label className="mb-1 block text-xs font-medium text-barber-muted">
+                    Desconto (%)
+                  </label>
                   <input
                     type="number"
                     value={planDiscount}
@@ -284,7 +286,9 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="mb-1 block text-xs font-medium text-barber-muted">Descrição</label>
+                  <label className="mb-1 block text-xs font-medium text-barber-muted">
+                    Descrição
+                  </label>
                   <textarea
                     value={planDescription}
                     onChange={(e) => setPlanDescription(e.target.value)}
@@ -318,7 +322,10 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
               <CreditCard className="mx-auto h-10 w-10 text-barber-muted/40" />
               <p className="mt-3 text-sm text-barber-muted">Nenhum plano criado ainda</p>
               <button
-                onClick={() => { resetPlanForm(); setShowPlanForm(true); }}
+                onClick={() => {
+                  resetPlanForm();
+                  setShowPlanForm(true);
+                }}
                 className="mt-4 text-sm font-medium text-barber-gold hover:underline"
               >
                 Criar primeiro plano
@@ -330,9 +337,7 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
                 <div
                   key={plan.id}
                   className={`relative rounded-xl border bg-barber-graphite p-5 transition-all ${
-                    plan.is_active
-                      ? "border-barber-border"
-                      : "border-barber-border/50 opacity-60"
+                    plan.is_active ? "border-barber-border" : "border-barber-border/50 opacity-60"
                   }`}
                 >
                   {!plan.is_active && (
@@ -342,8 +347,12 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
                   )}
                   <div className="mb-3 flex items-start justify-between">
                     <div>
-                      <h3 className="font-display text-lg font-bold text-barber-white">{plan.name}</h3>
-                      <p className="text-xs text-barber-muted">{CYCLE_LABELS[plan.billing_cycle]}</p>
+                      <h3 className="font-display text-lg font-bold text-barber-white">
+                        {plan.name}
+                      </h3>
+                      <p className="text-xs text-barber-muted">
+                        {CYCLE_LABELS[plan.billing_cycle]}
+                      </p>
                     </div>
                     <p className="text-xl font-bold text-barber-gold">
                       R$ {Number(plan.price).toFixed(2)}
@@ -363,9 +372,7 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
                     {plan.discount_percentage > 0 && (
                       <p>🏷️ {plan.discount_percentage}% desconto em serviços avulsos</p>
                     )}
-                    {plan.trial_days > 0 && (
-                      <p>🎁 {plan.trial_days} dias grátis</p>
-                    )}
+                    {plan.trial_days > 0 && <p>🎁 {plan.trial_days} dias grátis</p>}
                     {plan.priority_booking && <p>⚡ Agendamento prioritário</p>}
                   </div>
 
@@ -388,6 +395,7 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
                     </button>
                     <button
                       onClick={() => handleDeletePlan(plan.id)}
+                      aria-label={`Excluir plano ${plan.name}`}
                       className="rounded-lg border border-barber-border px-3 py-1.5 text-xs font-medium text-barber-muted transition-colors hover:text-barber-error"
                     >
                       <XCircle className="h-3.5 w-3.5" />
@@ -415,7 +423,7 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
                 Processar Renovações
               </button>
               <button
-                onClick={() => setShowSubForm(!showSubForm)}
+                onClick={() => router.push("/dashboard/recorrencias?new=1")}
                 className="flex items-center gap-2 rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-barber-dark transition-colors hover:bg-barber-gold/90"
               >
                 <Plus className="h-4 w-4" />
@@ -423,24 +431,6 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
               </button>
             </div>
           </div>
-
-          {showSubForm && (
-            <div className="rounded-xl border border-barber-border bg-barber-graphite p-6">
-              <h3 className="mb-4 text-base font-semibold text-barber-white">Nova Assinatura</h3>
-              <p className="mb-4 text-sm text-barber-muted">
-                Para criar uma assinatura, vincule um cliente a um plano ativo. O sistema calculará automaticamente o período e data de renovação.
-              </p>
-              <p className="text-xs text-barber-muted italic">
-                Formulário completo disponível na página de Recorrências com seleção de cliente e plano.
-              </p>
-              <button
-                onClick={() => setShowSubForm(false)}
-                className="mt-4 rounded-lg border border-barber-border px-4 py-2 text-sm font-medium text-barber-muted transition-colors hover:text-barber-white"
-              >
-                Fechar
-              </button>
-            </div>
-          )}
 
           {/* Subscriptions List */}
           {subscriptions.length === 0 ? (
@@ -482,12 +472,14 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
                             {sub.plan_name ?? "Plano"}
                           </p>
                           <p className="text-xs text-barber-muted">
-                            R$ {sub.plan_price ? Number(sub.plan_price).toFixed(2) : "—"}
-                            /{CYCLE_LABELS[sub.plan_billing_cycle ?? "monthly"]?.toLowerCase()}
+                            R$ {sub.plan_price ? Number(sub.plan_price).toFixed(2) : "—"}/
+                            {CYCLE_LABELS[sub.plan_billing_cycle ?? "monthly"]?.toLowerCase()}
                           </p>
                         </td>
                         <td className="px-4 py-3">
-                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${statusInfo.color}`}>
+                          <span
+                            className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${statusInfo.color}`}
+                          >
                             {statusInfo.label}
                           </span>
                         </td>
@@ -512,15 +504,17 @@ export function SubscriptionManager({ plans, subscriptions, summary }: Props) {
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-1">
-                            {sub.status !== "paused" && sub.status !== "cancelled" && sub.status !== "expired" && (
-                              <button
-                                onClick={() => handleUpdateSubStatus(sub.id, "paused")}
-                                title="Pausar"
-                                className="rounded p-1.5 text-barber-muted transition-colors hover:bg-yellow-400/10 hover:text-yellow-400"
-                              >
-                                <Pause className="h-3.5 w-3.5" />
-                              </button>
-                            )}
+                            {sub.status !== "paused" &&
+                              sub.status !== "cancelled" &&
+                              sub.status !== "expired" && (
+                                <button
+                                  onClick={() => handleUpdateSubStatus(sub.id, "paused")}
+                                  title="Pausar"
+                                  className="rounded p-1.5 text-barber-muted transition-colors hover:bg-yellow-400/10 hover:text-yellow-400"
+                                >
+                                  <Pause className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                             {sub.status === "paused" && (
                               <button
                                 onClick={() => handleUpdateSubStatus(sub.id, "active")}

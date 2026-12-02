@@ -1,4 +1,6 @@
 
+import Link from 'next/link';
+
 import { connection } from "next/server";
 import {
   MessageCircle,
@@ -118,7 +120,7 @@ export default async function WhatsappCentralPage() {
           Ações Rápidas
         </h2>
         <div className="grid gap-3 sm:grid-cols-3">
-          <a
+          <Link
             href="/dashboard/whatsapp/campanhas"
             className="flex items-center gap-3 rounded-lg border border-barber-border p-4 transition-colors hover:border-barber-gold/50 hover:bg-barber-dark/50"
           >
@@ -129,8 +131,8 @@ export default async function WhatsappCentralPage() {
                 Enviar mensagem em massa
               </p>
             </div>
-          </a>
-          <a
+          </Link>
+          <Link
             href="/dashboard/whatsapp/lembretes"
             className="flex items-center gap-3 rounded-lg border border-barber-border p-4 transition-colors hover:border-barber-gold/50 hover:bg-barber-dark/50"
           >
@@ -141,8 +143,8 @@ export default async function WhatsappCentralPage() {
                 Configurar lembretes automáticos
               </p>
             </div>
-          </a>
-          <a
+          </Link>
+          <Link
             href="/dashboard/whatsapp/historico"
             className="flex items-center gap-3 rounded-lg border border-barber-border p-4 transition-colors hover:border-barber-gold/50 hover:bg-barber-dark/50"
           >
@@ -153,7 +155,7 @@ export default async function WhatsappCentralPage() {
                 Ver todas as mensagens enviadas
               </p>
             </div>
-          </a>
+          </Link>
         </div>
       </div>
     </div>

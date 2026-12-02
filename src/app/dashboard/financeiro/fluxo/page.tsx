@@ -1,5 +1,7 @@
 // This page uses dynamic server data
 
+import { monthBounds } from "@/lib/business-date";
+import { getOrganizationTimeZone } from "@/lib/organizations";
 import { connection } from "next/server";
 import { ArrowLeftRight, TrendingUp, TrendingDown } from "lucide-react";
 import { getCashFlow } from "../actions";
@@ -10,8 +12,9 @@ export default async function FluxoPage() {
   // Opt out of static prerendering — required when cacheComponents: true
   await connection();
   const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59).toISOString();
+  const timeZone = await getOrganizationTimeZone();
+  const { start: monthStart, end } = monthBounds(now, timeZone);
+  const monthEnd = new Date(Date.parse(end) - 1).toISOString();
 
   const cashFlow = await getCashFlow({
     date_from: monthStart,
@@ -24,7 +27,7 @@ export default async function FluxoPage() {
       <div className="flex items-center justify-between">
         <h1 className="font-display text-2xl font-bold text-barber-white">Fluxo de Caixa</h1>
         <p className="text-sm text-barber-muted">
-          {now.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}
+          {now.toLocaleDateString("pt-BR", { month: "long", year: "numeric", timeZone })}
         </p>
       </div>
 
@@ -56,7 +59,9 @@ export default async function FluxoPage() {
         </div>
         <div className="rounded-xl border border-barber-border bg-barber-graphite p-4">
           <p className="text-sm text-barber-muted">Saldo Final</p>
-          <p className={`text-xl font-bold ${cashFlow.closing_balance >= 0 ? "text-barber-white" : "text-barber-error"}`}>
+          <p
+            className={`text-xl font-bold ${cashFlow.closing_balance >= 0 ? "text-barber-white" : "text-barber-error"}`}
+          >
             {brl.format(cashFlow.closing_balance)}
           </p>
         </div>
@@ -81,7 +86,9 @@ export default async function FluxoPage() {
             </div>
             <div>
               <p className="text-xs text-barber-muted">Saldo projetado</p>
-              <p className={`font-mono text-sm font-bold ${cashFlow.projected_balance >= 0 ? "text-barber-white" : "text-barber-error"}`}>
+              <p
+                className={`font-mono text-sm font-bold ${cashFlow.projected_balance >= 0 ? "text-barber-white" : "text-barber-error"}`}
+              >
                 {brl.format(cashFlow.projected_balance)}
               </p>
             </div>
@@ -153,10 +160,15 @@ export default async function FluxoPage() {
                       <td className="max-w-[200px] truncate px-4 py-3 text-sm text-barber-light">
                         {entry.description ?? "—"}
                       </td>
-                      <td className={`px-4 py-3 text-right font-mono text-sm ${entry.amount >= 0 ? "text-barber-success" : "text-barber-error"}`}>
-                        {entry.amount >= 0 ? "+" : ""}{brl.format(entry.amount)}
+                      <td
+                        className={`px-4 py-3 text-right font-mono text-sm ${entry.amount >= 0 ? "text-barber-success" : "text-barber-error"}`}
+                      >
+                        {entry.amount >= 0 ? "+" : ""}
+                        {brl.format(entry.amount)}
                       </td>
-                      <td className={`px-4 py-3 text-right font-mono text-sm ${entry.running_balance >= 0 ? "text-barber-white" : "text-barber-error"}`}>
+                      <td
+                        className={`px-4 py-3 text-right font-mono text-sm ${entry.running_balance >= 0 ? "text-barber-white" : "text-barber-error"}`}
+                      >
                         {brl.format(entry.running_balance)}
                       </td>
                     </tr>

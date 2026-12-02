@@ -29,6 +29,10 @@ export function BlockManager({ initialBlocks }: BlockManagerProps) {
       setError("Preencha todos os campos obrigatórios");
       return;
     }
+    if (new Date(endsAt).getTime() <= new Date(startsAt).getTime()) {
+      setError("O fim do bloqueio deve ser posterior ao início");
+      return;
+    }
 
     setIsCreating(true);
     setError(null);
@@ -37,8 +41,8 @@ export function BlockManager({ initialBlocks }: BlockManagerProps) {
       await createScheduleBlock({
         title,
         reason: reason || null,
-        start_at: startsAt,
-        end_at: endsAt,
+        start_at: new Date(startsAt).toISOString(),
+        end_at: new Date(endsAt).toISOString(),
       });
       setSuccess("Bloqueio criado com sucesso!");
       setTitle("");
@@ -115,9 +119,7 @@ export function BlockManager({ initialBlocks }: BlockManagerProps) {
           </h3>
           <form onSubmit={handleCreate} className="space-y-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-barber-muted">
-                Título *
-              </label>
+              <label className="text-xs font-medium text-barber-muted">Título *</label>
               <input
                 type="text"
                 value={title}
@@ -129,9 +131,7 @@ export function BlockManager({ initialBlocks }: BlockManagerProps) {
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-barber-muted">
-                  Início *
-                </label>
+                <label className="text-xs font-medium text-barber-muted">Início *</label>
                 <input
                   type="datetime-local"
                   value={startsAt}
@@ -140,9 +140,7 @@ export function BlockManager({ initialBlocks }: BlockManagerProps) {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-barber-muted">
-                  Fim *
-                </label>
+                <label className="text-xs font-medium text-barber-muted">Fim *</label>
                 <input
                   type="datetime-local"
                   value={endsAt}
@@ -153,9 +151,7 @@ export function BlockManager({ initialBlocks }: BlockManagerProps) {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-barber-muted">
-                Motivo (opcional)
-              </label>
+              <label className="text-xs font-medium text-barber-muted">Motivo (opcional)</label>
               <input
                 type="text"
                 value={reason}
@@ -242,9 +238,7 @@ export function BlockManager({ initialBlocks }: BlockManagerProps) {
                     )}
                   </div>
                   {block.reason && (
-                    <p className="mt-1 text-xs italic text-barber-muted/70">
-                      {block.reason}
-                    </p>
+                    <p className="mt-1 text-xs italic text-barber-muted/70">{block.reason}</p>
                   )}
                 </div>
 

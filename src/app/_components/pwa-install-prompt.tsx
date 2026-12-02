@@ -22,6 +22,7 @@ export function PWAInstallPrompt() {
 
     // Capturar evento beforeinstallprompt
     const handler = (e: Event) => {
+      if (window.matchMedia("(display-mode: standalone)").matches) return;
       e.preventDefault();
       setDeferredPrompt(e as BeforeInstallPromptEvent);
       // Mostrar banner após pequeno delay para não atrapalhar onboarding
@@ -30,10 +31,7 @@ export function PWAInstallPrompt() {
 
     window.addEventListener("beforeinstallprompt", handler);
 
-    // Verificar se já foi instalado
-    if (window.matchMedia("(display-mode: standalone)").matches) {
-      setShowBanner(false);
-    }
+
 
     return () => window.removeEventListener("beforeinstallprompt", handler);
   }, []);

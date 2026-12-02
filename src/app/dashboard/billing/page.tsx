@@ -1,25 +1,10 @@
+
+import Link from 'next/link';
 import { redirect } from "next/navigation";
-import {
-  CreditCard,
-  FileText,
-  Activity,
-  MessageSquare,
-  TrendingUp,
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  ArrowUpRight,
-  ArrowDownRight,
-} from "lucide-react";
-import { requireAdminClient } from "@/lib/supabase/admin";
+import { CreditCard, FileText, Activity, MessageSquare, TrendingUp, AlertTriangle, CheckCircle2, Clock, ArrowUpRight, ArrowDownRight } from "lucide-react";
+
 import { getUserIdFromHeader } from "@/lib/auth-user";
-import {
-  getMySubscription,
-  getMyInvoices,
-  getMyUsageSummary,
-  getMySupportTickets,
-  getMySubscriptionEvents,
-} from "./actions";
+import { getMySubscription, getMyInvoices, getMyUsageSummary, getMySupportTickets, getMySubscriptionEvents } from "./actions";
 
 
 const BRL = new Intl.NumberFormat("pt-BR", {
@@ -48,11 +33,10 @@ const INVOICE_STATUS: Record<string, { label: string; color: string }> = {
 };
 
 export default async function BillingPage() {
-  let userId: string;
   try {
-    userId = await getUserIdFromHeader();
+    await getUserIdFromHeader();
   } catch {
-    redirect("/auth/sign-in");
+    redirect("/login");
   }
 
   const [subscription, invoices, usageSummary, tickets, events] = await Promise.all([
@@ -87,13 +71,13 @@ export default async function BillingPage() {
           <p className="mt-2 text-sm text-barber-muted">
             Sua organização ainda não possui um plano ativo. Escolha um plano para começar.
           </p>
-          <a
+          <Link
             href="/planos"
             className="mt-6 inline-flex items-center gap-2 rounded-lg bg-barber-gold px-6 py-2.5 text-sm font-semibold text-barber-white transition hover:bg-barber-copper"
           >
             Ver planos
             <ArrowUpRight className="h-4 w-4" />
-          </a>
+          </Link>
         </div>
       ) : (
         <>

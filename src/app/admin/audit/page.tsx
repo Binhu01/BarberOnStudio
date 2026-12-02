@@ -1,4 +1,4 @@
-import { ShieldCheck, Search } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { adminGetAuditLogs } from "@/app/dashboard/billing/actions";
 
 

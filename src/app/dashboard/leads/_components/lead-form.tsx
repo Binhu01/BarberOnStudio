@@ -34,31 +34,33 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   archived: { label: "Arquivado", color: "bg-gray-100 text-gray-800" },
 };
 
-export default function LeadForm({
-  initialData,
-  stages,
-  onSubmit,
-  submitLabel,
-}: LeadFormProps) {
+export default function LeadForm({ initialData, stages, onSubmit, submitLabel }: LeadFormProps) {
   const router = useRouter();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isEditing = !!initialData;
-  const isWonOrLost =
-    isEditing && (initialData.status === "won" || initialData.status === "lost");
+  const isWonOrLost = isEditing && (initialData.status === "won" || initialData.status === "lost");
 
   // Filter stages: exclude won/lost for new leads
-  const availableStages = isEditing
-    ? stages
-    : stages.filter((s) => !s.is_won && !s.is_lost);
+  const availableStages = isEditing ? stages : stages.filter((s) => !s.is_won && !s.is_lost);
 
   const {
     register,
     handleSubmit,
     formState: { errors },
   } = useForm<CreateLeadInput>({
-    resolver: zodResolver(createLeadSchema),
+    resolver: (values, context, options) => {
+      const date = values.expected_return_at;
+      return zodResolver(createLeadSchema)({
+        ...values,
+        assigned_to: values.assigned_to || undefined,
+        estimated_value: Number.isFinite(values.estimated_value) ? values.estimated_value : undefined,
+        expected_return_at: date
+          ? /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date + "T00:00:00").toISOString() : date
+          : undefined,
+      }, context, options);
+    },
     defaultValues: {
       name: initialData?.name ?? "",
       company_name: initialData?.company_name ?? "",
@@ -113,9 +115,7 @@ export default function LeadForm({
       {/* Won/Lost Status Badge */}
       {isWonOrLost && (
         <div className="flex items-center gap-3 rounded-lg border border-barber-border bg-barber-bg-secondary p-4">
-          <span className="text-sm font-medium text-barber-text-secondary">
-            Status:
-          </span>
+          <span className="text-sm font-medium text-barber-text-secondary">Status:</span>
           <span
             className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_LABELS[initialData!.status]?.color ?? "bg-gray-100 text-gray-800"}`}
           >
@@ -135,10 +135,7 @@ export default function LeadForm({
         <div className="mt-4 space-y-4">
           {/* Name */}
           <div>
-            <label
-              htmlFor="name"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="name" className="block text-sm font-medium text-barber-dark">
               Nome <span className="text-red-500">*</span>
             </label>
             <input
@@ -148,17 +145,12 @@ export default function LeadForm({
               {...register("name")}
               className="mt-1 w-full rounded-lg border border-barber-border px-3 py-2 text-sm text-barber-dark placeholder:text-barber-text-secondary focus:border-barber-blue focus:outline-none focus:ring-1 focus:ring-barber-blue"
             />
-            {errors.name && (
-              <p className="mt-1 text-xs text-red-600">{errors.name.message}</p>
-            )}
+            {errors.name && <p className="mt-1 text-xs text-red-600">{errors.name.message}</p>}
           </div>
 
           {/* Company Name */}
           <div>
-            <label
-              htmlFor="company_name"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="company_name" className="block text-sm font-medium text-barber-dark">
               Empresa
             </label>
             <input
@@ -172,10 +164,7 @@ export default function LeadForm({
 
           {/* Source */}
           <div>
-            <label
-              htmlFor="source"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="source" className="block text-sm font-medium text-barber-dark">
               Origem
             </label>
             <select
@@ -201,10 +190,7 @@ export default function LeadForm({
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           {/* Email */}
           <div>
-            <label
-              htmlFor="email"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="email" className="block text-sm font-medium text-barber-dark">
               E-mail
             </label>
             <input
@@ -214,19 +200,12 @@ export default function LeadForm({
               {...register("email")}
               className="mt-1 w-full rounded-lg border border-barber-border px-3 py-2 text-sm text-barber-dark placeholder:text-barber-text-secondary focus:border-barber-blue focus:outline-none focus:ring-1 focus:ring-barber-blue"
             />
-            {errors.email && (
-              <p className="mt-1 text-xs text-red-600">
-                {errors.email.message}
-              </p>
-            )}
+            {errors.email && <p className="mt-1 text-xs text-red-600">{errors.email.message}</p>}
           </div>
 
           {/* Phone */}
           <div>
-            <label
-              htmlFor="phone"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="phone" className="block text-sm font-medium text-barber-dark">
               Telefone
             </label>
             <input
@@ -240,10 +219,7 @@ export default function LeadForm({
 
           {/* WhatsApp */}
           <div>
-            <label
-              htmlFor="whatsapp"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="whatsapp" className="block text-sm font-medium text-barber-dark">
               WhatsApp
             </label>
             <input
@@ -265,10 +241,7 @@ export default function LeadForm({
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           {/* Interest */}
           <div className="sm:col-span-2">
-            <label
-              htmlFor="interest"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="interest" className="block text-sm font-medium text-barber-dark">
               Interesse
             </label>
             <input
@@ -282,10 +255,7 @@ export default function LeadForm({
 
           {/* Estimated Value */}
           <div>
-            <label
-              htmlFor="estimated_value"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="estimated_value" className="block text-sm font-medium text-barber-dark">
               Valor Estimado
             </label>
             <div className="relative mt-1">
@@ -303,27 +273,20 @@ export default function LeadForm({
               />
             </div>
             {errors.estimated_value && (
-              <p className="mt-1 text-xs text-red-600">
-                {errors.estimated_value.message}
-              </p>
+              <p className="mt-1 text-xs text-red-600">{errors.estimated_value.message}</p>
             )}
           </div>
 
           {/* Stage */}
           <div>
-            <label
-              htmlFor="stage_id"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="stage_id" className="block text-sm font-medium text-barber-dark">
               Estagio
             </label>
             {isWonOrLost ? (
               <input
                 type="text"
                 disabled
-                value={
-                  stages.find((s) => s.id === initialData?.stage_id)?.name ?? ""
-                }
+                value={stages.find((s) => s.id === initialData?.stage_id)?.name ?? ""}
                 className="mt-1 w-full cursor-not-allowed rounded-lg border border-barber-border bg-barber-bg-secondary px-3 py-2 text-sm text-barber-text-secondary"
               />
             ) : (
@@ -340,18 +303,13 @@ export default function LeadForm({
               </select>
             )}
             {errors.stage_id && (
-              <p className="mt-1 text-xs text-red-600">
-                {errors.stage_id.message}
-              </p>
+              <p className="mt-1 text-xs text-red-600">{errors.stage_id.message}</p>
             )}
           </div>
 
           {/* Assigned To (readonly for now) */}
           <div>
-            <label
-              htmlFor="assigned_to"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="assigned_to" className="block text-sm font-medium text-barber-dark">
               Responsavel
             </label>
             <input
@@ -388,10 +346,7 @@ export default function LeadForm({
           Observacoes
         </h2>
         <div className="mt-4">
-          <label
-            htmlFor="notes"
-            className="block text-sm font-medium text-barber-dark"
-          >
+          <label htmlFor="notes" className="block text-sm font-medium text-barber-dark">
             Notas
           </label>
           <textarea

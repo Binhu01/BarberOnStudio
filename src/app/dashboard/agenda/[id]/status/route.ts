@@ -1,4 +1,7 @@
+
+import { getErrorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from "next/server";
+import { appointmentStatusSchema } from '../../schemas';
 import { changeAppointmentStatus } from "../../actions";
 
 export async function POST(
@@ -20,18 +23,15 @@ export async function POST(
   try {
     await changeAppointmentStatus({
       event_id: id,
-      new_status: newStatus as any,
+      new_status: appointmentStatusSchema.parse(newStatus),
       reason: reason ?? null,
     });
 
     // Redirect back to the appointment detail page
-    const referer = request.headers.get("referer");
-    return NextResponse.redirect(
-      referer ?? `/dashboard/agenda/${id}`
-    );
-  } catch (error: any) {
+    return NextResponse.redirect(new URL('/dashboard/agenda/'+id,request.url),303);
+  } catch (error: unknown) {
     return NextResponse.json(
-      { error: error.message ?? "Erro ao alterar status" },
+      { error: getErrorMessage(error) ?? "Erro ao alterar status" },
       { status: 500 }
     );
   }

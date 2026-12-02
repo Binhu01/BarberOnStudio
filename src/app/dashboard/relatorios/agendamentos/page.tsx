@@ -91,6 +91,7 @@ export default async function RelatoriosAgendamentosPage() {
               </thead>
               <tbody className="divide-y divide-barber-border/50">
                 {report.map((row, i) => {
+                  if (!row.period) return null;
                   const periodDate = new Date(row.period);
                   const label = periodDate.toLocaleDateString("pt-BR", {
                     month: "short",

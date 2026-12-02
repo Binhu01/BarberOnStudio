@@ -1,19 +1,10 @@
 // This page uses dynamic server data
 
+// This page uses dynamic server data
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import {
-  ArrowLeft,
-  Edit,
-  Printer,
-  FileText,
-  AlertTriangle,
-  CheckCircle2,
-  XCircle,
-  Clock,
-  Send,
-  ChevronDown,
-} from "lucide-react";
+import { PrintButton } from "@/components/ui/print-button";
+import { ArrowLeft, Edit, FileText, AlertTriangle, CheckCircle2, XCircle, Clock, Send } from "lucide-react";
 import { getQuoteById } from "../../actions";
 import type { QuoteStatus } from "@/types/sales";
 import { ConvertButton } from "../_components/convert-button";
@@ -141,13 +132,7 @@ export default async function QuoteDetailPage({
         </div>
 
         <div className="flex items-center gap-2 print:hidden">
-          <button
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-2 rounded-lg border border-barber-border bg-barber-graphite px-3 py-2 text-sm font-medium text-barber-white transition-colors hover:bg-barber-dark/50"
-          >
-            <Printer className="h-4 w-4" />
-            Imprimir
-          </button>
+          <PrintButton />
           <Link
             href={`/dashboard/vendas/orcamentos/${quote.id}/editar`}
             className="inline-flex items-center gap-2 rounded-lg border border-barber-border bg-barber-graphite px-3 py-2 text-sm font-medium text-barber-white transition-colors hover:bg-barber-dark/50"

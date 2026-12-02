@@ -1,20 +1,11 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useForm, useFieldArray } from "react-hook-form";
+import { useForm, useFieldArray, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
-import {
-  AlertCircle,
-  Loader2,
-  Plus,
-  Trash2,
-  Search,
-} from "lucide-react";
-import {
-  createQuoteSchema,
-  type CreateQuoteInput,
-} from "../../schemas";
+import { AlertCircle, Loader2, Plus, Trash2, Search } from "lucide-react";
+import { createQuoteSchema, type CreateQuoteInput } from "../../schemas";
 import type { QuoteWithDetails } from "@/types/sales";
 import type { Customer } from "@/types/crm";
 import type { SalesChannel } from "@/types/sales";
@@ -30,18 +21,14 @@ interface QuoteFormProps {
 const formatCurrency = (value: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 
-export default function QuoteForm({
-  initialData,
-  submitLabel,
-  onSubmit,
-}: QuoteFormProps) {
+export default function QuoteForm({ initialData, submitLabel, onSubmit }: QuoteFormProps) {
   const router = useRouter();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Customer search state
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [customerSearch, setCustomerSearch] = useState("");
+  const [customerSearch, setCustomerSearch] = useState(initialData?.customer?.name ?? "");
   const [isLoadingCustomers, setIsLoadingCustomers] = useState(false);
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
 
@@ -54,7 +41,6 @@ export default function QuoteForm({
   const {
     register,
     handleSubmit,
-    watch,
     setValue,
     control,
     formState: { errors },
@@ -62,10 +48,8 @@ export default function QuoteForm({
     resolver: zodResolver(createQuoteSchema) as never,
     defaultValues: {
       customer_id: initialData?.customer_id ?? "",
-      channel_id: initialData?.channel_id ?? "",
-      valid_until: initialData?.valid_until
-        ? initialData.valid_until.split("T")[0]
-        : "",
+      channel_id: initialData?.channel_id ?? null,
+      valid_until: initialData?.valid_until ? initialData.valid_until.split("T")[0] : "",
       notes: initialData?.notes ?? "",
       items: initialData?.items?.map((item) => ({
         description: item.description,
@@ -81,9 +65,8 @@ export default function QuoteForm({
     name: "items",
   });
 
-  const watchedItems = watch("items");
-  const selectedCustomerId = watch("customer_id");
-  const selectedChannelId = watch("channel_id");
+  const watchedItems = useWatch({ control, name: "items" });
+  const selectedCustomerId = useWatch({ control, name: "customer_id" });
 
   // Load channels on mount
   useEffect(() => {
@@ -96,28 +79,18 @@ export default function QuoteForm({
     loadChannels();
   }, []);
 
-  // Load initial customer name for display
-  useEffect(() => {
-    if (initialData?.customer) {
-      setCustomerSearch(initialData.customer.name);
-    }
-  }, [initialData]);
-
   // Search customers with debounce
-  const searchCustomers = useCallback(
-    async (search: string) => {
-      setIsLoadingCustomers(true);
-      try {
-        const result = await getCustomers({ search, pageSize: 20 });
-        if ("customers" in result) {
-          setCustomers(result.customers);
-        }
-      } finally {
-        setIsLoadingCustomers(false);
+  const searchCustomers = useCallback(async (search: string) => {
+    setIsLoadingCustomers(true);
+    try {
+      const result = await getCustomers({ search, pageSize: 20 });
+      if ("customers" in result) {
+        setCustomers(result.customers);
       }
-    },
-    [],
-  );
+    } finally {
+      setIsLoadingCustomers(false);
+    }
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -133,15 +106,17 @@ export default function QuoteForm({
     return item.quantity * item.unit_price - item.discount;
   };
 
-  const subtotal = watchedItems?.reduce((sum, item) => {
-    if (!item) return sum;
-    return sum + item.quantity * item.unit_price;
-  }, 0) ?? 0;
+  const subtotal =
+    watchedItems?.reduce((sum, item) => {
+      if (!item) return sum;
+      return sum + item.quantity * item.unit_price;
+    }, 0) ?? 0;
 
-  const totalDiscount = watchedItems?.reduce((sum, item) => {
-    if (!item) return sum;
-    return sum + (item.discount ?? 0);
-  }, 0) ?? 0;
+  const totalDiscount =
+    watchedItems?.reduce((sum, item) => {
+      if (!item) return sum;
+      return sum + (item.discount ?? 0);
+    }, 0) ?? 0;
 
   const grandTotal = subtotal - totalDiscount;
 
@@ -197,10 +172,7 @@ export default function QuoteForm({
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           {/* Customer Selector */}
           <div className="relative sm:col-span-2">
-            <label
-              htmlFor="customer-search"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="customer-search" className="block text-sm font-medium text-barber-dark">
               Cliente <span className="text-red-500">*</span>
             </label>
             <div className="relative mt-1">
@@ -274,15 +246,12 @@ export default function QuoteForm({
 
           {/* Channel Selector */}
           <div>
-            <label
-              htmlFor="channel_id"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="channel_id" className="block text-sm font-medium text-barber-dark">
               Canal de Venda
             </label>
             <select
               id="channel_id"
-              {...register("channel_id")}
+              {...register("channel_id", { setValueAs: value => value || null })}
               className="mt-1 w-full rounded-lg border border-barber-border px-3 py-2 text-sm text-barber-dark focus:border-barber-blue focus:outline-none focus:ring-1 focus:ring-barber-blue"
             >
               <option value="">Selecione um canal (opcional)</option>
@@ -305,10 +274,7 @@ export default function QuoteForm({
         </h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div>
-            <label
-              htmlFor="valid_until"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="valid_until" className="block text-sm font-medium text-barber-dark">
               Válido até <span className="text-red-500">*</span>
             </label>
             <input
@@ -426,6 +392,7 @@ export default function QuoteForm({
                           {...register(`items.${index}.discount`, { valueAsNumber: true })}
                           className="mt-1 w-full rounded-lg border border-barber-border px-3 py-2 text-sm text-barber-dark focus:border-barber-blue focus:outline-none focus:ring-1 focus:ring-barber-blue"
                         />
+                        {errors.items?.[index]?.discount && <p role="alert" className="mt-1 text-xs text-red-600">{errors.items[index]?.discount?.message}</p>}
                       </div>
                     </div>
                   </div>
@@ -486,10 +453,7 @@ export default function QuoteForm({
           Observações
         </h2>
         <div className="mt-4">
-          <label
-            htmlFor="notes"
-            className="block text-sm font-medium text-barber-dark"
-          >
+          <label htmlFor="notes" className="block text-sm font-medium text-barber-dark">
             Notas
           </label>
           <textarea

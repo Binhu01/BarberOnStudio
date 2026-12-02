@@ -1,6 +1,9 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import { tenantRpc } from "@/lib/tenant-rpc";
 
-import { createClient } from "@/lib/supabase/server";
+import { requirePermission as requireActionPermission } from "@/lib/permissions";
+
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { getUserIdFromHeader } from "@/lib/auth-user";
@@ -34,28 +37,30 @@ async function getOrg() {
 // =============================================================================
 
 export async function getLoyaltyPrograms(): Promise<LoyaltyProgram[]> {
+  await requireActionPermission("loyalty.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase
-    .from("loyalty_programs")
-    .select("*")
-    .eq("organization_id", org.id)
-    .order("created_at", { ascending: false });
+  const { data } = await queryAll(
+    supabase
+      .from("loyalty_programs")
+      .select("*")
+      .eq("organization_id", org.id)
+      .order("created_at", { ascending: false })
+      .order("id"),
+  );
 
-  if (error) throw error;
   return (data ?? []) as LoyaltyProgram[];
 }
 
-export async function createLoyaltyProgram(
-  input: CreateLoyaltyProgramInput
-): Promise<string> {
+export async function createLoyaltyProgram(input: CreateLoyaltyProgramInput): Promise<string> {
+  await requireActionPermission("loyalty.manage");
   const parsed = createLoyaltyProgramSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
@@ -78,7 +83,7 @@ export async function createLoyaltyProgram(
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "loyalty_program_created",
@@ -93,12 +98,13 @@ export async function createLoyaltyProgram(
 
 export async function updateLoyaltyProgram(
   programId: string,
-  input: UpdateLoyaltyProgramInput
+  input: UpdateLoyaltyProgramInput,
 ): Promise<void> {
+  await requireActionPermission("loyalty.manage");
   const parsed = updateLoyaltyProgramSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { error } = await supabase
     .from("loyalty_programs")
@@ -110,23 +116,21 @@ export async function updateLoyaltyProgram(
 }
 
 export async function deleteLoyaltyProgram(programId: string): Promise<void> {
+  await requireActionPermission("loyalty.manage");
   const supabase = requireAdminClient();
-  const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
-  // Check for active cards (use admin client to bypass RLS)
-  const { count } = await adminSupabase
+  const { count } = await supabase
     .from("loyalty_cards")
     .select("id", { count: "exact", head: true })
     .eq("loyalty_program_id", programId)
+    .eq("organization_id", org.id)
     .eq("card_status", "active");
 
   if ((count ?? 0) > 0) {
-    throw new Error(
-      "Não é possível excluir um programa com cartões ativos. Desative-o primeiro."
-    );
+    throw new Error("Não é possível excluir um programa com cartões ativos. Desative-o primeiro.");
   }
 
   const { error } = await supabase
@@ -137,7 +141,7 @@ export async function deleteLoyaltyProgram(programId: string): Promise<void> {
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "loyalty_program_deleted",
@@ -156,34 +160,35 @@ export async function getLoyaltyCards(filters?: {
   status?: string;
   customer_id?: string;
 }): Promise<LoyaltyCard[]> {
+  await requireActionPermission("loyalty.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   let query = supabase
     .from("loyalty_cards")
     .select(
       `
       *,
-      customer:customer_profile_id(full_name),
+      customer:customer_profile_id(full_name:name),
       program:loyalty_program_id(name, redemption_threshold)
-    `
+    `,
     )
     .eq("organization_id", org.id)
     .order("updated_at", { ascending: false });
 
   if (filters?.status && filters.status !== "all") {
-    query = query.eq("card_status", filters.status);
+    query = query.filter("card_status", "eq", filters.status);
   }
   if (filters?.customer_id) {
     query = query.eq("customer_profile_id", filters.customer_id);
   }
 
-  const { data, error } = await query;
+  const { data, error } = await queryAll(query.order("id"));
   if (error) throw error;
 
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
     customer_name: row.customer?.full_name ?? null,
     program_name: row.program?.name ?? null,
@@ -191,13 +196,12 @@ export async function getLoyaltyCards(filters?: {
   })) as LoyaltyCard[];
 }
 
-export async function createLoyaltyCard(
-  input: CreateLoyaltyCardInput
-): Promise<string> {
+export async function createLoyaltyCard(input: CreateLoyaltyCardInput): Promise<string> {
+  await requireActionPermission("loyalty.manage");
   const parsed = createLoyaltyCardSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
@@ -213,7 +217,7 @@ export async function createLoyaltyCard(
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "loyalty_card_created",
@@ -227,68 +231,55 @@ export async function createLoyaltyCard(
 }
 
 export async function addLoyaltyPoints(input: AddPointsInput): Promise<void> {
+  await requireActionPermission("loyalty.manage");
   const parsed = addPointsSchema.parse(input);
-  const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
-  const { error } = await supabase.rpc("add_loyalty_points", {
+  const { error } = await tenantRpc("mutate_loyalty_points", {
+    p_org_id: org.id,
+    p_user_id: userId,
     p_card_id: parsed.card_id,
+    p_request_id: parsed.request_id,
+    p_kind: "add",
     p_points: parsed.points,
-    p_transaction_type: parsed.reference_type === "bonus" ? "earn_bonus" : "adjustment",
     p_description: parsed.description ?? null,
-    p_reference_id: null,
+    p_reference_id: parsed.reference_id ?? null,
     p_reference_type: parsed.reference_type,
   });
 
-  if (error) throw error;
-
-  await supabase.rpc("log_audit", {
-    p_org_id: org.id,
-    p_actor: userId,
-    p_action: "loyalty_points_added",
-    p_module: "loyalty",
-    p_resource_type: "loyalty_card",
-    p_resource_id: parsed.card_id,
-    p_metadata: { points: parsed.points },
-  });
+  if (error) throw new Error(error.code === "P0001" ? error.message : "Não foi possível adicionar pontos");
 }
 
 export async function redeemLoyaltyPoints(input: RedeemPointsInput): Promise<void> {
+  await requireActionPermission("loyalty.manage");
   const parsed = redeemPointsSchema.parse(input);
-  const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
-  const { error } = await supabase.rpc("redeem_loyalty_points", {
+  const { error } = await tenantRpc("mutate_loyalty_points", {
+    p_org_id: org.id,
+    p_user_id: userId,
     p_card_id: parsed.card_id,
+    p_request_id: parsed.request_id,
+    p_kind: "redeem",
     p_points: parsed.points,
     p_description: parsed.description ?? null,
     p_reference_id: null,
+    p_reference_type: "manual",
   });
 
-  if (error) throw error;
-
-  await supabase.rpc("log_audit", {
-    p_org_id: org.id,
-    p_actor: userId,
-    p_action: "loyalty_points_redeemed",
-    p_module: "loyalty",
-    p_resource_type: "loyalty_card",
-    p_resource_id: parsed.card_id,
-    p_metadata: { points: parsed.points },
-  });
+  if (error) throw new Error(error.code === "P0001" ? error.message : "Não foi possível resgatar pontos");
 }
 
-export async function getLoyaltyTransactions(
-  cardId: string
-): Promise<LoyaltyTransaction[]> {
+export async function getLoyaltyTransactions(cardId: string): Promise<LoyaltyTransaction[]> {
+  await requireActionPermission("loyalty.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { data, error } = await supabase
     .from("loyalty_transactions")
@@ -296,7 +287,7 @@ export async function getLoyaltyTransactions(
       `
       *,
       creator:created_by(profiles(full_name))
-    `
+    `,
     )
     .eq("organization_id", org.id)
     .eq("loyalty_card_id", cardId)
@@ -305,19 +296,20 @@ export async function getLoyaltyTransactions(
 
   if (error) throw error;
 
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
     created_by_name: row.creator?.profiles?.full_name ?? null,
   })) as LoyaltyTransaction[];
 }
 
 export async function getLoyaltySummary(): Promise<LoyaltySummary> {
+  await requireActionPermission("loyalty.view");
   const supabase = createAdminClient();
-  if (!supabase) return null as any;
+  if (!supabase) throw new Error("Configuração indisponível");
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase.rpc("get_loyalty_summary", {
+  const { data, error } = await tenantRpc("get_loyalty_summary", {
     p_org_id: org.id,
   });
 

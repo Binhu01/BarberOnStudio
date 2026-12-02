@@ -1,3 +1,4 @@
+import Image from "next/image";
 // This page uses dynamic server data (auth + DB queries)
 
 import { getBarbers, getBarberStats } from "./actions";
@@ -90,7 +91,7 @@ export default async function ProfissionaisPage() {
  {/* Avatar */}
  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-barber-gold/10 text-lg font-bold text-barber-gold">
  {barber.avatar_url ? (
- <img
+ <Image unoptimized width={56} height={56}
  src={barber.avatar_url}
  alt={barber.full_name}
  className="h-14 w-14 rounded-full object-cover"
@@ -184,7 +185,7 @@ export default async function ProfissionaisPage() {
  {/* Actions */}
  <div className="mt-4 flex items-center gap-2 border-t border-barber-border pt-3">
  <Link
- href={`/dashboard/profissionais/${barber.id}`}
+ href={`/dashboard/equipe/funcionarios/${barber.membership_id}`}
  className="text-xs font-medium text-barber-gold hover:text-barber-copper"
  >
  Editar perfil

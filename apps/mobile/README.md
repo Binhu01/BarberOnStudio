@@ -39,9 +39,9 @@ Preencha `.env.local` com as mesmas credenciais Supabase usadas pela Barber-On W
 | Variável | Descrição |
 |----------|-----------|
 | `EXPO_PUBLIC_SUPABASE_URL` | URL do projeto Supabase |
-| `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Chave anônima (anon key) do Supabase |
+| `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Chave pública publishable do Supabase; aceita anon legada durante a transição |
 
-> ⚠️ **Nunca** coloque `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY` ou qualquer segredo de provedor externo nas variáveis `EXPO_PUBLIC_*`.
+> ⚠️ **Nunca** coloque `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY` ou qualquer segredo de provedor externo nas variáveis `EXPO_PUBLIC_*`.
 
 ## Desenvolvimento
 

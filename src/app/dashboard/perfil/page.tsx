@@ -1,3 +1,4 @@
+import Image from "next/image";
 // This page uses dynamic server data
 
 import { requireAdminClient } from "@/lib/supabase/admin";
@@ -47,7 +48,7 @@ export default async function PerfilPage() {
         <div className="flex items-center gap-6">
           <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-barber-gold/10 text-barber-gold">
             {profile?.avatar_url ? (
-              <img
+              <Image unoptimized width={80} height={80}
                 src={profile.avatar_url}
                 alt="Avatar"
                 className="h-20 w-20 rounded-full object-cover"

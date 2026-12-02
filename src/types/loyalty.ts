@@ -222,13 +222,16 @@ export interface InactiveCustomer {
 // -----------------------------------------------------------------------------
 
 export interface AddPointsInput {
+  request_id: string;
   card_id: string;
   points: number;
   description?: string;
   reference_type?: "manual" | "bonus" | "campaign";
+  reference_id?: string;
 }
 
 export interface RedeemPointsInput {
+  request_id: string;
   card_id: string;
   points: number;
   description?: string;

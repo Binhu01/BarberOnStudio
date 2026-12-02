@@ -1,3 +1,6 @@
+
+import { getErrorMessage } from '@/lib/error-message';
+import { isLocalFunctionalTest, requireExternalServices } from '@/lib/security/local-test-mode';
 // ============================================================================
 // BARBER-ON INTELLIGENCE — AI Provider Adapter (Anthropic Claude)
 // ============================================================================
@@ -12,6 +15,7 @@ import type { ToolDefinition } from "@/types/ai";
 // ---------------------------------------------------------------------------
 
 function getClient(): Anthropic {
+  requireExternalServices();
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     throw new Error(
@@ -22,7 +26,7 @@ function getClient(): Anthropic {
 }
 
 export function isAiConfigured(): boolean {
-  return !!process.env.ANTHROPIC_API_KEY;
+  return !isLocalFunctionalTest() && !!process.env.ANTHROPIC_API_KEY;
 }
 
 // ---------------------------------------------------------------------------
@@ -91,11 +95,6 @@ export async function streamChatCompletion(params: {
       params.callbacks.onTextDelta(text);
     });
 
-    stream.on("inputJson", (_partialJson: string, _jsonSnapshot: unknown) => {
-      // inputJson fires for each tool_use block being built
-      // We handle complete tool_use in finalMessage instead
-    });
-
     const finalMessage = await stream.finalMessage();
 
     // Process any tool_use blocks in the final message
@@ -112,7 +111,7 @@ export async function streamChatCompletion(params: {
     params.callbacks.onDone();
   } catch (err) {
     const message =
-      err instanceof Error ? err.message : "Erro desconhecido ao comunicar com o provedor de IA";
+      err instanceof Error ? getErrorMessage(err) : "Erro desconhecido ao comunicar com o provedor de IA";
     params.callbacks.onError(message);
   }
 }

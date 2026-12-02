@@ -2,20 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import {
-  CheckCircle2,
-  Send,
-  XCircle,
-  Package,
-  DollarSign,
-  AlertTriangle,
-} from "lucide-react";
+import { CheckCircle2, Send, XCircle, Package, AlertTriangle } from "lucide-react";
 import type { PurchaseOrderWithItems } from "@/types/purchases";
-import {
-  approvePurchaseOrder,
-  sendPurchaseOrder,
-  cancelPurchaseOrder,
-} from "../../actions";
+import { approvePurchaseOrder, sendPurchaseOrder, cancelPurchaseOrder } from "../../actions";
 
 interface OrderActionsProps {
   order: PurchaseOrderWithItems;

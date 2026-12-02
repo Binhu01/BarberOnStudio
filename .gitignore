@@ -31,3 +31,8 @@ supabase/.branches/
 *.tsbuildinfo
 .vercel
 .env*
+
+.test-artifacts/
+playwright-report/
+test-results/
+!**/.env.example

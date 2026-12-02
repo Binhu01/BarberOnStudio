@@ -2,7 +2,8 @@
 
 import { connection } from "next/server";
 import { ShieldAlert, CheckCircle2, XCircle, Clock, Ban, Users } from "lucide-react";
-import { getApprovalRequests } from "../actions";
+import { getApprovalRequests, voteOnApproval } from "../actions";
+import { ActionDialog } from "@/components/ui/mutation-form";
 
 const statusConfig: Record<string, { label: string; icon: typeof Clock; className: string }> = {
   pending: { label: "Pendente", icon: Clock, className: "bg-amber-50 text-amber-700" },
@@ -121,18 +122,14 @@ export default async function AprovacoesPage() {
 
                 {/* Action Buttons */}
                 <div className="mt-4 flex items-center gap-2">
-                  <button
-                    type="button"
-                    className="rounded-lg bg-green-600 px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
-                  >
-                    Aprovar
-                  </button>
-                  <button
-                    type="button"
-                    className="rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-barber-error transition-colors hover:bg-barber-error/10"
-                  >
-                    Rejeitar
-                  </button>
+                  <ActionDialog label="Aprovar" submitLabel="Confirmar aprovação" action={async () => {
+                    "use server";
+                    await voteOnApproval(req.id, { decision: "approve" });
+                  }}><p>Aprovar {typeLabels[req.request_type]}?</p></ActionDialog>
+                  <ActionDialog label="Rejeitar" submitLabel="Confirmar rejeição" action={async () => {
+                    "use server";
+                    await voteOnApproval(req.id, { decision: "reject" });
+                  }}><p>Rejeitar {typeLabels[req.request_type]}?</p></ActionDialog>
                 </div>
               </div>
             ))}

@@ -1,5 +1,6 @@
 // This page uses dynamic server data
 
+import { checkPermission } from "@/lib/permissions";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Building2, Shield, Calendar, Phone, FileText } from "lucide-react";
@@ -27,7 +28,10 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
     notFound();
   }
 
-  const [departments, roles] = await Promise.all([getDepartments(), getRoles()]);
+  const [departments, roles] = await Promise.all([
+    (await checkPermission("departments.view")) ? getDepartments() : Promise.resolve([]),
+    (await checkPermission("roles.view")) ? getRoles() : Promise.resolve([]),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -55,7 +59,9 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
             <h1 className="font-display text-2xl font-bold text-barber-white">
               {member.full_name ?? "Sem nome"}
             </h1>
-            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${roleColors[member.role] ?? "bg-barber-muted/10 text-barber-muted"}`}>
+            <span
+              className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${roleColors[member.role] ?? "bg-barber-muted/10 text-barber-muted"}`}
+            >
               {roleLabels[member.role] ?? member.role}
             </span>
             {member.status === "suspended" && (
@@ -71,33 +77,49 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Professional Info */}
         <div className="rounded-xl border border-barber-border bg-barber-graphite p-6 shadow-sm">
-          <h2 className="font-display text-lg font-semibold text-barber-white">Informações profissionais</h2>
+          <h2 className="font-display text-lg font-semibold text-barber-white">
+            Informações profissionais
+          </h2>
           <dl className="mt-4 space-y-4">
             <div className="flex items-start gap-3">
               <Shield className="mt-0.5 h-5 w-5 shrink-0 text-barber-muted" />
               <div>
-                <dt className="text-xs font-medium uppercase tracking-wider text-barber-muted">Cargo</dt>
-                <dd className="mt-1 text-sm font-medium text-barber-white">{member.job_title ?? "Não definido"}</dd>
+                <dt className="text-xs font-medium uppercase tracking-wider text-barber-muted">
+                  Cargo
+                </dt>
+                <dd className="mt-1 text-sm font-medium text-barber-white">
+                  {member.job_title ?? "Não definido"}
+                </dd>
               </div>
             </div>
             <div className="flex items-start gap-3">
               <Building2 className="mt-0.5 h-5 w-5 shrink-0 text-barber-muted" />
               <div>
-                <dt className="text-xs font-medium uppercase tracking-wider text-barber-muted">Departamento</dt>
-                <dd className="mt-1 text-sm font-medium text-barber-white">{member.department_name ?? "Não atribuído"}</dd>
+                <dt className="text-xs font-medium uppercase tracking-wider text-barber-muted">
+                  Departamento
+                </dt>
+                <dd className="mt-1 text-sm font-medium text-barber-white">
+                  {member.department_name ?? "Não atribuído"}
+                </dd>
               </div>
             </div>
             <div className="flex items-start gap-3">
               <Phone className="mt-0.5 h-5 w-5 shrink-0 text-barber-muted" />
               <div>
-                <dt className="text-xs font-medium uppercase tracking-wider text-barber-muted">Telefone profissional</dt>
-                <dd className="mt-1 text-sm font-medium text-barber-white">{member.professional_phone ?? "Não informado"}</dd>
+                <dt className="text-xs font-medium uppercase tracking-wider text-barber-muted">
+                  Telefone profissional
+                </dt>
+                <dd className="mt-1 text-sm font-medium text-barber-white">
+                  {member.professional_phone ?? "Não informado"}
+                </dd>
               </div>
             </div>
             <div className="flex items-start gap-3">
               <Calendar className="mt-0.5 h-5 w-5 shrink-0 text-barber-muted" />
               <div>
-                <dt className="text-xs font-medium uppercase tracking-wider text-barber-muted">Data de entrada</dt>
+                <dt className="text-xs font-medium uppercase tracking-wider text-barber-muted">
+                  Data de entrada
+                </dt>
                 <dd className="mt-1 text-sm font-medium text-barber-white">
                   {member.start_date
                     ? new Date(member.start_date + "T00:00:00").toLocaleDateString("pt-BR")
@@ -109,8 +131,12 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
               <div className="flex items-start gap-3">
                 <FileText className="mt-0.5 h-5 w-5 shrink-0 text-barber-muted" />
                 <div>
-                  <dt className="text-xs font-medium uppercase tracking-wider text-barber-muted">Observações</dt>
-                  <dd className="mt-1 whitespace-pre-line text-sm text-barber-white">{member.notes}</dd>
+                  <dt className="text-xs font-medium uppercase tracking-wider text-barber-muted">
+                    Observações
+                  </dt>
+                  <dd className="mt-1 whitespace-pre-line text-sm text-barber-white">
+                    {member.notes}
+                  </dd>
                 </div>
               </div>
             )}
@@ -120,7 +146,9 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
         {/* Role & Permissions Summary */}
         <div className="rounded-xl border border-barber-border bg-barber-graphite p-6 shadow-sm">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-semibold text-barber-white">Papel e permissões</h2>
+            <h2 className="font-display text-lg font-semibold text-barber-white">
+              Papel e permissões
+            </h2>
             <Link
               href="/dashboard/equipe/cargos"
               className="text-sm font-medium text-barber-gold hover:underline"
@@ -135,8 +163,11 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
             </p>
             <p className="mt-3 text-sm text-barber-muted">
               As permissões deste membro são herdadas do papel{" "}
-              <span className="font-medium text-barber-white">{roleLabels[member.role] ?? member.role}</span>.
-              Para conceder ou restringir permissões individuais, acesse a área de Cargos e Permissões.
+              <span className="font-medium text-barber-white">
+                {roleLabels[member.role] ?? member.role}
+              </span>
+              . Para conceder ou restringir permissões individuais, acesse a área de Cargos e
+              Permissões.
             </p>
           </div>
         </div>
@@ -147,37 +178,59 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
         <h2 className="font-display text-lg font-semibold text-barber-white">Referência rápida</h2>
         <div className="mt-4 grid gap-6 md:grid-cols-2">
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-barber-muted">Departamentos disponíveis</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-barber-muted">
+              Departamentos disponíveis
+            </p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {departments.filter((d: { id: string; name: string; is_active: boolean }) => d.is_active).map((d: { id: string; name: string; is_active: boolean }) => (
-                <span
-                  key={d.id}
-                  className={`rounded-full px-3 py-1 text-xs font-medium ${
-                    d.id === member.department_id
-                      ? "bg-barber-gold text-white"
-                      : "bg-barber-dark text-barber-muted"
-                  }`}
-                >
-                  {d.name}
-                </span>
-              ))}
+              {departments
+                .filter((d: { id: string; name: string; is_active: boolean }) => d.is_active)
+                .map((d: { id: string; name: string; is_active: boolean }) => (
+                  <span
+                    key={d.id}
+                    className={`rounded-full px-3 py-1 text-xs font-medium ${
+                      d.id === member.department_id
+                        ? "bg-barber-gold text-white"
+                        : "bg-barber-dark text-barber-muted"
+                    }`}
+                  >
+                    {d.name}
+                  </span>
+                ))}
             </div>
           </div>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-barber-muted">Papéis do sistema</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-barber-muted">
+              Papéis do sistema
+            </p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {roles.filter((r: { id: string; name: string; is_system_role: boolean; member_count: number }) => r.is_system_role).map((r: { id: string; name: string; is_system_role: boolean; member_count: number }) => (
-                <span
-                  key={r.id}
-                  className={`rounded-full px-3 py-1 text-xs font-medium ${
-                    r.name === member.role
-                      ? "bg-barber-gold text-white"
-                      : "bg-barber-dark text-barber-muted"
-                  }`}
-                >
-                  {roleLabels[r.name] ?? r.name} ({r.member_count})
-                </span>
-              ))}
+              {roles
+                .filter(
+                  (r: {
+                    id: string;
+                    name: string;
+                    is_system_role: boolean;
+                    member_count: number;
+                  }) => r.is_system_role,
+                )
+                .map(
+                  (r: {
+                    id: string;
+                    name: string;
+                    is_system_role: boolean;
+                    member_count: number;
+                  }) => (
+                    <span
+                      key={r.id}
+                      className={`rounded-full px-3 py-1 text-xs font-medium ${
+                        r.name === member.role
+                          ? "bg-barber-gold text-white"
+                          : "bg-barber-dark text-barber-muted"
+                      }`}
+                    >
+                      {roleLabels[r.name] ?? r.name} ({r.member_count})
+                    </span>
+                  ),
+                )}
             </div>
           </div>
         </div>

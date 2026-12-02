@@ -1,18 +1,20 @@
 import { z } from "zod";
+import { MAX_SALE_ITEMS, saleMoneySchema, saleQuantitySchema, validateSaleItems } from "@/lib/sales-validation";
 
 // ============================================================================
 // LINE ITEM SCHEMA (shared between orders and quotes)
 // ============================================================================
 export const lineItemSchema = z.object({
-  description: z.string().min(1, "Descrição é obrigatória"),
-  quantity: z.number().positive("Quantidade deve ser maior que zero"),
-  unit_price: z.number().min(0, "Preço unitário não pode ser negativo"),
-  discount: z.number().min(0, "Desconto não pode ser negativo").default(0),
+  description: z.string().trim().min(1, "Descrição é obrigatória").max(200),
+  quantity: saleQuantitySchema,
+  unit_price: saleMoneySchema,
+  discount: saleMoneySchema.default(0),
   product_id: z.string().uuid().nullable().optional(),
   variant_id: z.string().uuid().nullable().optional(),
 });
 
 export type LineItemInput = z.infer<typeof lineItemSchema>;
+const saleItemsSchema = z.array(lineItemSchema).min(1, "Adicione pelo menos um item").max(MAX_SALE_ITEMS).superRefine(validateSaleItems);
 
 // ============================================================================
 // ORDER SCHEMAS
@@ -22,7 +24,7 @@ export const createOrderSchema = z.object({
   channel_id: z.string().uuid().nullable().optional(),
   lead_id: z.string().uuid().nullable().optional(),
   notes: z.string().max(2000).optional(),
-  items: z.array(lineItemSchema).min(1, "Adicione pelo menos um item"),
+  items: saleItemsSchema,
 });
 
 export const updateOrderSchema = z.object({
@@ -30,7 +32,7 @@ export const updateOrderSchema = z.object({
   channel_id: z.string().uuid().nullable().optional(),
   lead_id: z.string().uuid().nullable().optional(),
   notes: z.string().max(2000).optional(),
-  items: z.array(lineItemSchema).min(1, "Adicione pelo menos um item"),
+  items: saleItemsSchema,
 });
 
 export const updateOrderStatusSchema = z.object({
@@ -51,7 +53,7 @@ export const createQuoteSchema = z.object({
   lead_id: z.string().uuid().nullable().optional(),
   valid_until: z.string().min(1, "Data de validade é obrigatória"),
   notes: z.string().max(2000).optional(),
-  items: z.array(lineItemSchema).min(1, "Adicione pelo menos um item"),
+  items: saleItemsSchema,
 });
 
 export const updateQuoteSchema = z.object({
@@ -60,7 +62,7 @@ export const updateQuoteSchema = z.object({
   lead_id: z.string().uuid().nullable().optional(),
   valid_until: z.string().min(1, "Data de validade é obrigatória"),
   notes: z.string().max(2000).optional(),
-  items: z.array(lineItemSchema).min(1, "Adicione pelo menos um item"),
+  items: saleItemsSchema,
 });
 
 export const updateQuoteStatusSchema = z.object({

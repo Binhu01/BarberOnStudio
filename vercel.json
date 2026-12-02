@@ -1,4 +1,9 @@
 {
+ "git": {
+   "deploymentEnabled": {
+     "codex/essential-fixes-2026-12-02": false
+   }
+ },
  "crons": [
  {
  "path": "/api/cron/subscription-expiry",

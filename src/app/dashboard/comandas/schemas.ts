@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_SALE_AMOUNT, MAX_SALE_ITEMS, MAX_SALE_QUANTITY, saleLineGrossCents, saleMoneySchema } from "@/lib/sales-validation";
 
 // -----------------------------------------------------------------------------
 // COMANDAS
@@ -15,32 +16,33 @@ export const addComandaItemSchema = z.object({
   order_id: z.string().uuid(),
   product_id: z.string().uuid().nullable().optional(),
   description: z.string().min(1, "Descrição é obrigatória").max(200),
-  quantity: z.number().int().positive("Quantidade deve ser maior que zero"),
-  unit_price: z.number().min(0, "Preço não pode ser negativo"),
-  discount: z.number().min(0).optional().default(0),
+  quantity: z.number().int().positive("Quantidade deve ser maior que zero").max(MAX_SALE_QUANTITY),
+  unit_price: saleMoneySchema,
+  discount: saleMoneySchema.optional().default(0),
   notes: z.string().max(300).nullable().optional(),
-});
+}).refine(item => item.discount <= saleLineGrossCents(item.quantity, item.unit_price) / 100, { path: ["discount"], message: "Desconto não pode exceder o valor do item" })
+  .refine(item => saleLineGrossCents(item.quantity, item.unit_price) / 100 <= MAX_SALE_AMOUNT, { path: ["unit_price"], message: "O valor do item excede o limite permitido" });
 
 export const updateComandaItemSchema = z.object({
-  quantity: z.number().int().positive().optional(),
-  unit_price: z.number().min(0).optional(),
-  discount: z.number().min(0).optional(),
+  quantity: z.number().int().positive().max(MAX_SALE_QUANTITY).optional(),
+  unit_price: saleMoneySchema.optional(),
+  discount: saleMoneySchema.optional(),
   notes: z.string().max(300).nullable().optional(),
 });
 
 export const orderPaymentSchema = z.object({
   payment_method: z.enum(["cash", "pix", "debit", "credit", "other"]),
-  amount: z.number().positive("Valor deve ser maior que zero"),
-  change_amount: z.number().min(0).optional().default(0),
+  amount: saleMoneySchema.positive("Valor deve ser maior que zero"),
+  change_amount: saleMoneySchema.optional().default(0),
   reference: z.string().max(200).nullable().optional(),
 });
 
 export const completeComandaSchema = z.object({
   order_id: z.string().uuid(),
   payment_method: z.enum(["cash", "pix", "debit", "credit", "other"]),
-  discount: z.number().min(0).optional().default(0),
+  discount: saleMoneySchema.optional().default(0),
   notes: z.string().max(500).nullable().optional(),
-  payments: z.array(orderPaymentSchema).min(1).optional(),
+  payments: z.array(orderPaymentSchema).max(MAX_SALE_ITEMS).optional(),
   linked_appointment_id: z.string().uuid().nullable().optional(),
 });
 

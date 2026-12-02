@@ -48,12 +48,11 @@ export function ConvertButton({ quoteId }: { quoteId: string }) {
               Converter em Pedido
             </h3>
             <p className="mt-2 text-sm text-barber-text-secondary">
-              Esta ação criará um novo pedido com base neste orçamento e marcará o orçamento como convertido. Deseja continuar?
+              Esta ação criará um novo pedido com base neste orçamento e marcará o orçamento como
+              convertido. Deseja continuar?
             </p>
             {error && (
-              <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-                {error}
-              </p>
+              <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
             )}
             <div className="mt-6 flex justify-end gap-3">
               <button

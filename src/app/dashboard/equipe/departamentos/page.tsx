@@ -1,8 +1,22 @@
 // This page uses dynamic server data
 
 import { connection } from "next/server";
-import { Building2, Plus, Archive, Users } from "lucide-react";
-import { getDepartments } from "../actions";
+import { Building2, Archive, Users } from "lucide-react";
+import { getDepartments, createDepartment, updateDepartment, archiveDepartment } from "../actions";
+import { ActionDialog } from "@/components/ui/mutation-form";
+
+async function saveDepartment(id: string | null, data: FormData) {
+  "use server";
+  const input = { name: String(data.get("name") ?? ""), description: String(data.get("description") ?? "") || null };
+  if (id) await updateDepartment(id, input);
+  else await createDepartment(input);
+}
+function DepartmentFields({ name = "", description = "" }: { name?: string; description?: string | null }) {
+  return <>
+    <label className="block">Nome do departamento<input name="name" required minLength={2} maxLength={100} defaultValue={name} className="block w-full rounded border p-2" /></label>
+    <label className="block">Descrição<textarea name="description" maxLength={500} defaultValue={description ?? ""} className="block w-full rounded border p-2" /></label>
+  </>;
+}
 
 export default async function DepartamentosPage() {
   // Opt out of static prerendering — required when cacheComponents: true
@@ -21,13 +35,7 @@ export default async function DepartamentosPage() {
             Organize sua equipe em departamentos para melhor gestão
           </p>
         </div>
-        <button
-          type="button"
-          className="inline-flex items-center gap-2 rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" />
-          Novo departamento
-        </button>
+        <ActionDialog label="Novo departamento" action={saveDepartment.bind(null, null)}><DepartmentFields /></ActionDialog>
       </div>
 
       {/* Active Departments Grid */}
@@ -61,18 +69,11 @@ export default async function DepartamentosPage() {
                 <p className="mt-1 text-sm italic text-barber-muted/60">Sem descrição</p>
               )}
               <div className="mt-4 flex items-center gap-2 opacity-0 transition-opacity group-hover:opacity-100">
-                <button
-                  type="button"
-                  className="rounded-lg border border-barber-border px-3 py-1.5 text-xs font-medium text-barber-light hover:bg-barber-dark/50"
-                >
-                  Editar
-                </button>
-                <button
-                  type="button"
-                  className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-barber-error hover:bg-barber-error/10"
-                >
-                  Arquivar
-                </button>
+                <ActionDialog label="Editar" title="Editar departamento" action={saveDepartment.bind(null, dept.id)}><DepartmentFields name={dept.name} description={dept.description} /></ActionDialog>
+                <ActionDialog label="Arquivar" title="Arquivar departamento" submitLabel="Confirmar arquivamento" action={async () => {
+                  "use server";
+                  await archiveDepartment(dept.id);
+                }}><p>Arquivar {dept.name}?</p></ActionDialog>
               </div>
             </div>
           ))}

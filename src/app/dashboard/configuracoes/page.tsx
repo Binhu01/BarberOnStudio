@@ -1,6 +1,6 @@
 import { getBarbershopSettings } from "../bloqueios/actions";
 import { SettingsForm } from "./_components/settings-form";
-import { Settings, Globe, Clock, MessageCircle } from "lucide-react";
+import { Globe, Clock, MessageCircle } from "lucide-react";
 
 export default async function ConfiguracoesPage() {
   const settings = await getBarbershopSettings();

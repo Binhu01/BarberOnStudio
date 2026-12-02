@@ -1,18 +1,12 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useForm, useFieldArray } from "react-hook-form";
+import { useRouter } from "next/navigation";
+import { useForm, useFieldArray , useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, Trash2, Package } from "lucide-react";
 import { getCategories } from "@/app/dashboard/produtos/actions";
-import {
-  createProductSchema,
-  updateProductSchema,
-  variantSchema,
-  type CreateProductInput,
-  type UpdateProductInput,
-  type VariantInput,
-} from "@/app/dashboard/produtos/schemas";
+import { createProductSchema, updateProductSchema, type CreateProductInput, type UpdateProductInput } from "@/app/dashboard/produtos/schemas";
 import { MEASUREMENT_UNITS } from "@/types/inventory";
 
 interface ProductFormProps {
@@ -22,6 +16,9 @@ interface ProductFormProps {
 }
 
 export default function ProductForm({ initialData, onSubmit, isSubmitting }: ProductFormProps) {
+  const router = useRouter();
+  const [isSaving, setIsSaving] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
   const [isLoadingCategories, setIsLoadingCategories] = useState(true);
 
@@ -31,8 +28,7 @@ export default function ProductForm({ initialData, onSubmit, isSubmitting }: Pro
     register,
     handleSubmit,
     control,
-    watch,
-    formState: { errors },
+        formState: { errors },
   } = useForm<CreateProductInput | UpdateProductInput>({
     resolver: zodResolver(schema) as never,
     defaultValues: initialData || {
@@ -41,7 +37,7 @@ export default function ProductForm({ initialData, onSubmit, isSubmitting }: Pro
       sku: "",
       barcode: "",
       brand: "",
-      category_id: "",
+      category_id: null,
       product_type: "physical",
       unit: "un",
       cost_price: 0,
@@ -49,7 +45,7 @@ export default function ProductForm({ initialData, onSubmit, isSubmitting }: Pro
       track_inventory: true,
       minimum_stock: 0,
       variants: [],
-      image_url: "",
+      image_url: null,
     },
   });
 
@@ -58,8 +54,8 @@ export default function ProductForm({ initialData, onSubmit, isSubmitting }: Pro
     name: "variants" as never,
   });
 
-  const watchProductType = watch("product_type");
-  const watchTrackInventory = watch("track_inventory");
+  const watchProductType = useWatch({ control, name: "product_type" });
+  const watchTrackInventory = useWatch({ control, name: "track_inventory" });
 
   useEffect(() => {
     async function loadCategories() {
@@ -75,12 +71,7 @@ export default function ProductForm({ initialData, onSubmit, isSubmitting }: Pro
     loadCategories();
   }, []);
 
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat("pt-BR", {
-      style: "currency",
-      currency: "BRL",
-    }).format(value);
-  };
+
 
   const addVariant = () => {
     append({
@@ -96,9 +87,21 @@ export default function ProductForm({ initialData, onSubmit, isSubmitting }: Pro
 
   return (
     <form
-      onSubmit={handleSubmit(onSubmit)}
+      onSubmit={handleSubmit(async data => {
+        setIsSaving(true); setSubmitError(null);
+        try {
+          const result = await onSubmit(data);
+          if (!result.success) throw new Error("Não foi possível salvar o produto.");
+          const id = result.id ?? initialData?.id;
+          router.push(id ? `/dashboard/produtos/${id}` : "/dashboard/produtos");
+          router.refresh();
+        } catch (error) {
+          setSubmitError(error instanceof Error ? error.message : "Não foi possível salvar o produto.");
+        } finally { setIsSaving(false); }
+      })}
       className="max-w-4xl mx-auto bg-white rounded-xl border border-barber-border p-6 shadow-sm"
     >
+      {submitError && <p role="alert" className="mb-4 text-sm text-barber-error">{submitError}</p>}
       {/* Basic Info Section */}
       <div className="mb-8">
         <h2 className="font-display text-lg font-semibold text-barber-dark pb-3 mb-6 border-b border-barber-border">
@@ -197,7 +200,7 @@ export default function ProductForm({ initialData, onSubmit, isSubmitting }: Pro
           </label>
           <select
             id="category_id"
-            {...register("category_id")}
+            {...register("category_id", { setValueAs: value => value || null })}
             disabled={isLoadingCategories}
             className="w-full px-3 py-2 border border-barber-border rounded-lg focus:outline-none focus:ring-2 focus:ring-barber-blue disabled:bg-barber-bg-secondary"
           >
@@ -473,7 +476,7 @@ export default function ProductForm({ initialData, onSubmit, isSubmitting }: Pro
 
           {fields.length === 0 && (
             <p className="text-sm text-barber-text-secondary text-center py-8">
-              Nenhuma variante adicionada. Clique em "Adicionar Variante" para começar.
+              Nenhuma variante adicionada. Clique em &quot;Adicionar Variante&quot; para começar.
             </p>
           )}
         </div>
@@ -491,7 +494,7 @@ export default function ProductForm({ initialData, onSubmit, isSubmitting }: Pro
           </label>
           <input
             id="image_url"
-            {...register("image_url")}
+            {...register("image_url", { setValueAs: value => value?.trim() || null })}
             type="text"
             placeholder="https://exemplo.com/imagem.jpg"
             className="w-full px-3 py-2 border border-barber-border rounded-lg focus:outline-none focus:ring-2 focus:ring-barber-blue"
@@ -506,7 +509,7 @@ export default function ProductForm({ initialData, onSubmit, isSubmitting }: Pro
       <div className="flex justify-end pt-4 border-t border-barber-border">
         <button
           type="submit"
-          disabled={isSubmitting}
+          disabled={isSubmitting || isSaving}
           className="px-6 py-2.5 bg-barber-blue text-white font-medium rounded-lg hover:bg-opacity-90 focus:outline-none focus:ring-2 focus:ring-barber-blue disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isSubmitting

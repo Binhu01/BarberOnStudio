@@ -1,20 +1,18 @@
-import { useEffect, useState } from "react";
-import { View, Text, ScrollView, StyleSheet, ActivityIndicator, RefreshControl } from "react-native";
+import { queryAll } from "../../../../../src/lib/query-all";
+import { useQuery } from "@tanstack/react-query";
+
+import {
+  View,
+  Text,
+  ScrollView,
+  StyleSheet,
+  ActivityIndicator,
+  RefreshControl,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "../../contexts/auth-context";
-import { Barber-OnTheme } from "../../contexts/theme-context";
+import { BarberOnTheme } from "../../contexts/theme-context";
 import { supabase } from "../../lib/supabase";
-
-interface DashboardStats {
-  orders_count: number;
-  orders_total: number;
-  customers_active: number;
-  leads_open: number;
-  stock_alerts: number;
-  receivables_pending: number;
-  payables_pending: number;
-  tasks_pending: number;
-}
 
 interface OrderRow {
   id: string;
@@ -48,55 +46,72 @@ function toNumber(v: number | string | null | undefined): number {
 
 export default function DashboardScreen() {
   const { activeOrgId, user } = useAuth();
-  const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
 
   async function loadStats() {
-    if (!activeOrgId) return;
-    setLoading(true);
+    if (!activeOrgId) return null;
 
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
     const [orders, customers, leads, inventory, receivables, payables, tasks] = await Promise.all([
-      supabase
-        .from("orders")
-        .select("id, total")
-        .eq("organization_id", activeOrgId)
-        .gte("issued_at", thirtyDaysAgo.toISOString()),
-      supabase
-        .from("customers")
-        .select("id")
-        .eq("organization_id", activeOrgId)
-        .eq("is_active", true),
-      supabase
-        .from("leads")
-        .select("id")
-        .eq("organization_id", activeOrgId)
-        .neq("status", "won")
-        .neq("status", "lost"),
-      supabase
-        .from("inventory_balances")
-        .select("id, quantity_on_hand, quantity_reserved")
-        .eq("organization_id", activeOrgId),
-      supabase
-        .from("receivables")
-        .select("id, original_amount, amount_received")
-        .eq("organization_id", activeOrgId)
-        .neq("status", "received")
-        .neq("status", "cancelled"),
-      supabase
-        .from("payables")
-        .select("id, original_amount, amount_paid")
-        .eq("organization_id", activeOrgId)
-        .neq("status", "paid")
-        .neq("status", "cancelled"),
-      supabase
-        .from("tasks")
-        .select("id")
-        .eq("organization_id", activeOrgId)
-        .neq("status", "done"),
+      queryAll(
+        supabase
+          .from("orders")
+          .select("id, total")
+          .eq("organization_id", activeOrgId)
+          .gte("issued_at", thirtyDaysAgo.toISOString())
+          .order("id"),
+      ),
+      queryAll(
+        supabase
+          .from("customers")
+          .select("id")
+          .eq("organization_id", activeOrgId)
+          .eq("status", "active")
+          .order("id"),
+      ),
+      queryAll(
+        supabase
+          .from("leads")
+          .select("id")
+          .eq("organization_id", activeOrgId)
+          .neq("status", "won")
+          .neq("status", "lost")
+          .order("id"),
+      ),
+      queryAll(
+        supabase
+          .from("inventory_balances")
+          .select("id, quantity_on_hand, quantity_reserved")
+          .eq("organization_id", activeOrgId)
+          .order("id"),
+      ),
+      queryAll(
+        supabase
+          .from("receivables")
+          .select("id, original_amount, amount_received")
+          .eq("organization_id", activeOrgId)
+          .neq("status", "received")
+          .neq("status", "cancelled")
+          .order("id"),
+      ),
+      queryAll(
+        supabase
+          .from("payables")
+          .select("id, original_amount, amount_paid")
+          .eq("organization_id", activeOrgId)
+          .neq("status", "paid")
+          .neq("status", "cancelled")
+          .order("id"),
+      ),
+      queryAll(
+        supabase
+          .from("tasks")
+          .select("id")
+          .eq("organization_id", activeOrgId)
+          .neq("status", "done")
+          .order("id"),
+      ),
     ]);
 
     const orderRows = (orders.data ?? []) as OrderRow[];
@@ -124,7 +139,7 @@ export default function DashboardScreen() {
 
     const ordersTotal = orderRows.reduce((sum, row) => sum + toNumber(row.total), 0);
 
-    setStats({
+    return {
       orders_count: orderRows.length,
       orders_total: ordersTotal,
       customers_active: (customers.data ?? []).length,
@@ -133,29 +148,30 @@ export default function DashboardScreen() {
       receivables_pending: receivablesPending,
       payables_pending: payablesPending,
       tasks_pending: (tasks.data ?? []).length,
-    });
-    setLoading(false);
-    setRefreshing(false);
+    };
   }
 
-  useEffect(() => {
-    loadStats();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeOrgId]);
+  const {
+    data: stats = null,
+    isPending: loading,
+    isRefetching: refreshing,
+    refetch,
+    error,
+  } = useQuery({ queryKey: ["stats", activeOrgId], queryFn: loadStats, enabled: !!activeOrgId });
 
   const fmt = (v: number) =>
     new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v);
 
   return (
     <SafeAreaView style={styles.container}>
+      {error && <Text accessibilityRole="alert">Não foi possível carregar os dados.</Text>}
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => {
-              setRefreshing(true);
-              loadStats();
+              void refetch();
             }}
           />
         }
@@ -163,21 +179,17 @@ export default function DashboardScreen() {
         {/* Header */}
         <View style={styles.header}>
           <View>
-            <Text style={styles.greeting}>
-              Olá, {user?.user_metadata?.full_name ?? "Usuário"}
-            </Text>
+            <Text style={styles.greeting}>Olá, {user?.user_metadata?.full_name ?? "Usuário"}</Text>
             <Text style={styles.orgName}>Resumo da empresa</Text>
           </View>
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>
-              {(user?.email?.[0] ?? "U").toUpperCase()}
-            </Text>
+            <Text style={styles.avatarText}>{(user?.email?.[0] ?? "U").toUpperCase()}</Text>
           </View>
         </View>
 
         {loading && !stats ? (
           <View style={styles.loader}>
-            <ActivityIndicator size="large" color={Barber-OnTheme.colors.blue} />
+            <ActivityIndicator size="large" color={BarberOnTheme.colors.blue} />
           </View>
         ) : stats ? (
           <>
@@ -198,9 +210,7 @@ export default function DashboardScreen() {
               </View>
               <View style={styles.card}>
                 <Text style={styles.cardLabel}>Estoque baixo</Text>
-                <Text
-                  style={[styles.cardValue, stats.stock_alerts > 0 && styles.alert]}
-                >
+                <Text style={[styles.cardValue, stats.stock_alerts > 0 && styles.alert]}>
                   {stats.stock_alerts}
                 </Text>
               </View>
@@ -244,7 +254,7 @@ export default function DashboardScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Barber-OnTheme.colors.bg },
+  container: { flex: 1, backgroundColor: BarberOnTheme.colors.bg },
   content: { padding: 16, paddingBottom: 32 },
   header: {
     flexDirection: "row",
@@ -252,17 +262,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 24,
   },
-  greeting: { fontSize: 20, fontWeight: "700", color: Barber-OnTheme.colors.dark },
+  greeting: { fontSize: 20, fontWeight: "700", color: BarberOnTheme.colors.dark },
   orgName: {
     fontSize: 13,
-    color: Barber-OnTheme.colors.textSecondary,
+    color: BarberOnTheme.colors.textSecondary,
     marginTop: 2,
   },
   avatar: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: Barber-OnTheme.colors.blue,
+    backgroundColor: BarberOnTheme.colors.blue,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -278,43 +288,43 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: "47%",
     backgroundColor: "#FFFFFF",
-    borderRadius: Barber-OnTheme.radius.md,
+    borderRadius: BarberOnTheme.radius.md,
     padding: 16,
     borderWidth: 1,
-    borderColor: Barber-OnTheme.colors.border,
+    borderColor: BarberOnTheme.colors.border,
   },
   cardLabel: {
     fontSize: 11,
     fontWeight: "600",
     textTransform: "uppercase",
     letterSpacing: 0.5,
-    color: Barber-OnTheme.colors.textSecondary,
+    color: BarberOnTheme.colors.textSecondary,
   },
   cardValue: {
     fontSize: 22,
     fontWeight: "700",
-    color: Barber-OnTheme.colors.dark,
+    color: BarberOnTheme.colors.dark,
     marginTop: 6,
   },
   cardSub: {
     fontSize: 12,
-    color: Barber-OnTheme.colors.textSecondary,
+    color: BarberOnTheme.colors.textSecondary,
     marginTop: 2,
   },
-  alert: { color: Barber-OnTheme.colors.error },
+  alert: { color: BarberOnTheme.colors.error },
   section: { marginBottom: 20 },
   sectionTitle: {
     fontSize: 16,
     fontWeight: "600",
-    color: Barber-OnTheme.colors.dark,
+    color: BarberOnTheme.colors.dark,
     marginBottom: 10,
   },
   emptyBox: {
     backgroundColor: "#FFFFFF",
-    borderRadius: Barber-OnTheme.radius.md,
+    borderRadius: BarberOnTheme.radius.md,
     padding: 16,
     borderWidth: 1,
-    borderColor: Barber-OnTheme.colors.border,
+    borderColor: BarberOnTheme.colors.border,
   },
-  emptyText: { fontSize: 13, color: Barber-OnTheme.colors.textSecondary },
+  emptyText: { fontSize: 13, color: BarberOnTheme.colors.textSecondary },
 });

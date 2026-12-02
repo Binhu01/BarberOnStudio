@@ -1,11 +1,13 @@
+import { getActiveOrganization } from '@/lib/organizations';
 // @cache-bust: 2026-11-23T00-00-00 — monitoring dashboard
 
+// @cache-bust: 2026-11-23T00-00-00 — monitoring dashboard
 import { connection } from "next/server";
 import { requireAdminClient } from "@/lib/supabase/admin";
 import { getUserIdFromHeader } from "@/lib/auth-user";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { Activity, AlertTriangle, CheckCircle, Clock, Users, Zap } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle, Clock, Zap } from "lucide-react";
 
 export default async function MonitoramentoPage() {
  await connection();
@@ -19,18 +21,9 @@ export default async function MonitoramentoPage() {
  }
 
  // Verificar se é admin (OWNER da organização ativa)
- const { data: membership } = await supabase
- .from("organization_members")
- .select("role, organization_id")
- .eq("user_id", userId)
- .eq("is_active", true)
- .maybeSingle();
-
- if (!membership || membership.role !== "OWNER") {
- redirect("/dashboard");
- }
-
- const orgId = membership.organization_id;
+ const active = await getActiveOrganization();
+ if (!active || active.org.membership.user_id !== userId || active.org.membership.role !== 'OWNER') redirect('/dashboard');
+ const orgId = active.org.id;
 
  // Buscar métricas em paralelo
  const [
@@ -49,15 +42,15 @@ export default async function MonitoramentoPage() {
  supabase
  .from("notification_logs")
  .select("status, channel")
- .gte("created_at", new Date(Date.now() - 86400000).toISOString())
+ .gte("created_at", new Date(new Date().getTime() - 86400000).toISOString())
  .eq("organization_id", orgId),
 
  // Eventos de assinatura recentes
  supabase
  .from("subscription_events")
- .select("event_type, created_at")
+ .select("event_type, occurred_at")
  .eq("organization_id", orgId)
- .order("created_at", { ascending: false })
+ .order("occurred_at", { ascending: false })
  .limit(10),
 
  // Últimos erros (se houver tabela de logs)
@@ -219,7 +212,7 @@ export default async function MonitoramentoPage() {
  <tr key={i}>
  <td className="py-2 font-medium text-barber-white">{evt.event_type}</td>
  <td className="py-2 text-barber-muted">
- {new Date(evt.created_at).toLocaleString("pt-BR")}
+ {new Date(evt.occurred_at).toLocaleString("pt-BR")}
  </td>
  </tr>
  ))}

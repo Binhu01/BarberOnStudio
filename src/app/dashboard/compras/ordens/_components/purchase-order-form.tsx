@@ -1,4 +1,7 @@
 "use client";
+import Link from "next/link";
+
+import { getErrorMessage } from "@/lib/error-message";
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -78,7 +81,9 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
       return;
     }
 
-    const validItems = items.filter((item) => item.product_id && item.quantity > 0 && item.unit_price >= 0);
+    const validItems = items.filter(
+      (item) => item.product_id && item.quantity > 0 && item.unit_price >= 0,
+    );
     if (validItems.length === 0) {
       setError("Adicione pelo menos um item com produto, quantidade e preço.");
       return;
@@ -107,7 +112,7 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
         router.push("/dashboard/compras/ordens");
         router.refresh();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Erro ao criar ordem de compra.");
+        setError(err instanceof Error ? getErrorMessage(err) : "Erro ao criar ordem de compra.");
       }
     });
   }
@@ -141,7 +146,9 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
             </select>
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium text-barber-dark">Data de emissão *</label>
+            <label className="mb-1 block text-sm font-medium text-barber-dark">
+              Data de emissão *
+            </label>
             <input
               type="date"
               value={issueDate}
@@ -151,7 +158,9 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
             />
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium text-barber-dark">Previsão de entrega</label>
+            <label className="mb-1 block text-sm font-medium text-barber-dark">
+              Previsão de entrega
+            </label>
             <input
               type="date"
               value={expectedDelivery}
@@ -160,7 +169,9 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
             />
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium text-barber-dark">Depósito destino</label>
+            <label className="mb-1 block text-sm font-medium text-barber-dark">
+              Depósito destino
+            </label>
             <input
               value={warehouseId}
               onChange={(e) => setWarehouseId(e.target.value)}
@@ -181,7 +192,9 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
             />
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium text-barber-dark">Custos adicionais (R$)</label>
+            <label className="mb-1 block text-sm font-medium text-barber-dark">
+              Custos adicionais (R$)
+            </label>
             <input
               type="number"
               step="0.01"
@@ -211,11 +224,16 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
 
         <div className="mt-4 space-y-3">
           {items.map((item, index) => (
-            <div key={index} className="rounded-lg border border-barber-border/50 bg-barber-bg-secondary/20 p-4">
+            <div
+              key={index}
+              className="rounded-lg border border-barber-border/50 bg-barber-bg-secondary/20 p-4"
+            >
               <div className="flex items-start gap-3">
                 <div className="grid flex-1 gap-3 md:grid-cols-6">
                   <div className="md:col-span-2">
-                    <label className="mb-1 block text-xs font-medium text-barber-dark">Produto (ID) *</label>
+                    <label className="mb-1 block text-xs font-medium text-barber-dark">
+                      Produto (ID) *
+                    </label>
                     <input
                       value={item.product_id}
                       onChange={(e) => updateItem(index, "product_id", e.target.value)}
@@ -224,40 +242,54 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-barber-dark">Qtd. *</label>
+                    <label className="mb-1 block text-xs font-medium text-barber-dark">
+                      Qtd. *
+                    </label>
                     <input
                       type="number"
                       min="0.01"
                       step="any"
                       value={item.quantity || ""}
-                      onChange={(e) => updateItem(index, "quantity", parseFloat(e.target.value) || 0)}
+                      onChange={(e) =>
+                        updateItem(index, "quantity", parseFloat(e.target.value) || 0)
+                      }
                       className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-barber-dark">Preço unit. *</label>
+                    <label className="mb-1 block text-xs font-medium text-barber-dark">
+                      Preço unit. *
+                    </label>
                     <input
                       type="number"
                       min="0"
                       step="0.01"
                       value={item.unit_price || ""}
-                      onChange={(e) => updateItem(index, "unit_price", parseFloat(e.target.value) || 0)}
+                      onChange={(e) =>
+                        updateItem(index, "unit_price", parseFloat(e.target.value) || 0)
+                      }
                       className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-barber-dark">Desconto</label>
+                    <label className="mb-1 block text-xs font-medium text-barber-dark">
+                      Desconto
+                    </label>
                     <input
                       type="number"
                       min="0"
                       step="0.01"
                       value={item.discount || ""}
-                      onChange={(e) => updateItem(index, "discount", parseFloat(e.target.value) || 0)}
+                      onChange={(e) =>
+                        updateItem(index, "discount", parseFloat(e.target.value) || 0)
+                      }
                       className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-barber-dark">Variante (ID)</label>
+                    <label className="mb-1 block text-xs font-medium text-barber-dark">
+                      Variante (ID)
+                    </label>
                     <input
                       value={item.variant_id}
                       onChange={(e) => updateItem(index, "variant_id", e.target.value)}
@@ -306,7 +338,9 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
             {additionalCosts > 0 && (
               <div className="flex justify-between">
                 <span className="text-barber-text-secondary">Custos adicionais</span>
-                <span className="font-medium text-barber-dark">R$ {additionalCosts.toFixed(2)}</span>
+                <span className="font-medium text-barber-dark">
+                  R$ {additionalCosts.toFixed(2)}
+                </span>
               </div>
             )}
             <div className="flex justify-between border-t border-barber-border pt-2 text-base font-bold">
@@ -330,7 +364,9 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
           />
         </div>
         <div className="rounded-xl border border-barber-border bg-white p-6 shadow-sm">
-          <h2 className="font-display text-lg font-semibold text-barber-dark">Condições comerciais</h2>
+          <h2 className="font-display text-lg font-semibold text-barber-dark">
+            Condições comerciais
+          </h2>
           <textarea
             value={commercialTerms}
             onChange={(e) => setCommercialTerms(e.target.value)}
@@ -351,13 +387,13 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
           <Save className="h-4 w-4" />
           {isPending ? "Criando…" : "Criar ordem de compra"}
         </button>
-        <a
+        <Link
           href="/dashboard/compras/ordens"
           className="inline-flex items-center gap-2 rounded-lg border border-barber-border bg-white px-6 py-2.5 text-sm font-medium text-barber-dark transition-colors hover:bg-barber-bg-secondary"
         >
           <X className="h-4 w-4" />
           Cancelar
-        </a>
+        </Link>
       </div>
     </form>
   );

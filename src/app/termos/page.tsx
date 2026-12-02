@@ -30,7 +30,7 @@ export default function TermosPage() {
  1. Aceitação dos Termos
  </h2>
  <p>
- Ao acessar ou utilizar o Barber-On Studio ("Plataforma"), você concorda com estes Termos de Uso.
+ Ao acessar ou utilizar o Barber-On Studio (&quot;Plataforma&quot;), você concorda com estes Termos de Uso.
  Caso não concorde, não utilize a Plataforma. Reservamo-nos o direito de alterar estes termos a qualquer momento,
  sendo sua responsabilidade revisá-los periodicamente.
  </p>
@@ -86,7 +86,7 @@ export default function TermosPage() {
  6. Limitação de Responsabilidade
  </h2>
  <p>
- A Plataforma é fornecida "como está". Não garantimos que o serviço será ininterrupto, livre de erros ou
+ A Plataforma é fornecida &quot;como está&quot;. Não garantimos que o serviço será ininterrupto, livre de erros ou
  completamente seguro. Em nenhuma hipótese seremos responsáveis por danos indiretos, incidentais ou
  consequenciais decorrentes do uso da Plataforma. Nossa responsabilidade total limita-se ao valor pago
  nos últimos 12 meses de assinatura.

@@ -1,12 +1,11 @@
 "use server";
+import {requirePermission as requireActionPermission} from '@/lib/permissions';
+
 
 import { createClient } from "@/lib/supabase/server";
-import { cookies } from "next/headers";
-import type { InteractionType } from "@/types/crm";
-import {
-  createInteractionSchema,
-  type CreateInteractionInput,
-} from "./interaction-schemas";
+import { getActiveOrganization } from '@/lib/organizations';
+
+import { createInteractionSchema, type CreateInteractionInput } from "./interaction-schemas";
 
 // Schemas and types are in ./interaction-schemas.ts (cannot export non-functions from "use server")
 
@@ -15,37 +14,9 @@ import {
 // ---------------------------------------------------------------------------
 
 async function getActiveOrgId(userId: string): Promise<string> {
-  const supabase = await createClient();
-  const cookieStore = await cookies();
-  const activeOrgCookie = cookieStore.get("barber_active_org")?.value;
-
-  if (activeOrgCookie) {
-    const { data: membership } = await supabase
-      .from("organization_members")
-      .select("organization_id")
-      .eq("user_id", userId)
-      .eq("organization_id", activeOrgCookie)
-      .maybeSingle();
-
-    if (membership) {
-      return membership.organization_id;
-    }
-  }
-
-  // Fallback to first membership
-  const { data: fallback } = await supabase
-    .from("organization_members")
-    .select("organization_id")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-
-  if (!fallback) {
-    throw new Error("No organization membership found for user");
-  }
-
-  return fallback.organization_id;
+  const active = await getActiveOrganization();
+  if (!active || active.org.membership.user_id !== userId) throw new Error('Organização não encontrada');
+  return active.org.id;
 }
 
 // ---------------------------------------------------------------------------
@@ -60,6 +31,7 @@ export async function getInteractions(params: {
   customerId?: string;
   leadId?: string;
 }) {
+  await requireActionPermission("customers.view");
   const { customerId, leadId } = params;
 
   if (Boolean(customerId) === Boolean(leadId)) {
@@ -102,6 +74,7 @@ export async function getInteractions(params: {
  * Create a new interaction linked to a customer or lead.
  */
 export async function createInteraction(data: CreateInteractionInput) {
+  await requireActionPermission("customers.create");
   const parsed = createInteractionSchema.safeParse(data);
 
   if (!parsed.success) {
@@ -172,6 +145,7 @@ export async function createInteraction(data: CreateInteractionInput) {
  * to the user's active organization.
  */
 export async function deleteInteraction(id: string) {
+  await requireActionPermission("customers.delete");
   const supabase = await createClient();
   const {
     data: { user },

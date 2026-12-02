@@ -1,5 +1,5 @@
 import { Clock } from "lucide-react";
-import type { OrderStatusHistoryEntry, OrderStatus } from "@/types/sales";
+import type { OrderStatusHistoryEntry } from "@/types/sales";
 
 const dateTimeFormatter = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",

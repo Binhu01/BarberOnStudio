@@ -1,4 +1,6 @@
 "use server";
+import { getActiveOrganization } from '@/lib/organizations';
+
 
 import { createClient } from "@/lib/supabase/server";
 import type { EntitlementMap, SubscriptionStatus } from "@/types/billing";
@@ -12,15 +14,11 @@ async function getCtx() {
  const { data: { user } } = await supabase.auth.getUser();
  if (!user) throw new Error("Não autenticado");
 
- const { data: membership } = await supabase
- .from("memberships")
- .select("organization_id, role, id, status")
- .eq("user_id", user.id)
- .eq("status", "active")
- .single();
- if (!membership) throw new Error("Organização não encontrada");
+ const active = await getActiveOrganization();
+ if (!active) throw new Error('Organização não encontrada');
+ const membership = active.org.membership;
 
- return { supabase, user, orgId: membership.organization_id, role: membership.role };
+ return { supabase, user, orgId: active.org.id, role: membership.role };
 }
 
 // ============================================================================
@@ -83,14 +81,19 @@ export async function getOrganizationEntitlements(): Promise<EntitlementMap> {
 
  const map: EntitlementMap = {};
  for (const e of entitlements ?? []) {
+ const { data: enabled, error } = await supabase.rpc("check_entitlement", {
+ p_org_id: orgId,
+ p_feature_key: e.feature_key,
+ });
+ if (error) return {};
  map[e.feature_key] = {
- is_enabled: e.is_enabled,
- limit_value: e.limit_value,
+ is_enabled: e.is_enabled && enabled === true,
+ limit_value: enabled === true ? e.limit_value : 0,
  limit_unit: e.limit_unit,
  };
  }
 
- return map;
+ return Object.values(map).some((feature) => feature.is_enabled) ? map : {};
 }
 
 // ============================================================================

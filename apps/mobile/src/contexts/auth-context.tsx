@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useCallback } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Session, User } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 
@@ -15,6 +16,8 @@ interface AuthContextType {
   memberships: Membership[];
   activeOrgId: string | null;
   isLoading: boolean;
+  authError: string | null;
+  reloadMemberships: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<{ error?: string }>;
   signUp: (email: string, password: string, fullName: string) => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
@@ -24,81 +27,154 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
   const [session, setSession] = useState<Session | null>(null);
   const [memberships, setMemberships] = useState<Membership[]>([]);
   const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const loadedForUserId = useRef<string | null>(null);
-
+  const [authError, setAuthError] = useState<string | null>(null);
+  const currentUser = useRef<string | null>(null),
+    loadedFor = useRef<string | null>(null),
+    revision = useRef(0);
+  const invalidateRequests = useCallback(() => {
+    ++revision.current;
+    loadedFor.current = null;
+  }, []);
+  const loadMemberships = useCallback(async (userId: string) => {
+    if (loadedFor.current === userId) return;
+    loadedFor.current = userId;
+    const request = ++revision.current;
+    setIsLoading(true);
+    setAuthError(null);
+    try {
+      const { data, error } = await supabase
+        .from("memberships")
+        .select("id, organization_id, role, status")
+        .eq("user_id", userId)
+        .eq("status", "active");
+      if (error) throw error;
+      if (request !== revision.current || currentUser.current !== userId) return;
+      const mems = (data ?? []) as Membership[];
+      setMemberships(mems);
+      setActiveOrgId((previous) =>
+        mems.some((m) => m.organization_id === previous)
+          ? previous
+          : (mems[0]?.organization_id ?? null),
+      );
+    } catch {
+      if (request !== revision.current || currentUser.current !== userId) return;
+      loadedFor.current = null;
+      setMemberships([]);
+      setActiveOrgId(null);
+      setAuthError("Não foi possível carregar suas organizações. Tente novamente.");
+    } finally {
+      if (request === revision.current && currentUser.current === userId) setIsLoading(false);
+    }
+  }, []);
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      if (session?.user) {
-        loadMemberships(session.user.id);
-      } else {
-        setIsLoading(false);
-      }
-    });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-      if (session?.user) {
-        loadMemberships(session.user.id);
-      } else {
+    let alive = true,
+      eventSeen = false;
+    const apply = (next: Session | null) => {
+      if (!alive) return;
+      const id = next?.user.id ?? null;
+      if (currentUser.current !== id) {
+        ++revision.current;
+        currentUser.current = id;
+        loadedFor.current = null;
+        queryClient.clear();
         setMemberships([]);
         setActiveOrgId(null);
-        loadedForUserId.current = null;
-        setIsLoading(false);
+        setAuthError(null);
       }
+      setSession(next);
+      if (id) void loadMemberships(id);
+      else setIsLoading(false);
+    };
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, next) => {
+      eventSeen = true;
+      apply(next);
     });
-
-    return () => subscription.unsubscribe();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  async function loadMemberships(userId: string) {
-    // Guard against redundant calls for the same user
-    if (loadedForUserId.current === userId) return;
-    loadedForUserId.current = userId;
-
-    const { data } = await supabase
-      .from("memberships")
-      .select("id, organization_id, role, status")
-      .eq("user_id", userId)
-      .eq("status", "active");
-
-    const mems = (data ?? []) as Membership[];
-    setMemberships(mems);
-
-    if (mems.length > 0 && !activeOrgId) {
-      setActiveOrgId(mems[0].organization_id);
+    void supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (!alive || eventSeen) return;
+        if (error) {
+          setAuthError("Não foi possível verificar a sessão. Tente novamente.");
+          setIsLoading(false);
+          return;
+        }
+        apply(data.session);
+      })
+      .catch(() => {
+        if (alive && !eventSeen) {
+          setAuthError("Não foi possível verificar a sessão. Tente novamente.");
+          setIsLoading(false);
+        }
+      });
+    return () => {
+      alive = false;
+      invalidateRequests();
+      subscription.unsubscribe();
+    };
+  }, [loadMemberships, queryClient, invalidateRequests]);
+  async function reloadMemberships() {
+    loadedFor.current = null;
+    try {
+      const { data, error } = await supabase.auth.getSession();
+      if (error) throw error;
+      if (!data.session) {
+        currentUser.current = null;
+        setSession(null);
+        setAuthError(null);
+        setIsLoading(false);
+        queryClient.clear();
+        return;
+      }
+      if (currentUser.current !== data.session.user.id) {
+        ++revision.current;
+        queryClient.clear();
+        setMemberships([]);
+        setActiveOrgId(null);
+      }
+      currentUser.current = data.session.user.id;
+      setSession(data.session);
+      await loadMemberships(data.session.user.id);
+    } catch {
+      setAuthError("Não foi possível verificar a sessão. Tente novamente.");
+      setIsLoading(false);
     }
-    setIsLoading(false);
   }
-
   async function signIn(email: string, password: string) {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return { error: error.message };
-    return {};
+    return error ? { error: error.message } : {};
   }
-
   async function signUp(email: string, password: string, fullName: string) {
     const { error } = await supabase.auth.signUp({
       email,
       password,
       options: { data: { full_name: fullName } },
     });
-    if (error) return { error: error.message };
-    return {};
+    return error ? { error: error.message } : {};
   }
-
   async function signOut() {
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
+    ++revision.current;
+    currentUser.current = null;
+    loadedFor.current = null;
+    queryClient.clear();
+    setSession(null);
     setMemberships([]);
     setActiveOrgId(null);
-    loadedForUserId.current = null;
+    setAuthError(null);
   }
-
+  function setActiveOrg(orgId: string) {
+    if (!memberships.some((m) => m.organization_id === orgId && m.status === "active"))
+      throw new Error("Organização indisponível");
+    setActiveOrgId(orgId);
+  }
   return (
     <AuthContext.Provider
       value={{
@@ -107,10 +183,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         memberships,
         activeOrgId,
         isLoading,
+        authError,
+        reloadMemberships,
         signIn,
         signUp,
         signOut,
-        setActiveOrg: setActiveOrgId,
+        setActiveOrg,
       }}
     >
       {children}

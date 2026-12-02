@@ -1,20 +1,11 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useForm, useFieldArray } from "react-hook-form";
+import { useForm, useFieldArray, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
-import {
-  AlertCircle,
-  Loader2,
-  Plus,
-  Trash2,
-  Search,
-} from "lucide-react";
-import {
-  createOrderSchema,
-  type CreateOrderInput,
-} from "../../schemas";
+import { AlertCircle, Loader2, Plus, Trash2, Search } from "lucide-react";
+import { createOrderSchema, type CreateOrderInput } from "../../schemas";
 import type { OrderWithDetails } from "@/types/sales";
 import type { Customer } from "@/types/crm";
 import type { SalesChannel } from "@/types/sales";
@@ -30,18 +21,14 @@ interface OrderFormProps {
 const formatCurrency = (value: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 
-export default function OrderForm({
-  initialData,
-  submitLabel,
-  onSubmit,
-}: OrderFormProps) {
+export default function OrderForm({ initialData, submitLabel, onSubmit }: OrderFormProps) {
   const router = useRouter();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Customer search state
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [customerSearch, setCustomerSearch] = useState("");
+  const [customerSearch, setCustomerSearch] = useState(initialData?.customer?.name ?? "");
   const [isLoadingCustomers, setIsLoadingCustomers] = useState(false);
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
 
@@ -51,7 +38,6 @@ export default function OrderForm({
   const {
     register,
     handleSubmit,
-    watch,
     setValue,
     control,
     formState: { errors },
@@ -59,7 +45,7 @@ export default function OrderForm({
     resolver: zodResolver(createOrderSchema) as never,
     defaultValues: {
       customer_id: initialData?.customer_id ?? "",
-      channel_id: initialData?.channel_id ?? "",
+      channel_id: initialData?.channel_id ?? null,
       notes: initialData?.notes ?? "",
       items: initialData?.items?.map((item) => ({
         description: item.description,
@@ -75,9 +61,8 @@ export default function OrderForm({
     name: "items",
   });
 
-  const watchedItems = watch("items");
-  const selectedCustomerId = watch("customer_id");
-  const selectedChannelId = watch("channel_id");
+  const watchedItems = useWatch({ control, name: "items" });
+  const selectedCustomerId = useWatch({ control, name: "customer_id" });
 
   // Load channels on mount
   useEffect(() => {
@@ -90,28 +75,18 @@ export default function OrderForm({
     loadChannels();
   }, []);
 
-  // Load initial customer name for display
-  useEffect(() => {
-    if (initialData?.customer) {
-      setCustomerSearch(initialData.customer.name);
-    }
-  }, [initialData]);
-
   // Search customers with debounce
-  const searchCustomers = useCallback(
-    async (search: string) => {
-      setIsLoadingCustomers(true);
-      try {
-        const result = await getCustomers({ search, pageSize: 20 });
-        if ("customers" in result) {
-          setCustomers(result.customers);
-        }
-      } finally {
-        setIsLoadingCustomers(false);
+  const searchCustomers = useCallback(async (search: string) => {
+    setIsLoadingCustomers(true);
+    try {
+      const result = await getCustomers({ search, pageSize: 20 });
+      if ("customers" in result) {
+        setCustomers(result.customers);
       }
-    },
-    [],
-  );
+    } finally {
+      setIsLoadingCustomers(false);
+    }
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -127,15 +102,17 @@ export default function OrderForm({
     return item.quantity * item.unit_price - item.discount;
   };
 
-  const subtotal = watchedItems?.reduce((sum, item) => {
-    if (!item) return sum;
-    return sum + item.quantity * item.unit_price;
-  }, 0) ?? 0;
+  const subtotal =
+    watchedItems?.reduce((sum, item) => {
+      if (!item) return sum;
+      return sum + item.quantity * item.unit_price;
+    }, 0) ?? 0;
 
-  const totalDiscount = watchedItems?.reduce((sum, item) => {
-    if (!item) return sum;
-    return sum + (item.discount ?? 0);
-  }, 0) ?? 0;
+  const totalDiscount =
+    watchedItems?.reduce((sum, item) => {
+      if (!item) return sum;
+      return sum + (item.discount ?? 0);
+    }, 0) ?? 0;
 
   const grandTotal = subtotal - totalDiscount;
 
@@ -191,10 +168,7 @@ export default function OrderForm({
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           {/* Customer Selector */}
           <div className="relative sm:col-span-2">
-            <label
-              htmlFor="customer-search"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="customer-search" className="block text-sm font-medium text-barber-dark">
               Cliente <span className="text-red-500">*</span>
             </label>
             <div className="relative mt-1">
@@ -268,15 +242,12 @@ export default function OrderForm({
 
           {/* Channel Selector */}
           <div>
-            <label
-              htmlFor="channel_id"
-              className="block text-sm font-medium text-barber-dark"
-            >
+            <label htmlFor="channel_id" className="block text-sm font-medium text-barber-dark">
               Canal de Venda
             </label>
             <select
               id="channel_id"
-              {...register("channel_id")}
+              {...register("channel_id", { setValueAs: value => value || null })}
               className="mt-1 w-full rounded-lg border border-barber-border px-3 py-2 text-sm text-barber-dark focus:border-barber-blue focus:outline-none focus:ring-1 focus:ring-barber-blue"
             >
               <option value="">Selecione um canal (opcional)</option>
@@ -393,6 +364,7 @@ export default function OrderForm({
                           {...register(`items.${index}.discount`, { valueAsNumber: true })}
                           className="mt-1 w-full rounded-lg border border-barber-border px-3 py-2 text-sm text-barber-dark focus:border-barber-blue focus:outline-none focus:ring-1 focus:ring-barber-blue"
                         />
+                        {errors.items?.[index]?.discount && <p role="alert" className="mt-1 text-xs text-red-600">{errors.items[index]?.discount?.message}</p>}
                       </div>
                     </div>
                   </div>
@@ -453,10 +425,7 @@ export default function OrderForm({
           Observações
         </h2>
         <div className="mt-4">
-          <label
-            htmlFor="notes"
-            className="block text-sm font-medium text-barber-dark"
-          >
+          <label htmlFor="notes" className="block text-sm font-medium text-barber-dark">
             Notas
           </label>
           <textarea

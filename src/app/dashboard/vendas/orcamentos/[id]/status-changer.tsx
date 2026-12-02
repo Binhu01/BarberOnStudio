@@ -51,9 +51,7 @@ export function StatusChanger({
 
   return (
     <div className="rounded-xl border border-barber-border bg-white p-6 shadow-sm">
-      <h2 className="font-display text-base font-semibold text-barber-dark">
-        Alterar status
-      </h2>
+      <h2 className="font-display text-base font-semibold text-barber-dark">Alterar status</h2>
       <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative">
           <select
@@ -82,12 +80,8 @@ export function StatusChanger({
           {loading ? "Atualizando..." : "Atualizar status"}
         </button>
       </div>
-      {error && (
-        <p className="mt-3 text-sm text-red-600">{error}</p>
-      )}
-      {success && (
-        <p className="mt-3 text-sm text-green-600">Status atualizado com sucesso.</p>
-      )}
+      {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
+      {success && <p className="mt-3 text-sm text-green-600">Status atualizado com sucesso.</p>}
     </div>
   );
 }

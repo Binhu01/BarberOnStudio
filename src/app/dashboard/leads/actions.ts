@@ -1,15 +1,11 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import { requirePermission as requireActionPermission, requireOrganizationPermission } from "@/lib/permissions";
 
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getUserIdFromHeader } from "@/lib/auth-user";
-import { cookies } from "next/headers";
-import type {
-  Lead,
-  LeadWithStage,
-  Pipeline,
-  PipelineStage,
-} from "@/types/crm";
+import { getActiveOrganization } from "@/lib/organizations";
+import type { Lead, LeadWithStage, Pipeline, PipelineStage } from "@/types/crm";
 import {
   createLeadSchema,
   updateLeadSchema,
@@ -24,37 +20,10 @@ import {
 // ---------------------------------------------------------------------------
 
 async function getActiveOrgId(userId: string): Promise<string> {
-  const supabase = requireAdminClient();
-  const cookieStore = await cookies();
-  const activeOrgCookie = cookieStore.get("barber_active_org")?.value;
-
-  if (activeOrgCookie) {
-    const { data: membership } = await supabase
-      .from("organization_members")
-      .select("organization_id")
-      .eq("user_id", userId)
-      .eq("organization_id", activeOrgCookie)
-      .maybeSingle();
-
-    if (membership) {
-      return membership.organization_id;
-    }
-  }
-
-  // Fallback to first membership
-  const { data: fallback } = await supabase
-    .from("organization_members")
-    .select("organization_id")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-
-  if (!fallback) {
-    throw new Error("No organization membership found for user");
-  }
-
-  return fallback.organization_id;
+  const active = await getActiveOrganization();
+  if (!active || active.org.membership.user_id !== userId)
+    throw new Error("Organização não encontrada");
+  return active.org.id;
 }
 
 // ---------------------------------------------------------------------------
@@ -73,10 +42,12 @@ export async function getLeads(params: {
   page?: number;
   pageSize?: number;
 }) {
+  await requireActionPermission("leads.view");
   const userId = await getUserIdFromHeader();
   const orgId = await getActiveOrgId(userId);
   const supabase = createAdminClient();
-  if (!supabase) return { leads: [], total: 0, page: params.page ?? 1, pageSize: params.pageSize ?? 20 };
+  if (!supabase)
+    return { leads: [], total: 0, page: params.page ?? 1, pageSize: params.pageSize ?? 20 };
   const page = params.page ?? 1;
   const pageSize = params.pageSize ?? 20;
   const from = (page - 1) * pageSize;
@@ -87,7 +58,7 @@ export async function getLeads(params: {
     .select(
       `*,
        stage:pipeline_stages!inner(*)`,
-      { count: "exact" }
+      { count: "exact" },
     )
     .eq("organization_id", orgId)
     .order("created_at", { ascending: false });
@@ -101,13 +72,13 @@ export async function getLeads(params: {
 
   // Additional status filter (non-archive)
   if (params.status && params.status !== "archived") {
-    query = query.eq("status", params.status);
+    query = query.filter("status", "eq", params.status);
   }
 
   // Search across name, company_name, email
   if (params.search) {
     query = query.or(
-      `name.ilike.%${params.search}%,company_name.ilike.%${params.search}%,email.ilike.%${params.search}%`
+      `name.ilike.%${params.search}%,company_name.ilike.%${params.search}%,email.ilike.%${params.search}%`,
     );
   }
 
@@ -139,31 +110,34 @@ export async function getLeads(params: {
  * Get leads grouped by pipeline stage for Kanban board display.
  */
 export async function getLeadsByStage(pipelineId: string) {
+  await requireActionPermission("leads.view");
   const userId = await getUserIdFromHeader();
   const orgId = await getActiveOrgId(userId);
   const supabase = createAdminClient();
   if (!supabase) return [];
 
   // Fetch stages ordered by position
-  const { data: stages, error: stagesError } = await supabase
-    .from("pipeline_stages")
-    .select("*")
-    .eq("pipeline_id", pipelineId)
-    .eq("organization_id", orgId)
-    .order("position", { ascending: true });
-
-  if (stagesError) throw new Error(stagesError.message);
+  const { data: stages } = await queryAll(
+    supabase
+      .from("pipeline_stages")
+      .select("*")
+      .eq("pipeline_id", pipelineId)
+      .eq("organization_id", orgId)
+      .order("position", { ascending: true })
+      .order("id"),
+  );
 
   // Fetch all non-archived leads for this pipeline
-  const { data: leads, error: leadsError } = await supabase
-    .from("leads")
-    .select(`*, stage:pipeline_stages!inner(*)`)
-    .eq("pipeline_id", pipelineId)
-    .eq("organization_id", orgId)
-    .is("archived_at", null)
-    .order("created_at", { ascending: false });
-
-  if (leadsError) throw new Error(leadsError.message);
+  const { data: leads } = await queryAll(
+    supabase
+      .from("leads")
+      .select(`*, stage:pipeline_stages!inner(*)`)
+      .eq("pipeline_id", pipelineId)
+      .eq("organization_id", orgId)
+      .is("archived_at", null)
+      .order("created_at", { ascending: false })
+      .order("id"),
+  );
 
   const leadList = (leads as unknown as LeadWithStage[]) ?? [];
 
@@ -180,10 +154,11 @@ export async function getLeadsByStage(pipelineId: string) {
  * Fetch the default pipeline and its stages for the active organization.
  */
 export async function getPipelineAndStages() {
+  await requireActionPermission("leads.view");
   const userId = await getUserIdFromHeader();
   const orgId = await getActiveOrgId(userId);
   const supabase = createAdminClient();
-  if (!supabase) return null as any;
+  if (!supabase) throw new Error("Configuração indisponível");
 
   const { data: pipeline, error: pipelineError } = await supabase
     .from("pipelines")
@@ -195,14 +170,15 @@ export async function getPipelineAndStages() {
   if (pipelineError) throw new Error(pipelineError.message);
   if (!pipeline) throw new Error("No default pipeline found");
 
-  const { data: stages, error: stagesError } = await supabase
-    .from("pipeline_stages")
-    .select("*")
-    .eq("pipeline_id", pipeline.id)
-    .eq("organization_id", orgId)
-    .order("position", { ascending: true });
-
-  if (stagesError) throw new Error(stagesError.message);
+  const { data: stages } = await queryAll(
+    supabase
+      .from("pipeline_stages")
+      .select("*")
+      .eq("pipeline_id", pipeline.id)
+      .eq("organization_id", orgId)
+      .order("position", { ascending: true })
+      .order("id"),
+  );
 
   return {
     pipeline: pipeline as Pipeline,
@@ -214,10 +190,11 @@ export async function getPipelineAndStages() {
  * Fetch a single lead by ID with stage info.
  */
 export async function getLeadById(id: string) {
+  await requireActionPermission("leads.view");
   const userId = await getUserIdFromHeader();
   const orgId = await getActiveOrgId(userId);
   const supabase = createAdminClient();
-  if (!supabase) return null as any;
+  if (!supabase) throw new Error("Configuração indisponível");
 
   const { data, error } = await supabase
     .from("leads")
@@ -235,9 +212,10 @@ export async function getLeadById(id: string) {
  * Create a new lead.
  */
 export async function createLead(data: CreateLeadInput) {
+  await requireActionPermission("leads.create");
   const parsed = createLeadSchema.safeParse(data);
   if (!parsed.success) {
-    return { error: parsed.error.errors[0].message };
+    return { error: parsed.error.issues[0].message };
   }
 
   const supabase = requireAdminClient();
@@ -265,11 +243,7 @@ export async function createLead(data: CreateLeadInput) {
     status: "open" as const,
   };
 
-  const { data: lead, error } = await supabase
-    .from("leads")
-    .insert(insertData)
-    .select()
-    .single();
+  const { data: lead, error } = await supabase.from("leads").insert(insertData).select().single();
 
   if (error) return { error: error.message };
 
@@ -280,9 +254,10 @@ export async function createLead(data: CreateLeadInput) {
  * Update an existing lead.
  */
 export async function updateLead(id: string, data: UpdateLeadInput) {
+  await requireActionPermission("leads.edit");
   const parsed = updateLeadSchema.safeParse(data);
   if (!parsed.success) {
-    return { error: parsed.error.errors[0].message };
+    return { error: parsed.error.issues[0].message };
   }
 
   const supabase = requireAdminClient();
@@ -293,7 +268,7 @@ export async function updateLead(id: string, data: UpdateLeadInput) {
   const adminClient = requireAdminClient();
   const { data: existing } = await adminClient
     .from("leads")
-    .select("id")
+    .select("id, pipeline_id")
     .eq("id", id)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -302,10 +277,19 @@ export async function updateLead(id: string, data: UpdateLeadInput) {
     return { error: "Lead not found or access denied" };
   }
 
+  let stageStatus: "open" | "won" | "lost" | undefined;
+  if (parsed.data.stage_id) {
+    const { data: stage } = await adminClient.from("pipeline_stages")
+      .select("is_won,is_lost").eq("id", parsed.data.stage_id)
+      .eq("organization_id", orgId).eq("pipeline_id", existing.pipeline_id).maybeSingle();
+    if (!stage) return { error: "Etapa inválida para este lead" };
+    stageStatus = stage.is_won ? "won" : stage.is_lost ? "lost" : "open";
+  }
   const { data: lead, error } = await supabase
     .from("leads")
-    .update(parsed.data)
+    .update({ ...parsed.data, ...(stageStatus ? { status: stageStatus } : {}) })
     .eq("id", id)
+    .eq("organization_id", orgId)
     .select()
     .single();
 
@@ -318,6 +302,7 @@ export async function updateLead(id: string, data: UpdateLeadInput) {
  * Move a lead to a different pipeline stage, updating status accordingly.
  */
 export async function moveLeadStage(leadId: string, newStageId: string) {
+  await requireActionPermission("leads.edit");
   const supabase = requireAdminClient();
   const userId = await getUserIdFromHeader();
   const orgId = await getActiveOrgId(userId);
@@ -367,6 +352,7 @@ export async function moveLeadStage(leadId: string, newStageId: string) {
  * Archive a lead by setting archived_at and status.
  */
 export async function archiveLead(id: string) {
+  await requireActionPermission("leads.delete");
   const supabase = requireAdminClient();
   const userId = await getUserIdFromHeader();
   const orgId = await getActiveOrgId(userId);
@@ -399,9 +385,13 @@ export async function archiveLead(id: string) {
 /**
  * Get aggregate lead statistics for an organization.
  */
-export async function getLeadStats(orgId: string) {
+export async function getLeadStats(requestedOrgId?: string) {
+  const org = await requireOrganizationPermission("leads.view");
+  if (requestedOrgId !== undefined && requestedOrgId !== org.id)
+    throw new Error("Organização inválida");
+  const orgId = org.id;
   const supabase = createAdminClient();
-  if (!supabase) return null as any;
+  if (!supabase) throw new Error("Configuração indisponível");
 
   const now = new Date().toISOString();
 
@@ -439,18 +429,18 @@ export async function getLeadStats(orgId: string) {
     .lt("expected_return_at", now);
 
   // Sum estimated_value for open leads
-  const { data: valueRows } = await supabase
-    .from("leads")
-    .select("estimated_value")
-    .eq("organization_id", orgId)
-    .eq("status", "open")
-    .is("archived_at", null)
-    .not("estimated_value", "is", null);
-
-  const totalValue = (valueRows ?? []).reduce(
-    (sum, row) => sum + (row.estimated_value ?? 0),
-    0
+  const { data: valueRows } = await queryAll(
+    supabase
+      .from("leads")
+      .select("estimated_value")
+      .eq("organization_id", orgId)
+      .eq("status", "open")
+      .is("archived_at", null)
+      .not("estimated_value", "is", null)
+      .order("id"),
   );
+
+  const totalValue = (valueRows ?? []).reduce((sum, row) => sum + (row.estimated_value ?? 0), 0);
 
   return {
     open: open ?? 0,

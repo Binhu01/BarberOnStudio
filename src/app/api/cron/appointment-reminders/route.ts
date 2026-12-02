@@ -1,3 +1,8 @@
+import { getSupabaseSecretKey } from "@/lib/supabase/secret-key";
+
+import { firstRelation } from '@/lib/relations';
+
+import { getErrorMessage } from '@/lib/error-message';
 import { NextResponse } from "next/server";
 import { connection } from "next/server";
 import { createClient } from "@supabase/supabase-js";
@@ -27,7 +32,7 @@ async function verifyCronAuth(request: Request): Promise<boolean> {
   const cronSecret = process.env.CRON_SECRET;
 
   if (!cronSecret) {
-    return process.env.NODE_ENV === "development";
+    return false;
   }
 
   return authHeader === `Bearer ${cronSecret}`;
@@ -167,7 +172,7 @@ async function handleReminders(request: Request) {
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseServiceKey = getSupabaseSecretKey();
 
   if (!supabaseUrl || !supabaseServiceKey) {
     return NextResponse.json(
@@ -256,17 +261,17 @@ async function handleReminders(request: Request) {
         // Coletar IDs relacionados para enriquecimento
         const customerIds = [
           ...new Set(
-            appointments.map((a: any) => a.customer_id).filter(Boolean)
+            appointments.map((a) => a.customer_id).filter(Boolean)
           ),
         ] as string[];
         const barberIds = [
           ...new Set(
-            appointments.map((a: any) => a.assigned_barber_id).filter(Boolean)
+            appointments.map((a) => a.assigned_barber_id).filter(Boolean)
           ),
         ] as string[];
         const serviceIds = [
           ...new Set(
-            appointments.map((a: any) => a.barber_service_id).filter(Boolean)
+            appointments.map((a) => a.barber_service_id).filter(Boolean)
           ),
         ] as string[];
 
@@ -294,13 +299,13 @@ async function handleReminders(request: Request) {
           ]);
 
         const customerMap = new Map(
-          (customersResult.data ?? []).map((c: any) => [c.id, c])
+          (customersResult.data ?? []).map((c) => [c.id, c])
         );
         const barberMap = new Map(
-          (barbersResult.data ?? []).map((b: any) => [b.id, b])
+          (barbersResult.data ?? []).map((b) => [b.id, b])
         );
         const serviceMap = new Map(
-          (servicesResult.data ?? []).map((s: any) => [s.id, s])
+          (servicesResult.data ?? []).map((s) => [s.id, s])
         );
 
         // Para cada agendamento, verificar duplicata e enfileirar notificações
@@ -318,7 +323,7 @@ async function handleReminders(request: Request) {
           const enrichedAppt = {
             title: appt.title,
             start_at: appt.start_at,
-            barber_name: (barber as any)?.profiles?.full_name ?? null,
+            barber_name: firstRelation((barber)?.profiles)?.full_name ?? null,
             service_name: service?.name ?? null,
             customer_name: customer?.full_name ?? null,
           };
@@ -428,7 +433,7 @@ async function handleReminders(request: Request) {
     return NextResponse.json(
       {
         error: "Internal server error",
-        message: error instanceof Error ? error.message : String(error),
+        message: error instanceof Error ? getErrorMessage(error) : String(error),
       },
       { status: 500 }
     );

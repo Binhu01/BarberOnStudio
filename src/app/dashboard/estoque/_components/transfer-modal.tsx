@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm , useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { X, ArrowRightLeft } from "lucide-react";
@@ -29,7 +29,7 @@ export function TransferModal({
     register,
     handleSubmit,
     reset,
-    watch,
+    control,
     formState: { errors, isSubmitting },
     setError,
   } = useForm<StockTransferFormValues>({
@@ -44,8 +44,8 @@ export function TransferModal({
     },
   });
 
-  const sourceId = watch("source_warehouse_id");
-  const destinationId = watch("destination_warehouse_id");
+  const sourceId = useWatch({ control, name: "source_warehouse_id" });
+  const destinationId = useWatch({ control, name: "destination_warehouse_id" });
 
   useEffect(() => {
     if (isOpen) {

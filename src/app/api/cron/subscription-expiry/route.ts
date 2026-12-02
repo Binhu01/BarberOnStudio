@@ -1,3 +1,8 @@
+import { getSupabaseSecretKey } from "@/lib/supabase/secret-key";
+
+import { firstRelation } from '@/lib/relations';
+
+import { getErrorMessage } from '@/lib/error-message';
 import { NextResponse } from "next/server";
 import { connection } from "next/server";
 import { createClient } from "@supabase/supabase-js";
@@ -21,7 +26,7 @@ async function verifyCronAuth(request: Request): Promise<boolean> {
 
   if (!cronSecret) {
     // Se não houver CRON_SECRET configurado, permitir apenas em dev
-    return process.env.NODE_ENV === "development";
+    return false;
   }
 
   return authHeader === `Bearer ${cronSecret}`;
@@ -45,7 +50,7 @@ async function handleExpiryCheck(request: Request) {
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseServiceKey = getSupabaseSecretKey();
 
   if (!supabaseUrl || !supabaseServiceKey) {
     return NextResponse.json(
@@ -106,8 +111,8 @@ async function handleExpiryCheck(request: Request) {
         Math.ceil(diffMs / (1000 * 60 * 60 * 24))
       );
 
-      const customerData = sub.customer as any;
-      const customerName = customerData?.full_name ?? "Cliente";
+      const customerData = sub.customer;
+      const customerName = firstRelation(customerData)?.full_name ?? "Cliente";
 
       // Buscar phone/email da tabela customers (o join só retorna full_name)
       let customerPhone: string | null = null;
@@ -121,9 +126,9 @@ async function handleExpiryCheck(request: Request) {
         customerPhone = custRow?.phone ?? null;
         customerEmail = custRow?.email ?? null;
       }
-      const planData = sub.plan as any;
-      const planName = planData?.name ?? "Plano";
-      const planPrice = planData?.price ?? 0;
+      const planData = sub.plan;
+      const planName = firstRelation(planData)?.name ?? "Plano";
+      const planPrice = firstRelation(planData)?.price ?? 0;
       const dueDateFormatted = new Date(sub.current_period_end).toLocaleDateString("pt-BR");
 
       // =========================================================================
@@ -265,7 +270,7 @@ async function handleExpiryCheck(request: Request) {
 
           if (newLog) {
             try {
-              await processNotificationLog(supabase, newLog as any);
+              await processNotificationLog(supabase, newLog);
             } catch (sendErr) {
               logger.error("Immediate send failed", { subscription_id: sub.id }, sendErr instanceof Error ? sendErr : new Error(String(sendErr)));
               // Não bloqueia — o cron de dispatch tentará novamente
@@ -294,7 +299,7 @@ async function handleExpiryCheck(request: Request) {
       {
         error: "Internal server error",
         message:
-          error instanceof Error ? error.message : String(error),
+          error instanceof Error ? getErrorMessage(error) : String(error),
       },
       { status: 500 }
     );

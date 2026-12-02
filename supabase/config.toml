@@ -1,0 +1,8 @@
+# Authorization is enforced by each handler, independently of the legacy JWT key.
+[functions.criar-pagamento]
+# auth.getUser() verifies the caller's session before reading the order with RLS.
+verify_jwt = false
+
+[functions.pagamento-webhook]
+# Mercado Pago signs its notifications with HMAC; it does not send a Supabase JWT.
+verify_jwt = false

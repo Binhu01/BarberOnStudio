@@ -4,6 +4,8 @@ import { connection } from "next/server";
 import Link from "next/link";
 import { ArrowLeft, Bell, Mail, Smartphone } from "lucide-react";
 import { getNotificationPreferences } from "../../tarefas/actions";
+import { PreferenceToggle } from "./_components/preference-toggle";
+import type { UpdateNotificationPrefsInput } from "@/types/tasks-calendar";
 
 const CATEGORY_LABELS: Record<string, string> = {
   tasks: "Tarefas",
@@ -96,9 +98,7 @@ export default async function PreferenciasNotificacoesPage() {
                     const enabled = matrix[cat]?.[ch] ?? false;
                     return (
                       <td key={ch} className="px-4 py-3 text-center">
-                        <div className={`mx-auto inline-flex h-5 w-9 items-center rounded-full ${enabled ? "bg-barber-gold" : "bg-barber-border"} relative cursor-default`}>
-                          <span className={`inline-block h-3.5 w-3.5 rounded-full bg-barber-graphite shadow-sm transition-transform ${enabled ? "translate-x-[18px]" : "translate-x-[3px]"}`} />
-                        </div>
+                        <PreferenceToggle category={cat as UpdateNotificationPrefsInput["category"]} channel={ch} enabled={enabled} label={`${CATEGORY_LABELS[cat]} — ${CHANNEL_LABELS[ch]}`} />
                       </td>
                     );
                   })}
@@ -109,7 +109,7 @@ export default async function PreferenciasNotificacoesPage() {
         </div>
 
         <p className="mt-4 text-xs text-barber-muted">
-          As alterações nas preferências são salvas automaticamente. Ajustes individuais podem ser feitos via API ou server actions.
+          As alterações nas preferências são salvas automaticamente.
         </p>
       </div>
     </div>

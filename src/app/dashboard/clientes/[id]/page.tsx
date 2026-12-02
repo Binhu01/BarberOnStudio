@@ -1,17 +1,7 @@
 // This page uses dynamic server data
 
-import {
-  ArrowLeft,
-  Edit,
-  Archive,
-  Mail,
-  Phone,
-  MessageCircle,
-  Building2,
-  Calendar,
-  User,
-  FileText,
-} from "lucide-react";
+// This page uses dynamic server data
+import { ArrowLeft, Edit, Archive, Mail, Phone, MessageCircle, Building2, User, FileText } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getCustomerById } from "../actions";

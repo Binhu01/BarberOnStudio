@@ -1,8 +1,9 @@
 // This page uses dynamic server data
 
 import { connection } from "next/server";
-import { ShieldCheck, Users, Lock, Plus } from "lucide-react";
-import { getRoles, getPermissionsCatalog } from "../actions";
+import { ShieldCheck, Users, Lock } from "lucide-react";
+import { getRoles, getPermissionsCatalog, getRolePermissions, createCustomRole, updateRolePermissions, deleteCustomRole } from "../actions";
+import { ActionDialog } from "@/components/ui/mutation-form";
 
 const roleLabels: Record<string, string> = {
   OWNER: "Proprietário",
@@ -22,6 +23,23 @@ export default async function CargosPage() {
   // Opt out of static prerendering — required when cacheComponents: true
   await connection();
   const [roles, catalog] = await Promise.all([getRoles(), getPermissionsCatalog()]);
+  const rolePermissions = Object.fromEntries(await Promise.all(roles.map(async (role) => [
+    role.id, (await getRolePermissions(role.id)).filter((permission) => permission.granted).map((permission) => permission.permissions.permission_key),
+  ])));
+  async function saveRole(id: string | null, data: FormData) {
+    "use server";
+    const input = { name: String(data.get("name") ?? ""), description: String(data.get("description") ?? ""), permissions: data.getAll("permissions").map(String) };
+    if (id) await updateRolePermissions(id, input);
+    else await createCustomRole(input);
+  }
+  function fields(role?: { id: string; name: string; description: string | null }) {
+    const selected: string[] = role ? rolePermissions[role.id] : [];
+    return <>
+      <label className="block">Nome do cargo<input name="name" required minLength={2} maxLength={100} defaultValue={role?.name ?? ""} className="block w-full rounded border p-2" /></label>
+      <label className="block">Descrição<textarea name="description" maxLength={500} defaultValue={role?.description ?? ""} className="block w-full rounded border p-2" /></label>
+      <fieldset className="max-h-64 overflow-y-auto"><legend>Permissões</legend>{Object.values(catalog).flat().map((permission) => <label key={permission.key} className="block text-sm"><input type="checkbox" name="permissions" value={permission.key} defaultChecked={selected.includes(permission.key)} /> {permission.key}</label>)}</fieldset>
+    </>;
+  }
 
   const systemRoles = roles.filter((r) => r.is_system_role);
   const customRoles = roles.filter((r) => !r.is_system_role);
@@ -35,13 +53,7 @@ export default async function CargosPage() {
             Gerencie papéis e configure permissões granulares por módulo
           </p>
         </div>
-        <button
-          type="button"
-          className="inline-flex items-center gap-2 rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" />
-          Novo cargo personalizado
-        </button>
+        <ActionDialog label="Novo cargo personalizado" action={saveRole.bind(null, null)}>{fields()}</ActionDialog>
       </div>
 
       {/* System Roles */}
@@ -76,12 +88,7 @@ export default async function CargosPage() {
                 {role.description ?? roleDescriptions[role.name] ?? "Papel do sistema"}
               </p>
               <div className="mt-4 flex items-center gap-2">
-                <button
-                  type="button"
-                  className="rounded-lg border border-barber-border px-3 py-1.5 text-xs font-medium text-barber-light hover:bg-barber-dark/50"
-                >
-                  Ver permissões
-                </button>
+                <details className="text-sm"><summary className="cursor-pointer">Ver permissões</summary><ul className="mt-2 max-h-48 overflow-y-auto">{rolePermissions[role.id].map((key: string) => <li key={key}>{key}</li>)}</ul></details>
               </div>
             </div>
           ))}
@@ -123,18 +130,11 @@ export default async function CargosPage() {
                   <p className="mt-3 line-clamp-2 text-sm text-barber-muted">{role.description}</p>
                 )}
                 <div className="mt-4 flex items-center gap-2 opacity-0 transition-opacity group-hover:opacity-100">
-                  <button
-                    type="button"
-                    className="rounded-lg border border-barber-border px-3 py-1.5 text-xs font-medium text-barber-light hover:bg-barber-dark/50"
-                  >
-                    Editar
-                  </button>
-                  <button
-                    type="button"
-                    className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-barber-error hover:bg-barber-error/10"
-                  >
-                    Excluir
-                  </button>
+                  <ActionDialog label="Editar" title="Editar cargo" action={saveRole.bind(null, role.id)}>{fields(role)}</ActionDialog>
+                  <ActionDialog label="Excluir" title="Excluir cargo" submitLabel="Confirmar exclusão" action={async () => {
+                    "use server";
+                    await deleteCustomRole(role.id);
+                  }}><p>Excluir o cargo {role.name}?</p></ActionDialog>
                 </div>
               </div>
             ))}

@@ -1,28 +1,11 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import {
-  Plus,
-  Edit,
-  Archive,
-  FolderTree,
-  ChevronRight,
-  X,
-} from "lucide-react";
+import { Plus, Edit, Archive, FolderTree } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  getCategories,
-  createCategory,
-  updateCategory,
-  archiveCategory,
-} from "../actions";
-import {
-  createCategorySchema,
-  updateCategorySchema,
-  type CreateCategoryInput,
-  type UpdateCategoryInput,
-} from "../schemas";
+import { getCategories, createCategory, updateCategory, archiveCategory } from "../actions";
+import { createCategorySchema, updateCategorySchema, type CreateCategoryInput, type UpdateCategoryInput } from "../schemas";
 import type { ProductCategory } from "@/types/inventory";
 
 // --- Skeleton ---
@@ -150,7 +133,7 @@ function InlineCreateForm({
             Categoria Pai
           </label>
           <select
-            {...form.register("parent_id")}
+            {...form.register("parent_id", { setValueAs: value => value || null })}
             className="w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white outline-none transition-colors focus:border-barber-gold focus:ring-1 focus:ring-barber-gold"
           >
             <option value="">Nenhuma (raiz)</option>
@@ -235,7 +218,7 @@ function InlineEditRow({
       </td>
       <td className="px-4 py-3">
         <select
-          {...form.register("parent_id")}
+          {...form.register("parent_id", { setValueAs: value => value || null })}
           className="w-full rounded border border-barber-border bg-barber-dark px-2 py-1 text-sm text-barber-white outline-none transition-colors focus:border-barber-gold"
         >
           <option value="">Nenhuma (raiz)</option>

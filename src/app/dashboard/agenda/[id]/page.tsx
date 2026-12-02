@@ -1,6 +1,10 @@
+import Image from "next/image";
 // This page uses dynamic server data
 // With cacheComponents: true, instant=false allows blocking render + connection() opts out of prerender
 
+// This page uses dynamic server data
+// With cacheComponents: true, instant=false allows blocking render + connection() opts out of prerender
+import { getOrganizationTimeZone } from "@/lib/organizations";
 import { connection } from "next/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,7 +12,6 @@ import {
   ArrowLeft,
   Calendar,
   Clock,
-  MapPin,
   User,
   Scissors,
   Phone,
@@ -21,7 +24,6 @@ import {
   Timer,
   CalendarCheck,
   CalendarDays,
-  Repeat,
 } from "lucide-react";
 import {
   getAppointmentById,
@@ -113,9 +115,7 @@ const VALID_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
 // Page
 // ---------------------------------------------------------------------------
 
-export default async function AppointmentDetailPage(props: {
-  params: Promise<{ id: string }>;
-}) {
+export default async function AppointmentDetailPage(props: { params: Promise<{ id: string }> }) {
   // Opt out of static prerendering — required when cacheComponents: true
   await connection();
   const { id } = await props.params;
@@ -129,15 +129,14 @@ export default async function AppointmentDetailPage(props: {
     notFound();
   }
 
+  const timeZone = await getOrganizationTimeZone();
   const start = new Date(appointment.start_at);
   const end = new Date(appointment.end_at);
-  const statusCfg =
-    STATUS_CONFIG[appointment.status] ?? STATUS_CONFIG.scheduled;
+  const statusCfg = STATUS_CONFIG[appointment.status] ?? STATUS_CONFIG.scheduled;
   const StatusIcon = statusCfg.icon;
-  const nextStatuses =
-    VALID_TRANSITIONS[appointment.status] ?? [];
+  const nextStatuses = VALID_TRANSITIONS[appointment.status] ?? [];
   const canCancelOrReschedule = ["scheduled", "confirmed", "arrived", "in_progress"].includes(
-    appointment.status
+    appointment.status,
   );
 
   return (
@@ -176,6 +175,7 @@ export default async function AppointmentDetailPage(props: {
               <span className="flex items-center gap-1.5">
                 <Calendar className="h-4 w-4 text-barber-gold" />
                 {start.toLocaleDateString("pt-BR", {
+                  timeZone,
                   weekday: "long",
                   day: "numeric",
                   month: "long",
@@ -185,21 +185,18 @@ export default async function AppointmentDetailPage(props: {
               <span className="flex items-center gap-1.5">
                 <Clock className="h-4 w-4 text-barber-gold" />
                 {start.toLocaleTimeString("pt-BR", {
+                  timeZone,
                   hour: "2-digit",
                   minute: "2-digit",
                 })}{" "}
                 —{" "}
-                {end.toLocaleTimeString("pt-BR", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+                {end.toLocaleTimeString("pt-BR", { timeZone, hour: "2-digit", minute: "2-digit" })}
               </span>
-              {appointment.total_price != null &&
-                appointment.total_price > 0 && (
-                  <span className="font-medium text-barber-gold">
-                    {formatCurrency(appointment.total_price)}
-                  </span>
-                )}
+              {appointment.total_price != null && appointment.total_price > 0 && (
+                <span className="font-medium text-barber-gold">
+                  {formatCurrency(appointment.total_price)}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -226,17 +223,14 @@ export default async function AppointmentDetailPage(props: {
         )}
 
         {/* Cancellation reason */}
-        {appointment.status === "cancelled" &&
-          appointment.cancellation_reason && (
-            <div className="mt-4 rounded-lg border border-red-900/30 bg-red-950/20 p-4">
-              <p className="text-xs font-medium uppercase tracking-wider text-red-400">
-                Motivo do cancelamento
-              </p>
-              <p className="mt-1 text-sm text-red-300">
-                {appointment.cancellation_reason}
-              </p>
-            </div>
-          )}
+        {appointment.status === "cancelled" && appointment.cancellation_reason && (
+          <div className="mt-4 rounded-lg border border-red-900/30 bg-red-950/20 p-4">
+            <p className="text-xs font-medium uppercase tracking-wider text-red-400">
+              Motivo do cancelamento
+            </p>
+            <p className="mt-1 text-sm text-red-300">{appointment.cancellation_reason}</p>
+          </div>
+        )}
       </div>
 
       {/* Info Grid: Barber, Service, Customer */}
@@ -250,7 +244,10 @@ export default async function AppointmentDetailPage(props: {
           {appointment.barber_name ? (
             <div className="flex items-center gap-3">
               {appointment.barber_avatar ? (
-                <img
+                <Image
+                  unoptimized
+                  width={40}
+                  height={40}
                   src={appointment.barber_avatar}
                   alt={appointment.barber_name}
                   className="h-10 w-10 rounded-full object-cover"
@@ -260,14 +257,10 @@ export default async function AppointmentDetailPage(props: {
                   {appointment.barber_name.charAt(0)}
                 </div>
               )}
-              <p className="font-medium text-barber-white">
-                {appointment.barber_name}
-              </p>
+              <p className="font-medium text-barber-white">{appointment.barber_name}</p>
             </div>
           ) : (
-            <p className="text-sm text-barber-muted">
-              Nenhum profissional atribuído
-            </p>
+            <p className="text-sm text-barber-muted">Nenhum profissional atribuído</p>
           )}
         </div>
 
@@ -279,9 +272,7 @@ export default async function AppointmentDetailPage(props: {
           </h3>
           {appointment.service_name ? (
             <div>
-              <p className="font-medium text-barber-white">
-                {appointment.service_name}
-              </p>
+              <p className="font-medium text-barber-white">{appointment.service_name}</p>
               {appointment.service_duration && (
                 <p className="mt-1 text-xs text-barber-muted">
                   Duração: {appointment.service_duration} min
@@ -289,9 +280,7 @@ export default async function AppointmentDetailPage(props: {
               )}
             </div>
           ) : (
-            <p className="text-sm text-barber-muted">
-              Nenhum serviço vinculado
-            </p>
+            <p className="text-sm text-barber-muted">Nenhum serviço vinculado</p>
           )}
         </div>
 
@@ -303,9 +292,7 @@ export default async function AppointmentDetailPage(props: {
           </h3>
           {appointment.customer_name ? (
             <div className="space-y-1.5">
-              <p className="font-medium text-barber-white">
-                {appointment.customer_name}
-              </p>
+              <p className="font-medium text-barber-white">{appointment.customer_name}</p>
               {appointment.customer_phone && (
                 <p className="flex items-center gap-1.5 text-xs text-barber-muted">
                   <Phone className="h-3 w-3" />
@@ -320,9 +307,7 @@ export default async function AppointmentDetailPage(props: {
               )}
             </div>
           ) : (
-            <p className="text-sm text-barber-muted">
-              Cliente não vinculado
-            </p>
+            <p className="text-sm text-barber-muted">Cliente não vinculado</p>
           )}
         </div>
       </div>
@@ -346,11 +331,7 @@ export default async function AppointmentDetailPage(props: {
                     method="POST"
                     className="inline"
                   >
-                    <input
-                      type="hidden"
-                      name="new_status"
-                      value={nextStatus}
-                    />
+                    <input type="hidden" name="new_status" value={nextStatus} />
                     <button
                       type="submit"
                       className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${cfg.bg} ${cfg.color} hover:opacity-80`}
@@ -382,15 +363,13 @@ export default async function AppointmentDetailPage(props: {
         <div className="grid gap-2 text-xs text-barber-muted sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <span className="block text-[10px] uppercase">Criado por</span>
-            <span className="text-barber-light">
-              {appointment.creator_name ?? "—"}
-            </span>
+            <span className="text-barber-light">{appointment.creator_name ?? "—"}</span>
           </div>
           {appointment.confirmed_at && (
             <div>
               <span className="block text-[10px] uppercase">Confirmado em</span>
               <span className="text-barber-light">
-                {new Date(appointment.confirmed_at).toLocaleString("pt-BR")}
+                {new Date(appointment.confirmed_at).toLocaleString("pt-BR", { timeZone })}
               </span>
             </div>
           )}
@@ -398,7 +377,7 @@ export default async function AppointmentDetailPage(props: {
             <div>
               <span className="block text-[10px] uppercase">Concluído em</span>
               <span className="text-barber-light">
-                {new Date(appointment.completed_at).toLocaleString("pt-BR")}
+                {new Date(appointment.completed_at).toLocaleString("pt-BR", { timeZone })}
               </span>
             </div>
           )}
@@ -406,7 +385,7 @@ export default async function AppointmentDetailPage(props: {
             <div>
               <span className="block text-[10px] uppercase">Cancelado em</span>
               <span className="text-red-400">
-                {new Date(appointment.cancelled_at).toLocaleString("pt-BR")}
+                {new Date(appointment.cancelled_at).toLocaleString("pt-BR", { timeZone })}
               </span>
             </div>
           )}
@@ -424,10 +403,9 @@ export default async function AppointmentDetailPage(props: {
             {/* Vertical line */}
             <div className="absolute left-[7px] top-2 bottom-2 w-px bg-barber-border" />
 
-            {history.map((entry, idx) => {
+            {history.map((entry) => {
               const entryCfg =
-                STATUS_CONFIG[entry.new_status as AppointmentStatus] ??
-                STATUS_CONFIG.scheduled;
+                STATUS_CONFIG[entry.new_status as AppointmentStatus] ?? STATUS_CONFIG.scheduled;
               const EntryIcon = entryCfg.icon;
               return (
                 <div key={entry.id} className="relative pb-4 last:pb-0">
@@ -440,29 +418,22 @@ export default async function AppointmentDetailPage(props: {
 
                   <div className="ml-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`text-xs font-medium ${entryCfg.color}`}
-                      >
+                      <span className={`text-xs font-medium ${entryCfg.color}`}>
                         {entryCfg.label}
                       </span>
                       {entry.previous_status && (
                         <span className="text-[10px] text-barber-muted">
                           ←{" "}
-                          {
-                            STATUS_CONFIG[
-                              entry.previous_status as AppointmentStatus
-                            ]?.label ?? entry.previous_status
-                          }
+                          {STATUS_CONFIG[entry.previous_status as AppointmentStatus]?.label ??
+                            entry.previous_status}
                         </span>
                       )}
                       <span className="text-[10px] text-barber-muted">
-                        {new Date(entry.created_at).toLocaleString("pt-BR")}
+                        {new Date(entry.created_at).toLocaleString("pt-BR", { timeZone })}
                       </span>
                     </div>
                     {entry.reason && (
-                      <p className="mt-0.5 text-xs text-barber-muted">
-                        {entry.reason}
-                      </p>
+                      <p className="mt-0.5 text-xs text-barber-muted">{entry.reason}</p>
                     )}
                     {entry.changed_by_name && (
                       <p className="text-[10px] text-barber-muted opacity-60">

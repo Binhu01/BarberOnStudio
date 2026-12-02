@@ -15,26 +15,26 @@ export default async function RelatoriosAssinaturasPage() {
     getSubscriptionPlans().catch(() => []),
   ]);
 
-  const activeSubs = subscriptions.filter((s: any) => s.status === "active");
-  const totalRevenue = activeSubs.reduce((sum: number, s: any) => sum + (s.price ?? 0), 0);
+  const activeSubs = subscriptions.filter((s) => s.status === "active");
+  const totalRevenue = activeSubs.reduce((sum: number, s) => sum + (s.plan_price ?? 0), 0);
 
   const now = new Date();
   const sevenDays = new Date(now.getTime() + 7 * 86400000);
-  const expiringSoon = activeSubs.filter((s: any) => {
-    if (!s.expires_at) return false;
-    const exp = new Date(s.expires_at);
+  const expiringSoon = activeSubs.filter((s) => {
+    if (!s.current_period_end) return false;
+    const exp = new Date(s.current_period_end);
     return exp >= now && exp <= sevenDays;
   });
 
   // Agrupar por plano
-  const byPlan = plans.map((plan: any) => {
-    const planSubs = activeSubs.filter((s: any) => s.plan_id === plan.id || s.plan_name === plan.name);
+  const byPlan = plans.map((plan) => {
+    const planSubs = activeSubs.filter((s) => s.subscription_plan_id === plan.id || s.plan_name === plan.name);
     return {
       name: plan.name,
       count: planSubs.length,
-      revenue: planSubs.reduce((sum: number, s: any) => sum + (s.price ?? 0), 0),
+      revenue: planSubs.reduce((sum: number, s) => sum + (s.plan_price ?? 0), 0),
     };
-  }).filter((p: any) => p.count > 0);
+  }).filter((p) => p.count > 0);
 
   return (
     <div className="space-y-6">
@@ -119,7 +119,7 @@ export default async function RelatoriosAssinaturasPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-barber-border/50">
-                {byPlan.map((plan: any, i: number) => (
+                {byPlan.map((plan, i: number) => (
                   <tr key={i} className="transition-colors hover:bg-barber-dark/15">
                     <td className="py-3 pr-4 font-medium text-barber-white">{plan.name}</td>
                     <td className="py-3 pr-4 text-right">{plan.count}</td>

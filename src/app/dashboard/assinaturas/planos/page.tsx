@@ -2,6 +2,7 @@
 import { connection } from "next/server";
 import { CreditCard, Plus, Users, Star, CheckCircle2 } from "lucide-react";
 import { getSubscriptionPlans } from "../actions";
+import Link from "next/link";
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -20,10 +21,10 @@ export default async function AssinaturasPlanosPage() {
             Gerencie os planos disponíveis para seus clientes
           </p>
         </div>
-        <button className="inline-flex items-center gap-2 rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-barber-white transition-colors hover:bg-barber-copper">
+        <Link href="/dashboard/assinaturas?newPlan=1" className="inline-flex items-center gap-2 rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-barber-white transition-colors hover:bg-barber-copper">
           <Plus className="h-4 w-4" />
           Novo Plano
-        </button>
+        </Link>
       </div>
 
       {plans.length === 0 ? (
@@ -36,7 +37,7 @@ export default async function AssinaturasPlanosPage() {
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {plans.map((plan: any) => (
+          {plans.map((plan) => (
             <div
               key={plan.id}
               className={`relative rounded-xl border p-5 shadow-sm transition-all ${
@@ -97,9 +98,9 @@ export default async function AssinaturasPlanosPage() {
                   <Users className="h-3 w-3" />
                   {plan.active_subscribers ?? 0} ativos
                 </div>
-                <button className="text-xs font-medium text-barber-gold hover:text-barber-copper">
+                <Link href={`/dashboard/assinaturas?editPlan=${plan.id}`} className="text-xs font-medium text-barber-gold hover:text-barber-copper">
                   Editar
-                </button>
+                </Link>
               </div>
             </div>
           ))}

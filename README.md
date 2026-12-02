@@ -4,6 +4,28 @@ Barber-On é uma plataforma completa de gestão empresarial (ERP + CRM) desenvol
 
 ## Stack Tecnológica
 
+### Dashboard completo com Supabase local
+
+Requer Node.js 22+, Supabase CLI 3.1+ e Docker Desktop em execução com contêineres Linux. No Windows, o Docker depende do WSL 2. A instalação desses componentes pode exigir permissão de administrador e reinicialização.
+
+1. Execute `npm run local:start` para iniciar o Supabase isolado, aplicar as migrations e criar usuários e registros fictícios persistentes.
+2. Encerre a prévia visual que estiver usando a porta 3000 e execute `npm run local:dev`.
+3. Abra `http://127.0.0.1:3000/login` e use o acesso gerado em `.test-artifacts/local-stack/credentials.json`.
+
+Este modo usa as telas reais de `/dashboard` e autenticação Supabase, sem bypass de login. O banco, as credenciais locais e os volumes persistem entre reinicializações. `npm run local:stop` encerra os serviços sem pedir remoção dos dados. `npm run local:status` mostra somente os endereços locais. O Studio fica em `http://127.0.0.1:54323` e a caixa de e-mails de autenticação em `http://127.0.0.1:54324`.
+
+O CLI é executado exclusivamente em `.test-artifacts/local-stack`, sem copiar o vínculo remoto em `supabase/.temp`. O lançador rejeita API fora de loopback/porta 54321 e impede que as variáveis de produção de `.env.local` sejam herdadas pelo Next. Envios de e-mail/WhatsApp, chamadas de IA e cobranças SaaS externas são bloqueados neste modo; Edge Functions de pagamento não são iniciadas. Isso permite testar cadastros e lançamentos internos sem enviar mensagens ou movimentar dinheiro real.
+
+`npm run local:prepare` prepara somente os arquivos, sem iniciar serviços. `npm run local:seed` adiciona novamente fixtures ausentes, preservando registros já editados. Após mudanças de schema, execute `npm run local:migrate` para aplicar apenas as migrations pendentes na instância local. Os comandos fornecidos não fazem push ou reset remoto. `npm run local:build` verifica a compilação com as credenciais do banco local e as variáveis externas limpas; encerre o servidor de desenvolvimento antes e execute `npm run local:dev` depois da compilação.
+
+O teste Playwright `tests/e2e/appointment-cancellation.local.spec.ts` verifica cancelamento pela lista em desktop e celular. É optativo: exige `BARBER_LOCAL_E2E=1`, `E2E_BASE_URL=http://127.0.0.1:3000` e os acessos gerados pelo ambiente local. Ele cria seus próprios agendamentos fictícios, valida que o motivo é salvo e impede autenticação em servidor remoto. Configure `PLAYWRIGHT_EXECUTABLE_PATH` se usar um Chrome já instalado.
+
+`tests/e2e/dashboard-workflows.local.spec.ts` usa a mesma opção para validar cadastro sem e-mail, isolamento entre empresas, contas com saldo inicial, recebíveis, despesas, profissional na comanda e ações de agendamento pelos detalhes. Esse teste requer Docker Desktop no Windows e usa exclusivamente o contêiner `supabase_db_barber-on-functional-local`. Ele cria uma empresa fictícia para simular vínculo suspenso e remove somente essa empresa ao terminar.
+
+O teste optativo tests/e2e/dashboard-navigation.local.spec.ts percorre 88 rotas do proprietário local, verificando erros de hidratação e estruturas laterais duplicadas. Ele exclui administração da plataforma, diagnósticos desativados e o recebimento que exige uma ordem existente. tests/e2e/financial-concurrency.local.spec.ts verifica cinco disputas simultâneas no PostgreSQL local, usando uma empresa fictícia removida ao final.
+
+### Componentes
+
 | Camada | Tecnologia |
 |--------|-----------|
 | Frontend | Next.js 16 (App Router), React 19, Tailwind CSS v4 |
@@ -12,7 +34,7 @@ Barber-On é uma plataforma completa de gestão empresarial (ERP + CRM) desenvol
 | Validação | Zod schemas em todos os server actions |
 | Pagamentos | Mercado Pago (clientes + billing SaaS) |
 | IA | Anthropic Claude API (assistente inteligente) |
-| Mobile | React Native + Expo SDK 52 |
+| Mobile | React Native + Expo SDK 58 |
 | Deploy | Vercel (web) + EAS Build (mobile) |
 
 ## Fases Implementadas
@@ -159,8 +181,12 @@ Copie `.env.example` para `.env.local` e configure:
 ```env
 # Supabase (obrigatório)
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
-SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
+SUPABASE_SECRET_KEY=your-server-secret-key
+
+# Compatibilidade com ambientes locais/legados: usados somente sem a nova chave
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
 
 # Aplicação
 NEXT_PUBLIC_APP_URL=http://localhost:3000
@@ -195,6 +221,48 @@ npm run build
 ```
 
 ## Segurança
+
+### Troca das credenciais expostas
+
+A exposição histórica identificada na auditoria pertence ao projeto de testes separado
+BarberOn-QA, `idymvdboboixjtywhdcd`, conforme os artefatos antigos. O `.env.local`
+conferido em 02/12/2026 aponta para `ghqgskyhfdlpqdclwhdq`, com outra chave;
+esse é também o projeto principal BarberOn acessível no painel autenticado.
+O estado de exclusão ou revogação das credenciais do QA não foi confirmado.
+Isso não identifica a configuração da versão publicada no Vercel: confirme os
+consumidores do projeto afetado antes de revogar.
+
+1. No projeto afetado, consulte **Settings > API Keys** e **Authentication > Users/Logs**.
+   Se o projeto foi excluído ou a chave já foi revogada, confirme esse estado;
+   não considere a existência de um JWT no Git como prova de acesso ainda válido.
+2. Crie chaves publishable/secret novas e guarde os valores no ambiente apropriado,
+   sem colocá-los no código, histórico, relatório ou chat. Web e cron preferem
+   `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` e `SUPABASE_SECRET_KEY`; mobile usa
+   `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
+3. As Edge Functions leem `SUPABASE_PUBLISHABLE_KEYS` e `SUPABASE_SECRET_KEYS`,
+   os mapas JSON fornecidos pelo Supabase. O nome padrão é `default`; para uma
+   chave nova nomeada, configure `BARBER_SUPABASE_SECRET_KEY_NAME` ou
+   `BARBER_SUPABASE_PUBLISHABLE_KEY_NAME`. Um mapa inválido não reutiliza a chave antiga.
+4. Confirme que cada versão em uso (web, app distribuído, funções, cron e integrações)
+   usa as novas chaves. A mudança da chave pública exige recompilar os clientes.
+   Qualquer publicação continua dependendo de autorização; nenhuma foi feita nesta etapa.
+5. Após a substituição, desative as chaves legadas no projeto afetado e siga a
+   migração de JWT signing keys para revogar também o segredo JWT legado.
+   Não reative uma chave exposta para contornar falhas de configuração.
+6. Troque as senhas das contas afetadas e confira sessões e logs. O script
+   `scripts/reset_admin_password.js` aceita usuário e senha por variáveis de ambiente,
+   valida o UUID e não executa ao ser importado. Ele só deve ser executado contra
+   o projeto e usuário explicitamente selecionados.
+
+O histórico Git permanece intacto enquanto houver a restrição de não criar commits.
+Apagar arquivos ou reescrever o histórico não substitui a revogação das credenciais.
+As configurações de funções em `supabase/config.toml` mantêm autenticação no handler:
+sessão verificada no checkout e assinatura HMAC no webhook.
+
+Referências: [rotação de chave exposta](https://supabase.com/docs/guides/security/rotate-leaked-api-keys)
+e [migração para publishable/secret](https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys).
+
+### Controles da aplicação
 
 - **RLS (Row Level Security)** em todas as tabelas tenant-scoped
 - **SECURITY DEFINER** functions com `SET search_path = public`

@@ -18,7 +18,7 @@ export default async function AssinaturasAtivasPage() {
 
  const subscriptions = await getClientSubscriptions().catch(() => []);
 
- const activeOnly = subscriptions.filter((s: any) => s.status === "active");
+ const activeOnly = subscriptions.filter((s) => s.status === "active");
 
  return (
  <div className="space-y-6">
@@ -69,7 +69,7 @@ export default async function AssinaturasAtivasPage() {
  </tr>
  </thead>
  <tbody className="divide-y divide-barber-border/50">
- {activeOnly.map((sub: any) => {
+ {activeOnly.map((sub) => {
  const statusCfg = STATUS_CONFIG[sub.status] ?? STATUS_CONFIG.active;
  return (
  <tr key={sub.id} className="transition-colors hover:bg-barber-dark/15">
@@ -84,13 +84,13 @@ export default async function AssinaturasAtivasPage() {
  </span>
  </td>
  <td className="px-4 py-3 text-xs text-barber-muted">
- {sub.started_at ? new Date(sub.started_at).toLocaleDateString("pt-BR") : "—"}
+ {sub.current_period_start ? new Date(sub.current_period_start).toLocaleDateString("pt-BR") : "—"}
  </td>
  <td className="px-4 py-3 text-xs text-barber-muted">
- {sub.expires_at ? new Date(sub.expires_at).toLocaleDateString("pt-BR") : "—"}
+ {sub.current_period_end ? new Date(sub.current_period_end).toLocaleDateString("pt-BR") : "—"}
  </td>
  <td className="px-4 py-3 text-right font-medium text-barber-white">
- {brl.format(sub.price ?? 0)}
+ {brl.format(sub.plan_price ?? 0)}
  </td>
  <td className="px-4 py-3 text-right text-barber-muted">
  {sub.renewal_count ?? 0}

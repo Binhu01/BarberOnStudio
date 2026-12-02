@@ -25,7 +25,7 @@ export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
 export const variantSchema = z.object({
   id: z.string().uuid().optional(), // present when editing existing variant
   name: z.string().min(1, "Nome da variante é obrigatório"),
-  attributes: z.record(z.string()).default({}),
+  attributes: z.record(z.string(), z.string()).default({}),
   sku: z.string().max(50).optional().nullable(),
   barcode: z.string().max(100).optional().nullable(),
   cost_price_override: z.number().min(0).optional().nullable(),

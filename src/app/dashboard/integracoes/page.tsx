@@ -13,9 +13,21 @@ import {
   XCircle,
   AlertCircle,
   RefreshCw,
-  ExternalLink,
 } from "lucide-react";
-import { getIntegrationConnections, getWebhookEvents } from "./actions";
+import { getIntegrationConnections, getWebhookEvents, createIntegrationConnection, updateIntegrationConnection, disconnectIntegration } from "./actions";
+import { ActionDialog } from "@/components/ui/mutation-form";
+import { integrationConnectionSchema } from "./schemas";
+
+async function saveConnection(provider: string, id: string | null, data: FormData) {
+  "use server";
+  const text = String(data.get("config") ?? "").trim();
+  let config: Record<string, unknown> | undefined;
+  try { config = text ? JSON.parse(text) : undefined; }
+  catch { throw new Error("Informe uma configuração JSON válida."); }
+  const name = String(data.get("name") ?? "");
+  if (id) await updateIntegrationConnection(id, { name, config });
+  else await createIntegrationConnection(integrationConnectionSchema.parse({ provider, name, config: config ?? {} }));
+}
 
 const PROVIDER_CONFIG: Record<string, { label: string; icon: typeof Plug; color: string; description: string }> = {
   whatsapp_meta: { label: "WhatsApp Business", icon: MessageCircle, color: "text-green-500", description: "Envio de mensagens e notificações via Meta Cloud API" },
@@ -97,20 +109,24 @@ export default async function IntegracoesPage() {
               )}
 
               <div className="mt-4 flex items-center gap-2">
-                {isConnected ? (
+                {connection?.is_active ? (
                   <>
-                    <button className="rounded-lg border border-barber-border bg-barber-dark px-3 py-1.5 text-xs font-medium text-barber-white transition-colors hover:bg-barber-border">
-                      Configurar
-                    </button>
-                    <button className="rounded-lg border border-barber-error/30 bg-barber-error/10 px-3 py-1.5 text-xs font-medium text-barber-error transition-colors hover:bg-barber-error/20">
-                      Desconectar
-                    </button>
+                    <ActionDialog label="Configurar" title={`Configurar ${config.label}`} action={saveConnection.bind(null, provider, connection.id)}>
+                      <label className="block">Nome da conexão<input name="name" required defaultValue={connection.name} className="block w-full rounded border p-2" /></label>
+                      <label className="block">Nova configuração (JSON)<textarea name="config" placeholder="Deixe vazio para manter a configuração atual" className="block w-full rounded border p-2" /></label>
+                      <p className="text-xs text-barber-muted">Credenciais salvas não são exibidas. A validação externa está indisponível nesta tela.</p>
+                    </ActionDialog>
+                    <ActionDialog label="Desconectar" title={`Desconectar ${config.label}`} submitLabel="Confirmar desconexão" action={async () => {
+                      "use server";
+                      await disconnectIntegration(connection.id);
+                    }}><p>Desativar esta conexão?</p></ActionDialog>
                   </>
                 ) : (
-                  <button className="inline-flex items-center gap-1 rounded-lg bg-barber-gold px-3 py-1.5 text-xs font-medium text-barber-white transition-colors hover:bg-barber-copper">
-                    <ExternalLink className="h-3 w-3" />
-                    Conectar
-                  </button>
+                  <ActionDialog label="Conectar" title={`Conectar ${config.label}`} action={saveConnection.bind(null, provider, connection?.id ?? null)}>
+                    <label className="block">Nome da conexão<input name="name" required defaultValue={config.label} className="block w-full rounded border p-2" /></label>
+                    <label className="block">Configuração (JSON)<textarea name="config" defaultValue="{}" className="block w-full rounded border p-2" /></label>
+                    <p className="text-xs text-barber-muted">A configuração será salva como pendente. A validação externa está indisponível nesta tela.</p>
+                  </ActionDialog>
                 )}
               </div>
 

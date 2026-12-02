@@ -98,7 +98,7 @@ export default async function RelatoriosClientesPage() {
               </thead>
               <tbody className="divide-y divide-barber-border/50">
                 {customers.slice(0, 50).map((cust, i) => {
-                  const statusCfg = STATUS_CONFIG[cust.retention_status] ?? STATUS_CONFIG.churned;
+                  const statusCfg = STATUS_CONFIG[cust.retention_status ?? "churned"] ?? STATUS_CONFIG.churned;
                   const StatusIcon = statusCfg.icon;
                   return (
                     <tr key={i} className="transition-colors hover:bg-barber-dark/30">

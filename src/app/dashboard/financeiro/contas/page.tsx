@@ -1,5 +1,7 @@
-import { Plus, Landmark, Wallet, CreditCard, Smartphone } from "lucide-react";
-import Link from "next/link";
+import { Landmark, Wallet, CreditCard, Smartphone } from "lucide-react";
+import { checkPermission } from '@/lib/permissions';
+import { FinancialCreateDialog } from '../_components/financial-create-dialog';
+
 import { getAccounts, getAccountBalance } from "../actions";
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
@@ -22,6 +24,7 @@ const typeIcons: Record<string, React.ComponentType<{ className?: string }>> = {
 
 export default async function ContasPage() {
   const accounts = await getAccounts();
+  const canCreate = await checkPermission('accounts.manage');
 
   const accountsWithBalance = await Promise.all(
     accounts.map(async (acc) => ({
@@ -32,12 +35,9 @@ export default async function ContasPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="font-display text-2xl font-bold text-barber-white">Contas Financeiras</h1>
-        <button className="inline-flex items-center gap-2 rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-barber-white transition-opacity hover:opacity-90">
-          <Plus className="h-4 w-4" />
-          Nova Conta
-        </button>
+        {canCreate && <FinancialCreateDialog kind="account" />}
       </div>
 
       {accountsWithBalance.length === 0 ? (

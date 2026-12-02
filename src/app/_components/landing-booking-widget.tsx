@@ -1,6 +1,8 @@
 "use client";
+import { getErrorMessage } from '@/lib/error-message';
 
-import { useState, useEffect, useCallback } from "react";
+
+import { useState, useEffect, useCallback, useRef } from "react";
 import { X, User, Briefcase, Clock, ClipboardCheck, CalendarDays, Scissors, Tag, Hourglass, Phone, Plus } from "lucide-react";
 import { getAvailableSlotsForLanding, createPublicBookingFromLanding } from "../actions";
 
@@ -30,6 +32,7 @@ interface LandingBookingWidgetProps {
   barbers: Barber[];
   settings: {
     booking_enabled?: boolean;
+    default_timezone?: string;
     advance_booking_days?: number;
     min_advance_hours?: number;
     allow_barber_selection?: boolean;
@@ -65,6 +68,7 @@ export function LandingBookingWidget({
   settings,
 }: LandingBookingWidgetProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const modalRef = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<Step>("services");
   const [selectedServices, setSelectedServices] = useState<Service[]>([]);
   const [selectedBarber, setSelectedBarber] = useState<Barber | null>(null);
@@ -109,14 +113,10 @@ export function LandingBookingWidget({
   // Buscar slots quando data/barbeiro/serviços mudarem
   useEffect(() => {
     if (!selectedDate || selectedServices.length === 0 || !isOpen) {
-      setAvailableSlots([]);
       return;
     }
 
     let cancelled = false;
-    setLoadingSlots(true);
-    setError(null);
-
     getAvailableSlotsForLanding({
       serviceId: selectedServices[0].id,
       barberId: selectedBarber?.id ?? null,
@@ -170,7 +170,7 @@ export function LandingBookingWidget({
     setSelectedServices((prev) => {
       const exists = prev.find((s) => s.id === svc.id);
       if (exists) return prev.filter((s) => s.id !== svc.id);
-      return [...prev, svc];
+      return [svc];
     });
     setError(null);
   };
@@ -229,15 +229,15 @@ export function LandingBookingWidget({
       setBookingResult(result);
       setIsOpen(false);
       // Show success inline in the section
-    } catch (err: any) {
-      setError(err.message ?? "Erro ao criar agendamento. Tente novamente.");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err) ?? "Erro ao criar agendamento. Tente novamente.");
     } finally {
       setSubmitting(false);
     }
   };
 
   // Reset and close
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     setIsOpen(false);
     setStep("services");
     setSelectedServices([]);
@@ -248,7 +248,31 @@ export function LandingBookingWidget({
     setCustomerPhone("");
     setIsForOtherPerson(false);
     setError(null);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    modalRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); handleClose(); }
+      if (event.key !== "Tab") return;
+      const controls = Array.from(modalRef.current?.querySelectorAll<HTMLElement>(
+        'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],[tabindex="0"]',
+      ) ?? []).filter(element => element.getClientRects().length > 0);
+      const first = controls[0], last = controls.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus();
+    };
+  }, [isOpen, handleClose]);
 
   // Steps config
   const steps: { key: Step; label: string; icon: typeof User }[] = [
@@ -310,7 +334,7 @@ export function LandingBookingWidget({
         {services.length === 0 ? (
           <p className="text-bo-gray">Nenhum serviço disponível no momento.</p>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {services.map((svc) => {
               const categoryImage = getServiceCategoryImage(svc.name);
               return (
@@ -357,10 +381,11 @@ export function LandingBookingWidget({
           <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={handleClose} />
 
           {/* Modal container */}
-          <div className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-[#3E4042] bg-[#242526] shadow-2xl">
+          <div ref={modalRef} role="dialog" aria-modal="true" aria-label="Agendar horário" className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-[#3E4042] bg-[#242526] shadow-2xl">
             {/* Close button */}
             <button
               onClick={handleClose}
+              aria-label="Fechar agendamento"
               className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-[#3A3B3C] text-[#B0B3B8] transition-colors hover:bg-[#4A4B4C] hover:text-white"
             >
               <X className="h-4 w-4" />
@@ -426,7 +451,7 @@ export function LandingBookingWidget({
                       <Clock className="h-4 w-4" />
                       <span>Horário:</span>
                     </div>
-                    <span className="font-bold text-white">{selectedTime}</span>
+                    <span className="font-bold text-white">{new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:settings?.default_timezone??'America/Sao_Paulo'}).format(new Date(selectedTime))}</span>
                   </div>
                 )}
               </div>
@@ -587,6 +612,9 @@ export function LandingBookingWidget({
                         <button
                           key={date}
                           onClick={() => {
+                            setLoadingSlots(true);
+                            setAvailableSlots([]);
+                            setError(null);
                             setSelectedDate(date);
                             setSelectedTime("");
                           }}
@@ -619,13 +647,13 @@ export function LandingBookingWidget({
                           {availableSlots.map((slot) => {
                             // Extrair hora diretamente da string ISO para evitar conversão de timezone
                             // slot_start vem como "2026-12-01T09:00:00+00:00" — substring garante hora UTC
-                            const timeLabel = slot.slot_start.substring(11, 16);
+                            const timeLabel = new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:settings?.default_timezone??'America/Sao_Paulo'}).format(new Date(slot.slot_start));
                             return (
                               <button
                                 key={slot.slot_start}
-                                onClick={() => setSelectedTime(timeLabel)}
+                                onClick={() => setSelectedTime(slot.slot_start)}
                                 className={`rounded-lg py-2.5 text-center text-sm font-medium transition-all ${
-                                  selectedTime === timeLabel
+                                  selectedTime === slot.slot_start
                                     ? "bg-blue-600 text-white shadow-lg shadow-blue-600/25"
                                     : "bg-[#171717] text-[#F5F5F5] hover:bg-[#262626]"
                                 }`}
@@ -689,7 +717,7 @@ export function LandingBookingWidget({
                     </div>
                     <div className="flex items-center justify-between text-sm">
                       <div className="flex items-center gap-2 text-[#9CA3AF]"><Clock className="h-4 w-4" /><span>Horário:</span></div>
-                      <span className="font-bold text-white">{selectedTime}</span>
+                      <span className="font-bold text-white">{new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:settings?.default_timezone??'America/Sao_Paulo'}).format(new Date(selectedTime))}</span>
                     </div>
                   </div>
 

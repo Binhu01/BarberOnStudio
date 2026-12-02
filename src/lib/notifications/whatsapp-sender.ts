@@ -1,3 +1,11 @@
+import "server-only";
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Database } from '@/types/database.generated';
+import { createAdminClient } from '@/lib/supabase/admin';
+
+import { getErrorMessage } from '@/lib/error-message';
+import { requireExternalServices } from '@/lib/security/local-test-mode';
+import { decryptSecret } from '@/lib/security/secrets';
 // =============================================================================
 // Barber-On Studio — WhatsApp Business Cloud API Sender
 // =============================================================================
@@ -31,10 +39,12 @@ export async function sendWhatsappMessage(
     : `55${cleanPhone}`;
 
   try {
+    requireExternalServices();
     const response = await fetch(
       `${WHATSAPP_BASE_URL}/${phoneNumberId}/messages`,
       {
         method: "POST",
+        signal: AbortSignal.timeout(15000),
         headers: {
           Authorization: `Bearer ${accessToken}`,
           "Content-Type": "application/json",
@@ -64,7 +74,7 @@ export async function sendWhatsappMessage(
   } catch (error) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : String(error),
+      error: error instanceof Error ? getErrorMessage(error) : String(error),
     };
   }
 }
@@ -75,8 +85,8 @@ export async function sendWhatsappMessage(
  * entre diferentes versões/instâncias do @supabase/supabase-js.
  */
 export async function processNotificationLog(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any,
+
+  supabase: SupabaseClient<Database>,
   logEntry: {
     id: string;
     organization_id: string;
@@ -104,16 +114,42 @@ export async function processNotificationLog(
     return { success: false, error: "Max retries exceeded" };
   }
 
-  // Marcar como "sending"
-  await supabase
-    .from("notification_logs")
-    .update({
-      status: "sending",
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", logId);
+  const {data:claimed,error:claimError}=await supabase.rpc('claim_notification',{p_id:logId});
+  if(claimError) return {success:false,error:'Failed to claim notification'};
+  if(!claimed) return {success:false,error:'Notification already claimed or not ready'};
 
   if (logEntry.channel === "whatsapp") {
+    // Cron has no user session: bind the feature check to the persisted job's tenant.
+    let enabled = false;
+    try {
+      const admin = createAdminClient();
+      if (admin) {
+        const { data: job, error: jobError } = await admin
+          .from("notification_logs")
+          .select("organization_id")
+          .eq("id", logId)
+          .maybeSingle();
+        if (!jobError && job?.organization_id === logEntry.organization_id) {
+          const { data, error } = await admin.rpc("check_entitlement", {
+            p_org_id: job.organization_id,
+            p_feature_key: "integrations.whatsapp",
+          });
+          enabled = !error && data === true;
+        }
+      }
+    } catch {
+      enabled = false;
+    }
+    if (!enabled) {
+      await supabase.from("notification_logs").update({
+        status: "failed",
+        error_message: "WhatsApp indisponível na assinatura atual",
+        retry_count: logEntry.retry_count + 1,
+        failed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }).eq("id", logId).eq("organization_id", logEntry.organization_id);
+      return { success: false, error: "WhatsApp feature unavailable" };
+    }
     if (!logEntry.recipient_phone) {
       await supabase
         .from("notification_logs")
@@ -139,7 +175,7 @@ export async function processNotificationLog(
         ? "WhatsApp config not found"
         : !config.is_active
           ? "WhatsApp integration is disabled"
-          : configError?.message ?? "Unknown config error";
+          : "Unknown config error";
 
       await supabase
         .from("notification_logs")
@@ -154,8 +190,10 @@ export async function processNotificationLog(
       return { success: false, error: errorMsg };
     }
 
-    // O token é armazenado como texto simples (ver actions.ts:517)
-    const accessToken = config.access_token_encrypted as string;
+    // O segredo é descriptografado somente no servidor.
+    let accessToken: string;
+    try { accessToken = decryptSecret(config.access_token_encrypted as string); }
+    catch { await supabase.from("notification_logs").update({status:"failed",error_message:"Salve novamente a configuração de integração",retry_count:logEntry.retry_count+1}).eq("id",logId); return {success:false,error:"Invalid encrypted integration token"}; }
     const phoneNumberId = config.phone_number_id as string;
     const messageBody =
       (logEntry.metadata as Record<string, unknown>)?.message_body as string ??

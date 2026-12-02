@@ -1,3 +1,4 @@
+import type {ClientSubscription} from '@/types/subscription';
 
 import { connection } from "next/server";
 import { Clock, AlertTriangle, CreditCard, RefreshCw } from "lucide-react";
@@ -5,35 +6,7 @@ import { getClientSubscriptions } from "../actions";
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
-export default async function AssinaturasVencimentosPage() {
- // Opt out of static prerendering — required when cacheComponents: true
-
- await connection();
-
- const subscriptions = await getClientSubscriptions().catch(() => []);
-
- const now = new Date();
- const sevenDays = new Date(now.getTime() + 7 * 86400000);
- const thirtyDays = new Date(now.getTime() + 30 * 86400000);
-
- const expiringSoon = subscriptions.filter((s: any) => {
- if (s.status !== "active" || !s.expires_at) return false;
- const exp = new Date(s.expires_at);
- return exp >= now && exp <= sevenDays;
- });
-
- const expiringMonth = subscriptions.filter((s: any) => {
- if (s.status !== "active" || !s.expires_at) return false;
- const exp = new Date(s.expires_at);
- return exp > sevenDays && exp <= thirtyDays;
- });
-
- const expired = subscriptions.filter((s: any) => {
- if (!s.expires_at) return false;
- return new Date(s.expires_at) < now && s.status !== "cancelled";
- });
-
- const Section = ({
+const Section = ({
  title,
  items,
  icon: Icon,
@@ -41,7 +14,7 @@ export default async function AssinaturasVencimentosPage() {
  emptyMsg,
  }: {
  title: string;
- items: any[];
+ items: ClientSubscription[];
  icon: typeof Clock;
  color: string;
  emptyMsg: string;
@@ -69,7 +42,7 @@ export default async function AssinaturasVencimentosPage() {
  </tr>
  </thead>
  <tbody className="divide-y divide-barber-border/50">
- {items.map((sub: any) => (
+ {items.map((sub) => (
  <tr key={sub.id} className="transition-colors hover:bg-barber-dark/15">
  <td className="py-2.5 pr-4">
  <p className="font-medium text-barber-white">{sub.customer_name ?? "Sem nome"}</p>
@@ -77,10 +50,10 @@ export default async function AssinaturasVencimentosPage() {
  </td>
  <td className="py-2.5 pr-4 text-barber-white">{sub.plan_name ?? "—"}</td>
  <td className="py-2.5 pr-4 text-xs text-barber-muted">
- {new Date(sub.expires_at).toLocaleDateString("pt-BR")}
+ {new Date(sub.current_period_end).toLocaleDateString("pt-BR")}
  </td>
  <td className="py-2.5 pr-4 text-right font-medium text-barber-white">
- {brl.format(sub.price ?? 0)}
+ {brl.format(sub.plan_price ?? 0)}
  </td>
  <td className="py-2.5 text-right text-barber-muted">{sub.renewal_count ?? 0}</td>
  </tr>
@@ -91,6 +64,36 @@ export default async function AssinaturasVencimentosPage() {
  )}
  </div>
  );
+
+
+export default async function AssinaturasVencimentosPage() {
+ // Opt out of static prerendering — required when cacheComponents: true
+
+ await connection();
+
+ const subscriptions = await getClientSubscriptions().catch(() => []);
+
+ const now = new Date();
+ const sevenDays = new Date(now.getTime() + 7 * 86400000);
+ const thirtyDays = new Date(now.getTime() + 30 * 86400000);
+
+ const expiringSoon = subscriptions.filter((s) => {
+ if (s.status !== "active" || !s.current_period_end) return false;
+ const exp = new Date(s.current_period_end);
+ return exp >= now && exp <= sevenDays;
+ });
+
+ const expiringMonth = subscriptions.filter((s) => {
+ if (s.status !== "active" || !s.current_period_end) return false;
+ const exp = new Date(s.current_period_end);
+ return exp > sevenDays && exp <= thirtyDays;
+ });
+
+ const expired = subscriptions.filter((s) => {
+ if (!s.current_period_end) return false;
+ return new Date(s.current_period_end) < now && s.status !== "cancelled";
+ });
+
 
  return (
  <div className="space-y-6">

@@ -2,23 +2,12 @@ import { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { Suspense } from "react";
-import {
-  Scissors,
-  CalendarDays,
-  MapPin,
-  Instagram,
-  Box,
-  ChevronRight,
-  Star,
-  ShieldCheck,
-  Gem,
-  Clock,
-  Menu,
-  X,
-} from "lucide-react";
+import { connection } from "next/server";
+import { Scissors, MapPin, Instagram, Box, ChevronRight, Star, ShieldCheck, Gem, Clock, Menu } from "lucide-react";
 import { LandingBookingWidget } from "./_components/landing-booking-widget";
 import { BarberCardsSection } from "./_components/barber-cards-section";
 import { getLandingData } from "./actions";
+import { isLocalPublicPreview } from '@/lib/preview/public-catalog';
 
 export const metadata: Metadata = {
   title: "Barber On Studio | Estilo, Confiança e Atitude",
@@ -33,6 +22,7 @@ export const metadata: Metadata = {
 };
 
 async function LandingContent() {
+  await connection();
   const data = await getLandingData();
 
   return (
@@ -206,7 +196,7 @@ async function LandingContent() {
             </p>
           </div>
 
-          <BarberCardsSection barbers={data.barbers} services={data.services} />
+          <BarberCardsSection barbers={data.barbers} services={data.services} preview={isLocalPublicPreview()} />
         </div>
       </section>
 
@@ -276,8 +266,7 @@ async function LandingContent() {
                     className="group overflow-hidden rounded-2xl border border-bo-border bg-bo-card transition-all hover:border-bo-blue/50"
                   >
                     <div className="aspect-square bg-bo-graphite">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
+                      <Image unoptimized width={400} height={400}
                         src={categoryImage}
                         alt={service.name}
                         className="h-full w-full object-cover opacity-80 transition-opacity group-hover:opacity-100"
@@ -303,7 +292,7 @@ async function LandingContent() {
                   >
                     <div className="aspect-square bg-bo-graphite">
                       {product.image_url ? (
-                        <img
+                        <Image unoptimized width={400} height={400}
                           src={product.image_url}
                           alt={product.name}
                           className="h-full w-full object-cover opacity-80 transition-opacity group-hover:opacity-100"
@@ -434,6 +423,11 @@ async function LandingContent() {
       {/* ================================================================== */}
       {/* FOOTER */}
       {/* ================================================================== */}
+      {isLocalPublicPreview() && (
+        <div role="status" className="fixed bottom-4 right-4 z-40 rounded-full border border-bo-border bg-bo-black/95 px-4 py-2 text-xs text-bo-silver shadow-lg">
+          Prévia local · reservas desativadas
+        </div>
+      )}
       <footer className="border-t border-bo-border/50 bg-bo-black py-12">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-6 px-6 md:flex-row">
           <div className="flex items-center gap-3">

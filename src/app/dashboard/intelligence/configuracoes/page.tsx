@@ -2,20 +2,28 @@
 
 import { connection } from "next/server";
 import Link from "next/link";
-import { ArrowLeft, Settings, Shield, AlertTriangle, Save } from "lucide-react";
+import { ArrowLeft, Settings, Shield, AlertTriangle } from "lucide-react";
 import { getAiSettings, getAiUsageStats, updateAiSettings } from "../actions";
+import { MutationForm } from "@/components/ui/mutation-form";
+import { getActiveOrganization } from "@/lib/organizations";
+import { checkPermission } from "@/lib/permissions";
 
 export default async function AiConfiguracoesPage() {
   // Opt out of static prerendering — required when cacheComponents: true
 
   await connection();
 
-  const [settings, usage] = await Promise.all([
+  const [loadedSettings, usage, active] = await Promise.all([
     getAiSettings().catch(() => null),
     getAiUsageStats().catch(() => null),
+    getActiveOrganization(),
   ]);
 
-  const isAdmin = settings !== null;
+  const isAdmin = ["OWNER", "ADMIN"].includes(active?.org.membership.role ?? "") && await checkPermission("ai.manage");
+  const settings = loadedSettings ?? {
+    is_enabled: false, daily_limit: 50, max_tokens_per_request: 4096,
+    max_tokens_per_message: 4096, allowed_roles: ["OWNER", "ADMIN", "MANAGER", "EMPLOYEE"], custom_instructions: "",
+  };
 
   if (!isAdmin) {
     return (
@@ -43,16 +51,11 @@ export default async function AiConfiguracoesPage() {
     const enabled = formData.get("enabled") === "on";
     const dailyLimit = Number(formData.get("daily_limit")) || 50;
     const maxTokens = Number(formData.get("max_tokens_per_message")) || 4096;
-    const roles = formData.getAll("allowed_roles") as string[];
-    const instructions = (formData.get("custom_instructions") as string) || "";
 
     await updateAiSettings({
       is_enabled: enabled,
       daily_limit: dailyLimit,
       max_tokens_per_request: maxTokens,
-      max_tokens_per_message: maxTokens,
-      allowed_roles: roles.length > 0 ? roles : ["OWNER", "ADMIN", "MANAGER", "EMPLOYEE"],
-      custom_instructions: instructions || undefined,
     });
   }
 
@@ -109,7 +112,7 @@ export default async function AiConfiguracoesPage() {
           Controle o comportamento e os limites do assistente de IA para toda a organização.
         </p>
 
-        <form action={handleUpdate} className="mt-6 space-y-5">
+        <MutationForm action={handleUpdate} submitLabel="Salvar configurações">
           {/* Enable/Disable */}
           <div className="flex items-start justify-between rounded-lg border border-barber-border p-4">
             <div>
@@ -169,10 +172,10 @@ export default async function AiConfiguracoesPage() {
           </div>
 
           {/* Allowed Roles */}
-          <fieldset>
+          <fieldset disabled aria-describedby="ai-roles-unavailable">
             <legend className="text-sm font-medium text-barber-white">Papéis com acesso à IA</legend>
-            <p className="mt-0.5 text-xs text-barber-muted">
-              Selecione quais papéis podem utilizar o assistente.
+            <p id="ai-roles-unavailable" className="mt-0.5 text-xs text-barber-muted">
+              Este ajuste está indisponível. O acesso segue as permissões da equipe.
             </p>
             <div className="mt-3 flex flex-wrap gap-4">
               {["OWNER", "ADMIN", "MANAGER", "EMPLOYEE"].map((role) => (
@@ -199,6 +202,8 @@ export default async function AiConfiguracoesPage() {
               Contexto adicional sobre a empresa para melhorar as respostas da IA.
             </p>
             <textarea
+              disabled
+              aria-describedby="ai-instructions-unavailable"
               id="custom_instructions"
               name="custom_instructions"
               defaultValue={settings.custom_instructions ?? ""}
@@ -208,17 +213,8 @@ export default async function AiConfiguracoesPage() {
             />
           </div>
 
-          {/* Submit */}
-          <div className="flex items-center gap-3 pt-2">
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-barber-gold px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-barber-copper"
-            >
-              <Save className="h-4 w-4" />
-              Salvar configurações
-            </button>
-          </div>
-        </form>
+          <p id="ai-instructions-unavailable" className="text-xs text-barber-muted">Instruções personalizadas indisponíveis.</p>
+        </MutationForm>
       </div>
 
       {/* Security Notice */}

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Scissors, Plus, Clock, DollarSign, TrendingUp, Package } from "lucide-react";
 
 export default async function ServicosPage() {
-  const [services, stats, categories] = await Promise.all([
+  const [services, stats] = await Promise.all([
     getBarberServices({ includeInactive: true }),
     getBarberServiceStats(),
     getServiceCategories(),

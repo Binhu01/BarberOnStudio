@@ -1,8 +1,9 @@
 "use client";
+import { getErrorMessage } from "@/lib/error-message";
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Save, X, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { X, AlertTriangle, CheckCircle2 } from "lucide-react";
 import type { PurchaseOrderWithItems, PurchaseOrderItem } from "@/types/purchases";
 import { confirmGoodsReceipt } from "../../actions";
 
@@ -19,13 +20,11 @@ interface ReceiptItemState {
   rejection_reason: string;
 }
 
-export function ReceiptConfirmationForm({
-  order,
-  pendingItems,
-}: ReceiptConfirmationFormProps) {
+export function ReceiptConfirmationForm({ order, pendingItems }: ReceiptConfirmationFormProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [requestId] = useState(() => crypto.randomUUID());
 
   const [warehouseId, setWarehouseId] = useState(order.destination_warehouse_id ?? "");
   const [receivedAt, setReceivedAt] = useState(new Date().toISOString().slice(0, 10));
@@ -85,8 +84,13 @@ export function ReceiptConfirmationForm({
 
     // Validate: accepted + rejected must equal received for each item
     for (const item of items) {
-      if (item.quantity_received > 0 && item.quantity_accepted + item.quantity_rejected !== item.quantity_received) {
-        setError(`A soma de aceitos (${item.quantity_accepted}) e rejeitados (${item.quantity_rejected}) deve ser igual à quantidade recebida (${item.quantity_received}).`);
+      if (
+        item.quantity_received > 0 &&
+        item.quantity_accepted + item.quantity_rejected !== item.quantity_received
+      ) {
+        setError(
+          `A soma de aceitos (${item.quantity_accepted}) e rejeitados (${item.quantity_rejected}) deve ser igual à quantidade recebida (${item.quantity_received}).`,
+        );
         return;
       }
     }
@@ -94,6 +98,7 @@ export function ReceiptConfirmationForm({
     startTransition(async () => {
       try {
         await confirmGoodsReceipt({
+          request_id: requestId,
           purchase_order_id: order.id,
           warehouse_id: warehouseId,
           received_at: receivedAt,
@@ -111,7 +116,7 @@ export function ReceiptConfirmationForm({
         router.push("/dashboard/compras/recebimentos");
         router.refresh();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Erro ao confirmar recebimento.");
+        setError(err instanceof Error ? getErrorMessage(err) : "Erro ao confirmar recebimento.");
       }
     });
   }
@@ -126,10 +131,14 @@ export function ReceiptConfirmationForm({
 
       {/* Header Info */}
       <div className="rounded-xl border border-barber-border bg-white p-6 shadow-sm">
-        <h2 className="font-display text-lg font-semibold text-barber-dark">Dados do recebimento</h2>
+        <h2 className="font-display text-lg font-semibold text-barber-dark">
+          Dados do recebimento
+        </h2>
         <div className="mt-4 grid gap-4 md:grid-cols-3">
           <div>
-            <label className="mb-1 block text-sm font-medium text-barber-dark">Depósito destino *</label>
+            <label className="mb-1 block text-sm font-medium text-barber-dark">
+              Depósito destino *
+            </label>
             <input
               value={warehouseId}
               onChange={(e) => setWarehouseId(e.target.value)}
@@ -139,7 +148,9 @@ export function ReceiptConfirmationForm({
             />
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium text-barber-dark">Data de entrada *</label>
+            <label className="mb-1 block text-sm font-medium text-barber-dark">
+              Data de entrada *
+            </label>
             <input
               type="date"
               value={receivedAt}
@@ -149,7 +160,9 @@ export function ReceiptConfirmationForm({
             />
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium text-barber-dark">Ordem de compra</label>
+            <label className="mb-1 block text-sm font-medium text-barber-dark">
+              Ordem de compra
+            </label>
             <input
               disabled
               value={order.purchase_number}
@@ -171,7 +184,9 @@ export function ReceiptConfirmationForm({
 
       {/* Items */}
       <div className="rounded-xl border border-barber-border bg-white p-6 shadow-sm">
-        <h2 className="font-display text-lg font-semibold text-barber-dark">Itens para recebimento</h2>
+        <h2 className="font-display text-lg font-semibold text-barber-dark">
+          Itens para recebimento
+        </h2>
         <p className="mt-1 text-xs text-barber-text-secondary">
           Informe as quantidades recebidas, aceitas e rejeitadas para cada item pendente.
         </p>
@@ -179,7 +194,8 @@ export function ReceiptConfirmationForm({
         <div className="mt-4 space-y-4">
           {items.map((item, index) => {
             const poItem = pendingItems.find((pi) => pi.id === item.purchase_order_item_id)!;
-            const pending = poItem.quantity_ordered - poItem.quantity_received - poItem.quantity_cancelled;
+            const pending =
+              poItem.quantity_ordered - poItem.quantity_received - poItem.quantity_cancelled;
             const hasDiscrepancy = item.quantity_received !== pending;
 
             return (
@@ -207,14 +223,18 @@ export function ReceiptConfirmationForm({
 
                 <div className="mt-3 grid gap-3 md:grid-cols-4">
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-barber-dark">Qtd. recebida *</label>
+                    <label className="mb-1 block text-xs font-medium text-barber-dark">
+                      Qtd. recebida *
+                    </label>
                     <input
                       type="number"
                       min="0"
                       step="any"
                       max={pending}
                       value={item.quantity_received || ""}
-                      onChange={(e) => updateItem(index, "quantity_received", parseFloat(e.target.value) || 0)}
+                      onChange={(e) =>
+                        updateItem(index, "quantity_received", parseFloat(e.target.value) || 0)
+                      }
                       className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm focus:border-barber-blue focus:outline-none focus:ring-1 focus:ring-barber-blue"
                     />
                   </div>
@@ -225,7 +245,9 @@ export function ReceiptConfirmationForm({
                       min="0"
                       step="any"
                       value={item.quantity_accepted || ""}
-                      onChange={(e) => updateItem(index, "quantity_accepted", parseFloat(e.target.value) || 0)}
+                      onChange={(e) =>
+                        updateItem(index, "quantity_accepted", parseFloat(e.target.value) || 0)
+                      }
                       className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm text-green-700 focus:border-green-500 focus:outline-none focus:ring-1 focus:ring-green-500"
                     />
                   </div>
@@ -236,16 +258,22 @@ export function ReceiptConfirmationForm({
                       min="0"
                       step="any"
                       value={item.quantity_rejected || ""}
-                      onChange={(e) => updateItem(index, "quantity_rejected", parseFloat(e.target.value) || 0)}
+                      onChange={(e) =>
+                        updateItem(index, "quantity_rejected", parseFloat(e.target.value) || 0)
+                      }
                       className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm text-red-700 focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-barber-dark">Motivo rejeição</label>
+                    <label className="mb-1 block text-xs font-medium text-barber-dark">
+                      Motivo rejeição
+                    </label>
                     <input
                       value={item.rejection_reason}
                       onChange={(e) => updateItem(index, "rejection_reason", e.target.value)}
-                      placeholder={item.quantity_rejected > 0 ? "Obrigatório se houver rejeição" : "—"}
+                      placeholder={
+                        item.quantity_rejected > 0 ? "Obrigatório se houver rejeição" : "—"
+                      }
                       disabled={item.quantity_rejected === 0}
                       className="w-full rounded-md border border-barber-border bg-white px-2 py-1.5 text-sm disabled:bg-barber-bg-secondary/50 disabled:text-barber-text-secondary/50"
                     />

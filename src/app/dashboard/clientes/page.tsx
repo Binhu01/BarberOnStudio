@@ -1,19 +1,10 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import {
-  Plus,
-  Search,
-  Filter,
-  MoreHorizontal,
-  Archive,
-  Edit,
-  UserX,
-  Users,
-} from "lucide-react";
+import { Plus, Search, Filter, Archive, Edit, Users } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
-import { getCustomers, getCustomerStats, archiveCustomer } from "./actions";
+import { getCustomers, archiveCustomer } from "./actions";
 import type { Customer } from "@/types/crm";
 
 // --- Date Formatter ---

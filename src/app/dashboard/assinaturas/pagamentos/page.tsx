@@ -20,11 +20,11 @@ export default async function AssinaturasPagamentosPage() {
   const subscriptions = await getClientSubscriptions().catch(() => []);
 
   const totalRevenue = subscriptions
-    .filter((s: any) => s.status === "active")
-    .reduce((sum: number, s: any) => sum + (s.price ?? 0), 0);
+    .filter((s) => s.status === "active")
+    .reduce((sum: number, s) => sum + (s.plan_price ?? 0), 0);
 
-  const activeCount = subscriptions.filter((s: any) => s.status === "active").length;
-  const expiredCount = subscriptions.filter((s: any) => s.status === "expired").length;
+  const activeCount = subscriptions.filter((s) => s.status === "active").length;
+  const expiredCount = subscriptions.filter((s) => s.status === "expired").length;
 
   return (
     <div className="space-y-6">
@@ -111,7 +111,7 @@ export default async function AssinaturasPagamentosPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-barber-border/50">
-                {subscriptions.map((sub: any) => {
+                {subscriptions.map((sub) => {
                   const statusCfg = STATUS_CONFIG[sub.status] ?? STATUS_CONFIG.active;
                   const StatusIcon = statusCfg.icon;
                   return (
@@ -128,20 +128,20 @@ export default async function AssinaturasPagamentosPage() {
                         </span>
                       </td>
                       <td className="py-3 pr-4 text-xs text-barber-muted">
-                        {sub.last_renewal_at
-                          ? new Date(sub.last_renewal_at).toLocaleDateString("pt-BR")
+                        {sub.last_payment_at
+                          ? new Date(sub.last_payment_at).toLocaleDateString("pt-BR")
                           : "—"}
                       </td>
                       <td className="py-3 pr-4 text-xs text-barber-muted">
-                        {sub.expires_at
-                          ? new Date(sub.expires_at).toLocaleDateString("pt-BR")
+                        {sub.current_period_end
+                          ? new Date(sub.current_period_end).toLocaleDateString("pt-BR")
                           : "—"}
                       </td>
                       <td className="py-3 pr-4 text-right font-medium text-barber-white">
-                        {brl.format(sub.price ?? 0)}
+                        {brl.format(sub.plan_price ?? 0)}
                       </td>
                       <td className="py-3 text-right font-semibold text-barber-white">
-                        {brl.format((sub.price ?? 0) * (sub.renewal_count ?? 1))}
+                        {brl.format((sub.plan_price ?? 0) * (sub.renewal_count ?? 1))}
                       </td>
                     </tr>
                   );

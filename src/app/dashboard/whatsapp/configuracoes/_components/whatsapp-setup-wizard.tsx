@@ -1,4 +1,6 @@
 "use client";
+import Link from 'next/link';
+
 
 import { useState } from "react";
 import {
@@ -445,12 +447,12 @@ export function WhatsappSetupWizard({ initialConfig }: WhatsappSetupWizardProps)
             </div>
 
             <div className="flex justify-center gap-3 pt-2">
-              <a
+              <Link
                 href="/dashboard/whatsapp"
                 className="inline-flex items-center gap-2 rounded-lg border border-barber-border px-4 py-2 text-sm font-medium text-barber-white transition-colors hover:bg-barber-dark/50"
               >
                 Ir para Central
-              </a>
+              </Link>
               <button
                 onClick={() => {
                   setStep("settings");

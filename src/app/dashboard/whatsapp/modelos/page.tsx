@@ -21,9 +21,9 @@ export default async function WhatsappModelosPage() {
 
   const grouped: Record<string, Array<{ id: string; name: string; category?: string; body?: string; body_preview?: string; variables?: string[] }>> = {};
   for (const t of templates) {
-    const cat = (t as any).category ?? "custom";
+    const cat = (t).category ?? "custom";
     if (!grouped[cat]) grouped[cat] = [];
-    grouped[cat].push(t as any);
+    grouped[cat].push({ ...t, variables: Array.isArray(t.variables) ? t.variables.filter((value): value is string => typeof value === "string") : [] });
   }
 
   return (
@@ -78,7 +78,7 @@ export default async function WhatsappModelosPage() {
                 </span>
               </div>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {items.map((tpl: any) => (
+                {items.map((tpl) => (
                   <div
                     key={tpl.id}
                     className="group rounded-xl border border-barber-border bg-barber-graphite p-4 shadow-sm transition-all hover:border-barber-gold/40 hover:shadow-md"

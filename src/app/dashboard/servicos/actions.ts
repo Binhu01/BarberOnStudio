@@ -1,13 +1,15 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import type { TableUpdate } from "@/types/database";
 
-import { createClient } from "@/lib/supabase/server";
+import { tenantRpc } from "@/lib/tenant-rpc";
+
+import { requirePermission as requireActionPermission } from "@/lib/permissions";
+
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { getUserIdFromHeader } from "@/lib/auth-user";
-import {
-  createBarberServiceSchema,
-  updateBarberServiceSchema,
-} from "./schemas";
+import { createBarberServiceSchema, updateBarberServiceSchema } from "./schemas";
 import type {
   BarberServiceWithCategory,
   CreateBarberServiceInput,
@@ -27,10 +29,11 @@ export async function getBarberServices(options?: {
   includeInactive?: boolean;
   categoryId?: string;
 }): Promise<BarberServiceWithCategory[]> {
+  await requireActionPermission("services.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   let query = supabase
     .from("barber_services")
@@ -38,7 +41,7 @@ export async function getBarberServices(options?: {
       `
       *,
       category:product_categories(name)
-    `
+    `,
     )
     .eq("organization_id", org.id)
     .order("display_order", { ascending: true })
@@ -52,13 +55,16 @@ export async function getBarberServices(options?: {
     query = query.eq("category_id", options.categoryId);
   }
 
-  const { data, error } = await query;
+  const { data, error } = await queryAll(query.order("id"));
   if (error) throw error;
 
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
     price: Number(row.price),
     commission_value: Number(row.commission_value),
+    buffer_minutes: Number(row.buffer_minutes ?? 0),
+    display_order: Number(row.display_order ?? 0),
+    commission_type: row.commission_type ?? "none",
     category_name: row.category?.name ?? null,
   }));
 }
@@ -66,13 +72,12 @@ export async function getBarberServices(options?: {
 // -----------------------------------------------------------------------------
 // GET — Serviço por ID
 // -----------------------------------------------------------------------------
-export async function getBarberServiceById(
-  id: string
-): Promise<BarberServiceWithCategory | null> {
+export async function getBarberServiceById(id: string): Promise<BarberServiceWithCategory | null> {
+  await requireActionPermission("services.view");
   const supabase = createAdminClient();
-  if (!supabase) return null as any;
+  if (!supabase) throw new Error("Configuração indisponível");
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { data, error } = await supabase
     .from("barber_services")
@@ -80,7 +85,7 @@ export async function getBarberServiceById(
       `
       *,
       category:product_categories(name)
-    `
+    `,
     )
     .eq("id", id)
     .eq("organization_id", org.id)
@@ -95,6 +100,9 @@ export async function getBarberServiceById(
     ...data,
     price: Number(data.price),
     commission_value: Number(data.commission_value),
+    buffer_minutes: Number(data.buffer_minutes ?? 0),
+    display_order: Number(data.display_order ?? 0),
+    commission_type: data.commission_type ?? "none",
     category_name: data.category?.name ?? null,
   };
 }
@@ -103,12 +111,13 @@ export async function getBarberServiceById(
 // CREATE — Criar serviço
 // -----------------------------------------------------------------------------
 export async function createBarberService(
-  input: CreateBarberServiceInput
+  input: CreateBarberServiceInput,
 ): Promise<BarberServiceWithCategory> {
+  await requireActionPermission("services.manage");
   const parsed = createBarberServiceSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   const { data, error } = await supabase
@@ -130,13 +139,13 @@ export async function createBarberService(
       `
       *,
       category:product_categories(name)
-    `
+    `,
     )
     .single();
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "barber_service_created",
@@ -150,6 +159,9 @@ export async function createBarberService(
     ...data,
     price: Number(data.price),
     commission_value: Number(data.commission_value),
+    buffer_minutes: Number(data.buffer_minutes ?? 0),
+    display_order: Number(data.display_order ?? 0),
+    commission_type: data.commission_type ?? "none",
     category_name: data.category?.name ?? null,
   };
 }
@@ -159,12 +171,13 @@ export async function createBarberService(
 // -----------------------------------------------------------------------------
 export async function updateBarberService(
   id: string,
-  input: UpdateBarberServiceInput
+  input: UpdateBarberServiceInput,
 ): Promise<BarberServiceWithCategory> {
+  await requireActionPermission("services.manage");
   const parsed = updateBarberServiceSchema.parse(input);
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   const existing = await getBarberServiceById(id);
@@ -172,24 +185,17 @@ export async function updateBarberService(
     throw new Error("Serviço não encontrado");
   }
 
-  const updateData: Record<string, any> = {};
+  const updateData: TableUpdate<"barber_services"> = {};
   if (parsed.name !== undefined) updateData.name = parsed.name;
-  if (parsed.description !== undefined)
-    updateData.description = parsed.description;
-  if (parsed.category_id !== undefined)
-    updateData.category_id = parsed.category_id;
-  if (parsed.duration_minutes !== undefined)
-    updateData.duration_minutes = parsed.duration_minutes;
-  if (parsed.buffer_minutes !== undefined)
-    updateData.buffer_minutes = parsed.buffer_minutes;
+  if (parsed.description !== undefined) updateData.description = parsed.description;
+  if (parsed.category_id !== undefined) updateData.category_id = parsed.category_id;
+  if (parsed.duration_minutes !== undefined) updateData.duration_minutes = parsed.duration_minutes;
+  if (parsed.buffer_minutes !== undefined) updateData.buffer_minutes = parsed.buffer_minutes;
   if (parsed.price !== undefined) updateData.price = parsed.price;
-  if (parsed.commission_type !== undefined)
-    updateData.commission_type = parsed.commission_type;
-  if (parsed.commission_value !== undefined)
-    updateData.commission_value = parsed.commission_value;
+  if (parsed.commission_type !== undefined) updateData.commission_type = parsed.commission_type;
+  if (parsed.commission_value !== undefined) updateData.commission_value = parsed.commission_value;
   if (parsed.is_active !== undefined) updateData.is_active = parsed.is_active;
-  if (parsed.display_order !== undefined)
-    updateData.display_order = parsed.display_order;
+  if (parsed.display_order !== undefined) updateData.display_order = parsed.display_order;
 
   const { data, error } = await supabase
     .from("barber_services")
@@ -200,13 +206,13 @@ export async function updateBarberService(
       `
       *,
       category:product_categories(name)
-    `
+    `,
     )
     .single();
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "barber_service_updated",
@@ -220,6 +226,9 @@ export async function updateBarberService(
     ...data,
     price: Number(data.price),
     commission_value: Number(data.commission_value),
+    buffer_minutes: Number(data.buffer_minutes ?? 0),
+    display_order: Number(data.display_order ?? 0),
+    commission_type: data.commission_type ?? "none",
     category_name: data.category?.name ?? null,
   };
 }
@@ -228,9 +237,10 @@ export async function updateBarberService(
 // DELETE — Desativar serviço (soft delete)
 // -----------------------------------------------------------------------------
 export async function deactivateBarberService(id: string): Promise<void> {
+  await requireActionPermission("services.manage");
   const supabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
 
   const { error } = await supabase
@@ -241,7 +251,7 @@ export async function deactivateBarberService(id: string): Promise<void> {
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "barber_service_deactivated",
@@ -261,20 +271,22 @@ export async function getBarberServiceStats(): Promise<{
   avg_price: number;
   avg_duration: number;
 }> {
+  await requireActionPermission("services.view");
   const supabase = createAdminClient();
   if (!supabase) return { total: 0, active: 0, inactive: 0, avg_price: 0, avg_duration: 0 };
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase
-    .from("barber_services")
-    .select("is_active, price, duration_minutes")
-    .eq("organization_id", org.id);
-
-  if (error) throw error;
+  const { data } = await queryAll(
+    supabase
+      .from("barber_services")
+      .select("is_active, price, duration_minutes")
+      .eq("organization_id", org.id)
+      .order("id"),
+  );
 
   const services = data ?? [];
-  const active = services.filter((s: any) => s.is_active);
+  const active = services.filter((s) => s.is_active);
 
   return {
     total: services.length,
@@ -282,11 +294,11 @@ export async function getBarberServiceStats(): Promise<{
     inactive: services.length - active.length,
     avg_price:
       active.length > 0
-        ? active.reduce((sum: number, s: any) => sum + Number(s.price), 0) / active.length
+        ? active.reduce((sum: number, s) => sum + Number(s.price), 0) / active.length
         : 0,
     avg_duration:
       active.length > 0
-        ? Math.round(active.reduce((sum: number, s: any) => sum + s.duration_minutes, 0) / active.length)
+        ? Math.round(active.reduce((sum: number, s) => sum + s.duration_minutes, 0) / active.length)
         : 0,
   };
 }
@@ -297,18 +309,21 @@ export async function getBarberServiceStats(): Promise<{
 export async function getServiceCategories(): Promise<
   Array<{ id: string; name: string; description: string | null }>
 > {
+  await requireActionPermission("services.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase
-    .from("product_categories")
-    .select("id, name, description")
-    .eq("organization_id", org.id)
-    .eq("is_active", true)
-    .order("name", { ascending: true });
+  const { data } = await queryAll(
+    supabase
+      .from("product_categories")
+      .select("id, name, description")
+      .eq("organization_id", org.id)
+      .eq("is_active", true)
+      .order("name", { ascending: true })
+      .order("id"),
+  );
 
-  if (error) throw error;
   return data ?? [];
 }

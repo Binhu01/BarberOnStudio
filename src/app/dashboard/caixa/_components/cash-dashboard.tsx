@@ -1,4 +1,5 @@
 "use client";
+import { getErrorMessage } from "@/lib/error-message";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -19,7 +20,6 @@ import type {
 import {
   DollarSign,
   TrendingUp,
-  TrendingDown,
   Wallet,
   ArrowUpRight,
   ArrowDownRight,
@@ -42,7 +42,10 @@ interface CashDashboardProps {
   targetDate: string;
 }
 
-const MOVEMENT_TYPE_LABELS: Record<string, { label: string; icon: typeof ArrowUpRight; color: string }> = {
+const MOVEMENT_TYPE_LABELS: Record<
+  string,
+  { label: string; icon: typeof ArrowUpRight; color: string }
+> = {
   sale: { label: "Venda", icon: ArrowUpRight, color: "text-barber-success" },
   refund: { label: "Reembolso", icon: ArrowDownRight, color: "text-barber-error" },
   withdrawal: { label: "Retirada", icon: ArrowDownRight, color: "text-barber-warning" },
@@ -58,7 +61,6 @@ export function CashDashboard({
   movements,
   commissions,
   commissionStats,
-  targetDate,
 }: CashDashboardProps) {
   const router = useRouter();
   const [isOpening, setIsOpening] = useState(false);
@@ -75,10 +77,12 @@ export function CashDashboard({
   const [closingAmount, setClosingAmount] = useState("");
 
   // Movement form
-  const [movementType, setMovementType] = useState<"withdrawal" | "deposit" | "adjustment">("withdrawal");
+  const [movementType, setMovementType] = useState<"withdrawal" | "deposit" | "adjustment">(
+    "withdrawal",
+  );
   const [movementAmount, setMovementAmount] = useState("");
   const [movementDesc, setMovementDesc] = useState("");
-  const [movementPayment, setMovementPayment] = useState("cash");
+  const [movementPayment] = useState("cash");
 
   const formatCurrency = (value: number) =>
     new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
@@ -99,7 +103,7 @@ export function CashDashboard({
       setSuccess("Caixa aberto com sucesso!");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao abrir caixa");
+      setError(err instanceof Error ? getErrorMessage(err) : "Erro ao abrir caixa");
     } finally {
       setIsOpening(false);
     }
@@ -118,7 +122,7 @@ export function CashDashboard({
       setSuccess("Caixa fechado com sucesso!");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao fechar caixa");
+      setError(err instanceof Error ? getErrorMessage(err) : "Erro ao fechar caixa");
     } finally {
       setIsClosing(false);
     }
@@ -138,14 +142,14 @@ export function CashDashboard({
         movement_type: movementType,
         amount: parseFloat(movementAmount) || 0,
         description: movementDesc,
-        payment_method: movementPayment as any,
+        payment_method: movementPayment as import("@/types/comanda").PaymentMethod,
       });
       setSuccess("Movimentação registrada!");
       setMovementAmount("");
       setMovementDesc("");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao registrar movimentação");
+      setError(err instanceof Error ? getErrorMessage(err) : "Erro ao registrar movimentação");
     } finally {
       setIsAddingMovement(false);
     }
@@ -158,7 +162,7 @@ export function CashDashboard({
       setSuccess(`${ids.length} comissão(ões) marcada(s) como paga(s)!`);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao marcar comissões");
+      setError(err instanceof Error ? getErrorMessage(err) : "Erro ao marcar comissões");
     }
   }
 
@@ -209,9 +213,7 @@ export function CashDashboard({
             </div>
             <div>
               <p className="text-sm text-barber-muted">Atendimentos</p>
-              <p className="text-xl font-bold text-barber-white">
-                {summary.orders_count}
-              </p>
+              <p className="text-xl font-bold text-barber-white">{summary.orders_count}</p>
             </div>
           </div>
         </div>
@@ -284,7 +286,10 @@ export function CashDashboard({
 
             {/* Open Session Form */}
             {!openSession && (
-              <form onSubmit={handleOpenSession} className="mt-6 space-y-3 border-t border-barber-border pt-4">
+              <form
+                onSubmit={handleOpenSession}
+                className="mt-6 space-y-3 border-t border-barber-border pt-4"
+              >
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <label className="text-xs font-medium text-barber-muted">Caixa</label>
@@ -301,7 +306,9 @@ export function CashDashboard({
                     </select>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-barber-muted">Fundo de Troco (R$)</label>
+                    <label className="text-xs font-medium text-barber-muted">
+                      Fundo de Troco (R$)
+                    </label>
                     <input
                       type="number"
                       step="0.01"
@@ -325,9 +332,14 @@ export function CashDashboard({
 
             {/* Close Session Form */}
             {openSession && (
-              <form onSubmit={handleCloseSession} className="mt-6 space-y-3 border-t border-barber-border pt-4">
+              <form
+                onSubmit={handleCloseSession}
+                className="mt-6 space-y-3 border-t border-barber-border pt-4"
+              >
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-barber-muted">Valor de Fechamento (R$)</label>
+                  <label className="text-xs font-medium text-barber-muted">
+                    Valor de Fechamento (R$)
+                  </label>
                   <input
                     type="number"
                     step="0.01"
@@ -364,14 +376,17 @@ export function CashDashboard({
             ) : (
               <div className="space-y-2">
                 {movements.map((m) => {
-                  const config = MOVEMENT_TYPE_LABELS[m.movement_type] ?? MOVEMENT_TYPE_LABELS.adjustment;
+                  const config =
+                    MOVEMENT_TYPE_LABELS[m.movement_type] ?? MOVEMENT_TYPE_LABELS.adjustment;
                   const Icon = config.icon;
                   return (
                     <div
                       key={m.id}
                       className="flex items-center gap-3 rounded-lg border border-barber-border bg-barber-dark p-3"
                     >
-                      <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-barber-graphite ${config.color}`}>
+                      <div
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-barber-graphite ${config.color}`}
+                      >
                         <Icon className="h-4 w-4" />
                       </div>
                       <div className="min-w-0 flex-1">
@@ -379,12 +394,17 @@ export function CashDashboard({
                           {m.description ?? config.label}
                         </p>
                         <p className="text-xs text-barber-muted">
-                          {new Date(m.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+                          {new Date(m.created_at).toLocaleTimeString("pt-BR", {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
                           {m.created_by_name && ` — ${m.created_by_name}`}
                         </p>
                       </div>
                       <span className={`text-sm font-bold ${config.color}`}>
-                        {m.movement_type === "refund" || m.movement_type === "withdrawal" ? "-" : "+"}
+                        {m.movement_type === "refund" || m.movement_type === "withdrawal"
+                          ? "-"
+                          : "+"}
                         {formatCurrency(m.amount)}
                       </span>
                     </div>
@@ -418,7 +438,11 @@ export function CashDashboard({
                           : "text-barber-muted hover:text-barber-white"
                       }`}
                     >
-                      {type === "withdrawal" ? "Retirada" : type === "deposit" ? "Depósito" : "Ajuste"}
+                      {type === "withdrawal"
+                        ? "Retirada"
+                        : type === "deposit"
+                          ? "Depósito"
+                          : "Ajuste"}
                     </button>
                   ))}
                 </div>
@@ -511,9 +535,7 @@ export function CashDashboard({
 
                 {commissions.length > 1 && (
                   <button
-                    onClick={() =>
-                      handleMarkCommissionsPaid(commissions.map((c) => c.id))
-                    }
+                    onClick={() => handleMarkCommissionsPaid(commissions.map((c) => c.id))}
                     className="mt-2 w-full rounded-lg border border-barber-success/30 px-4 py-2 text-sm font-medium text-barber-success transition-colors hover:bg-barber-success/10"
                   >
                     Marcar Todas como Pagas
@@ -549,7 +571,10 @@ export function CashDashboard({
                         {s.register_name ?? "Caixa"}
                       </p>
                       <p className="text-xs text-barber-muted">
-                        {new Date(s.opened_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+                        {new Date(s.opened_at).toLocaleTimeString("pt-BR", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
                         {s.closed_at &&
                           ` → ${new Date(s.closed_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}
                       </p>

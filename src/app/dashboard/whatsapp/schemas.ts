@@ -30,7 +30,7 @@ export const campaignSchema = z.object({
   template_id: z.string().uuid().optional().nullable(),
   custom_body: z.string().max(5000).optional().nullable(),
   custom_subject: z.string().max(500).optional().nullable(),
-  target_filter: z.record(z.any()).default({}),
+  target_filter: z.record(z.string(), z.any()).default({}),
   scheduled_at: z.string().optional().nullable(),
 });
 

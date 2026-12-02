@@ -1,6 +1,9 @@
+import { requirePermission } from '@/lib/permissions';
+import { requireFeatureAccess } from '@/lib/billing/feature-access';
+import { isLocalFunctionalTest } from '@/lib/security/local-test-mode';
 import { NextResponse } from "next/server";
 import { connection } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+
 
 
 // =============================================================================
@@ -14,13 +17,16 @@ export async function POST(request: Request) {
   await connection();
 
   try {
+    await requirePermission('integrations.manage');
+    await requireFeatureAccess('integrations.whatsapp');
+    if (isLocalFunctionalTest()) return NextResponse.json({ success: false, error: "Integrações externas desativadas no ambiente local de testes." }, { status: 409 });
     const body = await request.json();
     const { phone_number_id, access_token } = body as {
       phone_number_id?: string;
       access_token?: string;
     };
 
-    if (!phone_number_id || !access_token) {
+    if (!phone_number_id || !/^\d+$/.test(phone_number_id) || !access_token || access_token.length>4096) {
       return NextResponse.json(
         { error: "phone_number_id e access_token são obrigatórios" },
         { status: 400 }

@@ -3,17 +3,7 @@
 import { useState, useEffect } from "react";
 import { getAvailableSlots, createPublicBooking } from "@/app/dashboard/bloqueios/public-booking-actions";
 import type { AvailableSlot } from "@/types/booking";
-import {
-  Scissors,
-  User,
-  CalendarDays,
-  Clock,
-  Phone,
-  Mail,
-  CheckCircle2,
-  ChevronRight,
-  Loader2,
-} from "lucide-react";
+import { Scissors, User, CalendarDays, Clock, Phone, Mail, CheckCircle2, ChevronRight, Loader2 } from "lucide-react";
 
 interface Service {
   id: string;
@@ -70,7 +60,7 @@ export function BookingForm({
   const [notes, setNotes] = useState("");
 
   // Success state
-  const [confirmationToken, setConfirmationToken] = useState<string | null>(null);
+  const [, setConfirmationToken] = useState<string | null>(null);
 
   // Date range
   const minDate = new Date();
@@ -92,10 +82,6 @@ export function BookingForm({
 
     const barberId = selectedBarber?.membership_id ?? barbers[0]?.membership_id ?? "";
     if (!barberId && allowBarberSelection) return;
-
-    setIsLoading(true);
-    setSlots([]);
-    setSelectedSlot(null);
 
     getAvailableSlots(orgId, selectedService.id, barberId, selectedDate)
       .then(setSlots)

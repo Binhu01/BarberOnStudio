@@ -1,6 +1,9 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import { tenantRpc } from "@/lib/tenant-rpc";
 
-import { createClient } from "@/lib/supabase/server";
+import { requirePermission as requireActionPermission } from "@/lib/permissions";
+
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { getUserIdFromHeader } from "@/lib/auth-user";
@@ -35,10 +38,11 @@ export async function getComandas(filters?: {
   date_from?: string;
   date_to?: string;
 }): Promise<Comanda[]> {
+  await requireActionPermission("orders.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   let query = supabase
     .from("orders")
@@ -47,13 +51,13 @@ export async function getComandas(filters?: {
       *,
       customer:customer_id(name),
       barber:assigned_barber_id(user_id(full_name))
-    `
+    `,
     )
     .eq("organization_id", org.id)
     .order("issued_at", { ascending: false });
 
   if (filters?.status && filters.status !== "all") {
-    query = query.eq("status", filters.status);
+    query = query.filter("status", "eq", filters.status);
   }
   if (filters?.barber_id) {
     query = query.eq("assigned_barber_id", filters.barber_id);
@@ -65,10 +69,10 @@ export async function getComandas(filters?: {
     query = query.lte("issued_at", filters.date_to);
   }
 
-  const { data, error } = await query;
+  const { data, error } = await queryAll(query.order("id"));
   if (error) throw error;
 
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
     customer_name: row.customer?.name ?? null,
     barber_name: row.barber?.user_id?.full_name ?? null,
@@ -79,10 +83,11 @@ export async function getComandas(filters?: {
 // GET — Buscar comanda por ID com itens
 // -----------------------------------------------------------------------------
 export async function getComandaById(orderId: string): Promise<Comanda | null> {
+  await requireActionPermission("orders.view");
   const supabase = createAdminClient();
-  if (!supabase) return null as any;
+  if (!supabase) throw new Error("Configuração indisponível");
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const { data, error } = await supabase
     .from("orders")
@@ -92,7 +97,7 @@ export async function getComandaById(orderId: string): Promise<Comanda | null> {
       customer:customer_id(name),
       barber:assigned_barber_id(user_id(full_name)),
       items:order_items(*)
-    `
+    `,
     )
     .eq("id", orderId)
     .eq("organization_id", org.id)
@@ -105,22 +110,56 @@ export async function getComandaById(orderId: string): Promise<Comanda | null> {
 
   return {
     ...data,
-    customer_name: (data as any).customer?.name ?? null,
-    barber_name: (data as any).barber?.user_id?.full_name ?? null,
-    items: ((data as any).items ?? []) as ComandaItem[],
+    customer_name: data.customer?.name ?? null,
+    barber_name: data.barber?.user_id?.full_name ?? null,
+    items: (data.items ?? []) as ComandaItem[],
   } as Comanda;
 }
 
 // -----------------------------------------------------------------------------
 // CREATE — Abrir nova comanda
 // -----------------------------------------------------------------------------
+export async function getComandaProfessionals() {
+  await requireActionPermission("orders.create");
+  const org = await getOrg();
+  if (!org) throw new Error("Organização não encontrada");
+  const { data } = await queryAll(
+    requireAdminClient()
+      .from("memberships")
+      .select("id,profiles:user_id(full_name)")
+      .eq("organization_id", org.id)
+      .eq("status", "active")
+      .in("role", ["EMPLOYEE", "MANAGER", "OWNER"])
+      .order("created_at")
+      .order("id"),
+  );
+
+  return (data ?? []).map((member) => ({
+    id: member.id,
+    name: member.profiles?.full_name ?? "Profissional",
+  }));
+}
+
 export async function createComanda(input: CreateComandaInput): Promise<string> {
+  await requireActionPermission("orders.create");
   const parsed = createComandaSchema.parse(input);
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
+
+  if (parsed.assigned_barber_id) {
+    const { data: professional, error } = await adminSupabase
+      .from("memberships")
+      .select("id")
+      .eq("id", parsed.assigned_barber_id)
+      .eq("organization_id", org.id)
+      .eq("status", "active")
+      .in("role", ["EMPLOYEE", "MANAGER", "OWNER"])
+      .maybeSingle();
+    if (error || !professional) throw new Error("Profissional indisponível para esta barbearia.");
+  }
 
   // Buscar sessão de caixa aberta
   const { data: openSession } = await adminSupabase
@@ -140,6 +179,8 @@ export async function createComanda(input: CreateComandaInput): Promise<string> 
       assigned_barber_id: parsed.assigned_barber_id ?? null,
       appointment_id: parsed.appointment_id ?? null,
       cash_session_id: openSession?.id ?? null,
+      created_by: userId,
+      document_number: "COM-" + crypto.randomUUID(),
       status: "open",
       subtotal: 0,
       discount: 0,
@@ -153,7 +194,7 @@ export async function createComanda(input: CreateComandaInput): Promise<string> 
 
   if (error) throw error;
 
-  await supabase.rpc("log_audit", {
+  await tenantRpc("log_audit", {
     p_org_id: org.id,
     p_actor: userId,
     p_action: "comanda_created",
@@ -172,53 +213,37 @@ export async function createComanda(input: CreateComandaInput): Promise<string> 
 // -----------------------------------------------------------------------------
 // ADD ITEM — Adicionar serviço ou produto à comanda
 // -----------------------------------------------------------------------------
-export async function addComandaItem(input: AddComandaItemInput): Promise<void> {
-  const parsed = addComandaItemSchema.parse(input);
-  const supabase = requireAdminClient();
-  const adminSupabase = requireAdminClient();
+export async function getComandaProducts() {
+  await requireActionPermission("orders.edit");
   const org = await getOrg();
-  if (!org) return [] as any;
-
-  // Verificar se a comanda existe e está aberta
-  const { data: order } = await adminSupabase
-    .from("orders")
-    .select("id, status, subtotal, total")
-    .eq("id", parsed.order_id)
+  if (!org) throw new Error("Organização não encontrada");
+  const { data, error } = await queryAll(requireAdminClient()
+    .from("products")
+    .select("id,name,sale_price")
     .eq("organization_id", org.id)
-    .single();
+    .eq("is_active", true)
+    .eq("product_type", "physical")
+    .order("name")
+    .order("id"));
+  if (error) throw error;
+  return (data ?? []).map(product => ({ id: product.id, name: product.name, price: Number(product.sale_price) }));
+}
 
-  if (!order) throw new Error("Comanda não encontrada");
-  if (order.status !== "open" && order.status !== "in_progress") {
-    throw new Error("Não é possível adicionar itens a uma comanda fechada");
-  }
-
-  const itemTotal = parsed.quantity * parsed.unit_price - parsed.discount;
-
-  const { error: itemError } = await supabase.from("order_items").insert({
-    order_id: parsed.order_id,
-    product_id: parsed.product_id ?? null,
-    description: parsed.description,
-    quantity: parsed.quantity,
-    unit_price: parsed.unit_price,
-    discount: parsed.discount,
-    total: itemTotal,
-    notes: parsed.notes ?? null,
+export async function addComandaItem(input: AddComandaItemInput): Promise<void> {
+  await requireActionPermission("orders.edit");
+  requireAdminClient();
+  const org = await getOrg();
+  if (!org) throw new Error("Organização não encontrada");
+  const userId = await getUserIdFromHeader();
+  const parsed = addComandaItemSchema.parse(input);
+  const { error } = await tenantRpc("mutate_comanda_item", {
+    p_org_id: org.id,
+    p_user_id: userId,
+    p_operation: "insert",
+    p_order_id: parsed.order_id,
+    p_item: parsed,
   });
-
-  if (itemError) throw itemError;
-
-  // Atualizar totais da comanda
-  const newSubtotal = (order.subtotal ?? 0) + itemTotal;
-  const { error: orderError } = await supabase
-    .from("orders")
-    .update({
-      subtotal: newSubtotal,
-      total: newSubtotal - (order as any).discount + (order as any).tax,
-      status: "in_progress",
-    })
-    .eq("id", parsed.order_id);
-
-  if (orderError) throw orderError;
+  if (error) throw error;
 }
 
 // -----------------------------------------------------------------------------
@@ -226,190 +251,116 @@ export async function addComandaItem(input: AddComandaItemInput): Promise<void> 
 // -----------------------------------------------------------------------------
 export async function updateComandaItem(
   itemId: string,
-  input: UpdateComandaItemInput
+  input: UpdateComandaItemInput,
 ): Promise<void> {
-  const parsed = updateComandaItemSchema.parse(input);
-  const supabase = requireAdminClient();
-  const adminSupabase = requireAdminClient();
+  await requireActionPermission("orders.edit");
+  const db = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
-
-  // Buscar item atual
-  const { data: item } = await adminSupabase
+  if (!org) throw new Error("Organização não encontrada");
+  const userId = await getUserIdFromHeader();
+  const parsed = updateComandaItemSchema.parse(input);
+  const { data: item, error: lookupError } = await db
     .from("order_items")
-    .select("*, orders!inner(organization_id)")
+    .select("order_id")
     .eq("id", itemId)
+    .eq("organization_id", org.id)
     .single();
-
-  if (!item || (item as any).orders.organization_id !== org.id) {
-    throw new Error("Item não encontrado");
-  }
-
-  const updates: Record<string, any> = {};
-  if (parsed.quantity !== undefined) updates.quantity = parsed.quantity;
-  if (parsed.unit_price !== undefined) updates.unit_price = parsed.unit_price;
-  if (parsed.discount !== undefined) updates.discount = parsed.discount;
-  if (parsed.notes !== undefined) updates.notes = parsed.notes;
-
-  // Recalcular total do item
-  const qty = parsed.quantity ?? item.quantity;
-  const price = parsed.unit_price ?? item.unit_price;
-  const disc = parsed.discount ?? item.discount;
-  updates.total = qty * price - disc;
-
-  const { error } = await supabase
-    .from("order_items")
-    .update(updates)
-    .eq("id", itemId);
-
+  if (lookupError || !item) throw new Error("Item não encontrado");
+  const { error } = await tenantRpc("mutate_comanda_item", {
+    p_org_id: org.id,
+    p_user_id: userId,
+    p_operation: "update",
+    p_order_id: item.order_id,
+    p_item_id: itemId,
+    p_item: parsed,
+  });
   if (error) throw error;
-
-  // Recalcular totais da comanda
-  await recalculateOrderTotals(item.order_id);
 }
 
 // -----------------------------------------------------------------------------
 // REMOVE ITEM — Remover item da comanda
 // -----------------------------------------------------------------------------
 export async function removeComandaItem(itemId: string): Promise<void> {
-  const supabase = requireAdminClient();
-  const adminSupabase = requireAdminClient();
+  await requireActionPermission("orders.edit");
+  const db = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
-
-  const { data: item } = await adminSupabase
+  if (!org) throw new Error("Organização não encontrada");
+  const userId = await getUserIdFromHeader();
+  const { data: item, error: lookupError } = await db
     .from("order_items")
-    .select("order_id, orders!inner(organization_id)")
+    .select("order_id")
     .eq("id", itemId)
+    .eq("organization_id", org.id)
     .single();
-
-  if (!item || (item as any).orders.organization_id !== org.id) {
-    throw new Error("Item não encontrado");
-  }
-
-  const { error } = await supabase.from("order_items").delete().eq("id", itemId);
+  if (lookupError || !item) throw new Error("Item não encontrado");
+  const { error } = await tenantRpc("mutate_comanda_item", {
+    p_org_id: org.id,
+    p_user_id: userId,
+    p_operation: "delete",
+    p_order_id: item.order_id,
+    p_item_id: itemId,
+  });
   if (error) throw error;
-
-  await recalculateOrderTotals(item.order_id);
 }
 
 // -----------------------------------------------------------------------------
 // COMPLETE — Finalizar comanda com pagamento e comissão automática
 // -----------------------------------------------------------------------------
 export async function completeComanda(input: CompleteComandaInput): Promise<void> {
-  const parsed = completeComandaSchema.parse(input);
-  const supabase = requireAdminClient();
-  const adminSupabase = requireAdminClient();
+  await requireActionPermission("orders.edit");
+  const db = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização não encontrada");
   const userId = await getUserIdFromHeader();
-
-  const { data: order } = await adminSupabase
+  const parsed = completeComandaSchema.parse(input);
+  const { data: order, error: lookupError } = await db
     .from("orders")
-    .select("*")
+    .select("subtotal,tax")
     .eq("id", parsed.order_id)
     .eq("organization_id", org.id)
     .single();
-
-  if (!order) throw new Error("Comanda não encontrada");
-  if (order.status === "completed") throw new Error("Comanda já foi finalizada");
-
-  // Atualizar desconto final e totais
-  const finalDiscount = parsed.discount ?? 0;
-  const finalTotal = Math.max(0, (order.subtotal ?? 0) - finalDiscount + (order.tax ?? 0));
-
-  const { error: updateError } = await supabase
-    .from("orders")
-    .update({
-      status: "completed",
-      discount: finalDiscount,
-      total: finalTotal,
-      payment_method: parsed.payment_method,
-      completed_at: new Date().toISOString(),
-      notes: parsed.notes ?? order.notes,
-    })
-    .eq("id", parsed.order_id);
-
-  if (updateError) throw updateError;
-
-  // Calcular comissões automaticamente via RPC
-  if (order.assigned_barber_id) {
-    try {
-      await supabase.rpc("calculate_order_commissions", {
-        p_order_id: parsed.order_id,
-      });
-    } catch {
-      // Comissão é best-effort; não bloqueia o fechamento
-    }
-  }
-
-  // Registrar movimentação no caixa se houver sessão aberta
-  if (order.cash_session_id && finalTotal > 0) {
-    await supabase.from("cash_movements").insert({
-      organization_id: org.id,
-      cash_session_id: order.cash_session_id,
-      movement_type: "sale",
-      amount: finalTotal,
-      description: `Comanda #${order.id.slice(0, 8)}`,
-      reference_type: "order",
-      reference_id: order.id,
-      payment_method: parsed.payment_method,
-      created_by: userId,
-    });
-  }
-
-  await supabase.rpc("log_audit", {
+  if (lookupError || !order) throw new Error("Comanda não encontrada");
+  const total =
+    Math.round((Number(order.subtotal) - parsed.discount + Number(order.tax)) * 100) / 100;
+  const payments = parsed.payments ?? (total === 0 ? [] : [
+    { payment_method: parsed.payment_method, amount: total, change_amount: 0 },
+  ]);
+  const { error } = await tenantRpc("complete_comanda", {
     p_org_id: org.id,
-    p_actor: userId,
-    p_action: "comanda_completed",
-    p_module: "comandas",
-    p_resource_type: "order",
-    p_resource_id: parsed.order_id,
-    p_metadata: {
-      total: finalTotal,
-      payment_method: parsed.payment_method,
-      barber_id: order.assigned_barber_id,
-    },
+    p_user_id: userId,
+    p_order_id: parsed.order_id,
+    p_discount: parsed.discount,
+    p_payments: payments,
+    p_notes: parsed.notes ?? null,
   });
+  if (error) throw error;
 }
 
 // -----------------------------------------------------------------------------
 // CANCEL — Cancelar comanda
 // -----------------------------------------------------------------------------
 export async function cancelComanda(orderId: string): Promise<void> {
-  const supabase = requireAdminClient();
-  const adminSupabase = requireAdminClient();
+  await requireActionPermission("orders.delete");
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização não encontrada");
   const userId = await getUserIdFromHeader();
-
-  const { error } = await adminSupabase
-    .from("orders")
-    .update({ status: "cancelled" })
-    .eq("id", orderId)
-    .eq("organization_id", org.id);
-
-  if (error) throw error;
-
-  await supabase.rpc("log_audit", {
+  const { error } = await tenantRpc("cancel_comanda_atomic", {
     p_org_id: org.id,
-    p_actor: userId,
-    p_action: "comanda_cancelled",
-    p_module: "comandas",
-    p_resource_type: "order",
-    p_resource_id: orderId,
-    p_metadata: {},
+    p_user_id: userId,
+    p_order_id: orderId,
   });
+  if (error) throw error;
 }
 
 // -----------------------------------------------------------------------------
 // STATS — Estatísticas de comandas
 // -----------------------------------------------------------------------------
 export async function getComandaStats(): Promise<ComandaStats> {
+  await requireActionPermission("orders.view");
   const supabase = createAdminClient();
-  if (!supabase) return null as any;
+  if (!supabase) throw new Error("Configuração indisponível");
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   const today = new Date().toISOString().slice(0, 10);
 
@@ -430,8 +381,7 @@ export async function getComandaStats(): Promise<ComandaStats> {
   const totalOpen = openResult.count ?? 0;
   const completedToday = completedTodayResult.data ?? [];
   const revenueToday = completedToday.reduce((sum, r) => sum + (r.total ?? 0), 0);
-  const avgTicket =
-    completedToday.length > 0 ? revenueToday / completedToday.length : 0;
+  const avgTicket = completedToday.length > 0 ? revenueToday / completedToday.length : 0;
 
   return {
     total_open: totalOpen,
@@ -444,34 +394,6 @@ export async function getComandaStats(): Promise<ComandaStats> {
 // -----------------------------------------------------------------------------
 // HELPER — Recalcular totais do pedido
 // -----------------------------------------------------------------------------
-async function recalculateOrderTotals(orderId: string): Promise<void> {
-  const supabase = requireAdminClient();
-  const adminSupabase = requireAdminClient();
-
-  const { data: items } = await adminSupabase
-    .from("order_items")
-    .select("total")
-    .eq("order_id", orderId);
-
-  const subtotal = (items ?? []).reduce((sum, item) => sum + (item.total ?? 0), 0);
-
-  const { data: order } = await adminSupabase
-    .from("orders")
-    .select("discount, tax")
-    .eq("id", orderId)
-    .single();
-
-  const discount = order?.discount ?? 0;
-  const tax = order?.tax ?? 0;
-
-  await supabase
-    .from("orders")
-    .update({
-      subtotal,
-      total: Math.max(0, subtotal - discount + tax),
-    })
-    .eq("id", orderId);
-}
 
 // -----------------------------------------------------------------------------
 // PAYMENTS — Adicionar pagamento combinado à comanda via RPC
@@ -483,10 +405,11 @@ export async function addOrderPayment(input: {
   change_amount?: number;
   reference?: string | null;
 }): Promise<void> {
+  await requireActionPermission("orders.create");
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   // Verificar se a comanda existe e pertence à org
   const { data: order } = await adminSupabase
@@ -497,9 +420,10 @@ export async function addOrderPayment(input: {
     .single();
 
   if (!order) throw new Error("Comanda não encontrada");
-  if (order.status === "cancelled") throw new Error("Não é possível adicionar pagamento a comanda cancelada");
+  if (order.status === "cancelled")
+    throw new Error("Não é possível adicionar pagamento a comanda cancelada");
 
-  const { error } = await supabase.rpc("add_payment_to_order", {
+  const { error } = await tenantRpc("add_payment_to_order", {
     p_order_id: input.order_id,
     p_payment_method: input.payment_method,
     p_amount: input.amount,
@@ -528,32 +452,33 @@ export async function addOrderPayment(input: {
 // -----------------------------------------------------------------------------
 // PAYMENTS — Listar pagamentos de uma comanda
 // -----------------------------------------------------------------------------
-export async function getOrderPayments(orderId: string): Promise<{
-  id: string;
-  payment_method: string;
-  amount: number;
-  change_amount: number;
-  reference: string | null;
-  created_at: string;
-}[]> {
+export async function getOrderPayments(orderId: string): Promise<
+  {
+    id: string;
+    payment_method: string;
+    amount: number;
+    change_amount: number;
+    reference: string | null;
+    created_at: string;
+  }[]
+> {
+  await requireActionPermission("orders.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const { data, error } = await supabase
-    .from("order_payments")
-    .select("id, payment_method, amount, change_amount, reference, created_at")
-    .eq("order_id", orderId)
-    .eq("organization_id", org.id)
-    .order("created_at", { ascending: true });
+  const { data } = await queryAll(
+    supabase
+      .from("order_payments")
+      .select("id, payment_method, amount, change_amount, reference, created_at")
+      .eq("order_id", orderId)
+      .eq("organization_id", org.id)
+      .order("created_at", { ascending: true })
+      .order("id"),
+  );
 
-  if (error) {
-    if (error.code === "42P01") return []; // tabela não existe
-    throw error;
-  }
-
-  return (data ?? []).map((row: any) => ({
+  return (data ?? []).map((row) => ({
     ...row,
     amount: Number(row.amount),
     change_amount: Number(row.change_amount),
@@ -568,9 +493,10 @@ export async function reserveStockForItem(input: {
   product_id: string;
   quantity: number;
 }): Promise<void> {
-  const supabase = requireAdminClient();
+  await requireActionPermission("orders.edit");
+  requireAdminClient();
 
-  const { error } = await supabase.rpc("reserve_stock_for_order_item", {
+  const { error } = await tenantRpc("reserve_stock_for_order_item", {
     p_order_item_id: input.order_item_id,
     p_product_id: input.product_id,
     p_quantity: input.quantity,
@@ -588,9 +514,10 @@ export async function reserveStockForItem(input: {
 // STOCK — Liberar estoque ao cancelar comanda
 // -----------------------------------------------------------------------------
 export async function releaseStockForOrder(orderId: string): Promise<void> {
-  const supabase = requireAdminClient();
+  await requireActionPermission("orders.delete");
+  requireAdminClient();
 
-  const { error } = await supabase.rpc("release_stock_for_order", {
+  const { error } = await tenantRpc("release_stock_for_order", {
     p_order_id: orderId,
   });
 
@@ -606,21 +533,32 @@ export async function linkAppointmentToOrder(input: {
   order_id: string;
   appointment_id: string;
 }): Promise<void> {
+  await requireActionPermission("orders.edit");
   const supabase = requireAdminClient();
   const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) return [] as any;
+  if (!org) throw new Error("Organização ou configuração indisponível");
 
   // Verificar se ambos existem na org
   const [{ data: order }, { data: appointment }] = await Promise.all([
-    adminSupabase.from("orders").select("id").eq("id", input.order_id).eq("organization_id", org.id).single(),
-    adminSupabase.from("calendar_events").select("id").eq("id", input.appointment_id).eq("organization_id", org.id).single(),
+    adminSupabase
+      .from("orders")
+      .select("id")
+      .eq("id", input.order_id)
+      .eq("organization_id", org.id)
+      .single(),
+    adminSupabase
+      .from("calendar_events")
+      .select("id")
+      .eq("id", input.appointment_id)
+      .eq("organization_id", org.id)
+      .single(),
   ]);
 
   if (!order) throw new Error("Comanda não encontrada");
   if (!appointment) throw new Error("Agendamento não encontrado");
 
-  const { error } = await supabase.rpc("link_appointment_to_order", {
+  const { error } = await tenantRpc("link_appointment_to_order", {
     p_order_id: input.order_id,
     p_appointment_id: input.appointment_id,
   });
@@ -630,7 +568,10 @@ export async function linkAppointmentToOrder(input: {
     if (error.message?.includes("does not exist")) {
       await supabase
         .from("orders")
-        .update({ linked_appointment_id: input.appointment_id, updated_at: new Date().toISOString() })
+        .update({
+          linked_appointment_id: input.appointment_id,
+          updated_at: new Date().toISOString(),
+        })
         .eq("id", input.order_id);
     } else {
       throw new Error(error.message);
@@ -642,62 +583,22 @@ export async function linkAppointmentToOrder(input: {
 // OVERRIDE: Cancelar comanda com liberação de estoque
 // -----------------------------------------------------------------------------
 export async function cancelComandaWithStock(orderId: string): Promise<void> {
-  // Liberar estoque reservado primeiro
-  await releaseStockForOrder(orderId);
-  // Depois cancelar normalmente
+  // The cancellation RPC releases stock and changes status in one transaction.
   await cancelComanda(orderId);
 }
 
 // -----------------------------------------------------------------------------
 // OVERRIDE: Finalizar comanda com consumo de estoque e pagamentos combinados
 // -----------------------------------------------------------------------------
-export async function completeComandaWithPayments(input: CompleteComandaInput & {
-  payments?: { payment_method: string; amount: number; change_amount?: number; reference?: string }[];
-}): Promise<void> {
-  const supabase = requireAdminClient();
-  const adminSupabase = requireAdminClient();
-  const org = await getOrg();
-  if (!org) return [] as any;
-
-  // Se houver pagamentos combinados, usar fluxo novo
-  if (input.payments && input.payments.length > 0) {
-    for (const payment of input.payments) {
-      await addOrderPayment({
-        order_id: input.order_id,
-        payment_method: payment.payment_method as any,
-        amount: payment.amount,
-        change_amount: payment.change_amount,
-        reference: payment.reference,
-      });
-    }
-  } else {
-    // Fluxo tradicional com payment_method único
-    await completeComanda(input);
-  }
-
-  // Consumir estoque reservado
-  try {
-    await supabase.rpc("consume_stock_for_order", { p_order_id: input.order_id });
-  } catch {
-    // Best-effort
-  }
-
-  // Calcular comissões se ainda não calculadas
-  const { data: order } = await adminSupabase
-    .from("orders")
-    .select("assigned_barber_id, commission_calculated")
-    .eq("id", input.order_id)
-    .single();
-
-  if (order?.assigned_barber_id && !(order as any).commission_calculated) {
-    try {
-      await supabase.rpc("calculate_order_commissions", { p_order_id: input.order_id });
-      await supabase
-        .from("orders")
-        .update({ commission_calculated: true })
-        .eq("id", input.order_id);
-    } catch {
-      // Best-effort
-    }
-  }
+export async function completeComandaWithPayments(
+  input: CompleteComandaInput & {
+    payments?: {
+      payment_method: string;
+      amount: number;
+      change_amount?: number;
+      reference?: string;
+    }[];
+  },
+): Promise<void> {
+  await completeComanda(input);
 }

@@ -1,3 +1,6 @@
+import Image from "next/image";
+
+import Link from 'next/link';
 import { getBarbershopBySlug, getPublicServices, getPublicBarbers } from "@/app/dashboard/bloqueios/public-booking-actions";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -53,7 +56,7 @@ export default async function PublicBookingPage({ params }: Props) {
       <header className="border-b border-barber-border bg-barber-graphite px-6 py-5">
         <div className="mx-auto max-w-2xl text-center">
           {settings.shop_logo_url && (
-            <img
+            <Image unoptimized width={64} height={64}
               src={settings.shop_logo_url}
               alt={settings.shop_name}
               className="mx-auto mb-3 h-16 w-16 rounded-full object-cover"
@@ -92,9 +95,9 @@ export default async function PublicBookingPage({ params }: Props) {
       <footer className="border-t border-barber-border px-6 py-6 text-center">
         <p className="text-xs text-barber-muted">
           Agendamento via Barber-On Studio ·{" "}
-          <a href="/" className="hover:text-barber-gold">
+          <Link href="/" className="hover:text-barber-gold">
             barberon.com.br
-          </a>
+          </Link>
         </p>
       </footer>
     </div>

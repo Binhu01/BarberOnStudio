@@ -1,6 +1,10 @@
 "use server";
+import { queryAll } from "@/lib/query-all";
+import { databaseJson } from "@/lib/database-json";
+import type { TableInsert, TableUpdate } from "@/types/database";
 
-import { createClient } from "@/lib/supabase/server";
+import { requirePermission as requireActionPermission, requireOrganizationPermission } from "@/lib/permissions";
+
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { getUserIdFromHeader } from "@/lib/auth-user";
@@ -18,7 +22,7 @@ import {
 } from "./schemas";
 
 async function getCtx() {
-  const supabase = requireAdminClient();
+  requireAdminClient();
   const adminSupabase = requireAdminClient();
   const userId = await getUserIdFromHeader();
   const activeData = await getOrgFromHeader();
@@ -31,21 +35,26 @@ async function getCtx() {
 // ============================================================================
 
 export async function getCategories(): Promise<ProductCategory[]> {
+  await requireActionPermission("products.view");
   const supabase = createAdminClient();
   if (!supabase) return [];
   const activeData = await getOrgFromHeader();
   if (!activeData) return [];
   const orgId = activeData.org.id;
-  const { data, error } = await supabase
-    .from("product_categories")
-    .select("*")
-    .eq("organization_id", orgId)
-    .order("name");
-  if (error) throw error;
+  const { data } = await queryAll(
+    supabase
+      .from("product_categories")
+      .select("*")
+      .eq("organization_id", orgId)
+      .order("name")
+      .order("id"),
+  );
+
   return (data ?? []) as ProductCategory[];
 }
 
 export async function createCategory(input: CreateCategoryInput) {
+  await requireActionPermission("products.create");
   const parsed = createCategorySchema.parse(input);
   const { supabase, orgId } = await getCtx();
 
@@ -72,6 +81,7 @@ export async function createCategory(input: CreateCategoryInput) {
 }
 
 export async function updateCategory(id: string, input: UpdateCategoryInput) {
+  await requireActionPermission("products.edit");
   const parsed = updateCategorySchema.parse(input);
   const { supabase, orgId } = await getCtx();
   const { error } = await supabase
@@ -91,6 +101,7 @@ export async function updateCategory(id: string, input: UpdateCategoryInput) {
 }
 
 export async function archiveCategory(id: string) {
+  await requireActionPermission("products.delete");
   const { supabase, orgId } = await getCtx();
   const { count } = await supabase
     .from("products")
@@ -124,6 +135,7 @@ export async function getProducts(params?: {
   page?: number;
   perPage?: number;
 }) {
+  await requireActionPermission("products.view");
   const supabase = createAdminClient();
   if (!supabase) return { products: [] as unknown as Array<ProductWithDetails>, total: 0 };
   const activeData = await getOrgFromHeader();
@@ -143,14 +155,14 @@ export async function getProducts(params?: {
 
   if (params?.search) {
     query = query.or(
-      `name.ilike.%${params.search}%,sku.ilike.%${params.search}%,barcode.ilike.%${params.search}%`
+      `name.ilike.%${params.search}%,sku.ilike.%${params.search}%,barcode.ilike.%${params.search}%`,
     );
   }
   if (params?.category_id && params.category_id !== "all") {
     query = query.eq("category_id", params.category_id);
   }
   if (params?.product_type && params.product_type !== "all") {
-    query = query.eq("product_type", params.product_type);
+    query = query.filter("product_type", "eq", params.product_type);
   }
   if (params?.is_active !== undefined) {
     query = query.eq("is_active", params.is_active);
@@ -165,19 +177,22 @@ export async function getProducts(params?: {
 }
 
 export async function getProductById(id: string) {
+  await requireActionPermission("products.view");
   const supabase = createAdminClient();
-  if (!supabase) return null as any;
+  if (!supabase) throw new Error("Configuração indisponível");
   const activeData = await getOrgFromHeader();
-  if (!activeData) return null as any;
+  if (!activeData) return null;
   const orgId = activeData.org.id;
   const { data, error } = await supabase
     .from("products")
-    .select(`
+    .select(
+      `
       *,
       category:product_categories(id, name),
       variants:product_variants(*),
       balances:inventory_balances(*, warehouse:warehouses(id, name, code))
-    `)
+    `,
+    )
     .eq("id", id)
     .eq("organization_id", orgId)
     .single();
@@ -189,6 +204,7 @@ export async function getProductById(id: string) {
 }
 
 export async function createProduct(input: CreateProductInput) {
+  await requireActionPermission("products.create");
   const parsed = createProductSchema.parse(input);
   const { supabase, orgId } = await getCtx();
 
@@ -228,7 +244,7 @@ export async function createProduct(input: CreateProductInput) {
       organization_id: orgId,
       product_id: product.id,
       name: v.name,
-      attributes: v.attributes,
+      attributes: databaseJson(v.attributes),
       sku: v.sku ?? null,
       barcode: v.barcode ?? null,
       cost_price_override: v.cost_price_override ?? null,
@@ -245,6 +261,7 @@ export async function createProduct(input: CreateProductInput) {
 }
 
 export async function updateProduct(id: string, input: UpdateProductInput) {
+  await requireActionPermission("products.edit");
   const parsed = updateProductSchema.parse(input);
   const { supabase, orgId } = await getCtx();
 
@@ -281,11 +298,14 @@ export async function updateProduct(id: string, input: UpdateProductInput) {
   if (prodErr) throw prodErr;
 
   // Diff-based variant update to preserve existing variant IDs (prevents orphaned inventory/reservations)
-  const { data: existingVariants } = await supabase
-    .from("product_variants")
-    .select("id, name, sku, attributes")
-    .eq("product_id", id)
-    .eq("organization_id", orgId);
+  const { data: existingVariants } = await queryAll(
+    supabase
+      .from("product_variants")
+      .select("id, name, sku, attributes")
+      .eq("product_id", id)
+      .eq("organization_id", orgId)
+      .order("id"),
+  );
 
   const incomingVariants = parsed.variants ?? [];
   const existingMap = new Map<string, string>(); // key -> existing variant id
@@ -295,8 +315,8 @@ export async function updateProduct(id: string, input: UpdateProductInput) {
   }
 
   const updatedIds = new Set<string>();
-  const toInsert: Array<Record<string, unknown>> = [];
-  const toUpdate: Array<{ id: string; data: Record<string, unknown> }> = [];
+  const toInsert: TableInsert<"product_variants">[] = [];
+  const toUpdate: Array<{ id: string; data: TableUpdate<"product_variants"> }> = [];
 
   for (const v of incomingVariants) {
     // Match by explicit id first, then by natural key
@@ -324,7 +344,11 @@ export async function updateProduct(id: string, input: UpdateProductInput) {
 
   // Update existing variants in place
   for (const u of toUpdate) {
-    const { error } = await supabase.from("product_variants").update(u.data).eq("id", u.id).eq("organization_id", orgId);
+    const { error } = await supabase
+      .from("product_variants")
+      .update(u.data)
+      .eq("id", u.id)
+      .eq("organization_id", orgId);
     if (error) throw error;
   }
 
@@ -339,7 +363,11 @@ export async function updateProduct(id: string, input: UpdateProductInput) {
     .filter((ev) => !updatedIds.has(ev.id))
     .map((ev) => ev.id);
   if (idsToDelete.length > 0) {
-    const { error } = await supabase.from("product_variants").delete().in("id", idsToDelete).eq("organization_id", orgId);
+    const { error } = await supabase
+      .from("product_variants")
+      .delete()
+      .in("id", idsToDelete)
+      .eq("organization_id", orgId);
     if (error) throw error;
   }
 
@@ -349,6 +377,7 @@ export async function updateProduct(id: string, input: UpdateProductInput) {
 }
 
 export async function archiveProduct(id: string) {
+  await requireActionPermission("products.delete");
   const { supabase, orgId } = await getCtx();
   const { error } = await supabase
     .from("products")
@@ -361,14 +390,21 @@ export async function archiveProduct(id: string) {
   return { success: true };
 }
 
-export async function getProductStats(orgId: string): Promise<ProductStats> {
+export async function getProductStats(requestedOrgId?: string): Promise<ProductStats> {
+  const org = await requireOrganizationPermission("products.view");
+  if (requestedOrgId !== undefined && requestedOrgId !== org.id)
+    throw new Error("Organização inválida");
+  const orgId = org.id;
   const supabase = createAdminClient();
-  if (!supabase) return null as any;
+  if (!supabase) throw new Error("Configuração indisponível");
 
-  const { data: allProducts } = await supabase
-    .from("products")
-    .select("id, product_type, is_active, track_inventory, minimum_stock")
-    .eq("organization_id", orgId);
+  const { data: allProducts } = await queryAll(
+    supabase
+      .from("products")
+      .select("id, product_type, is_active, track_inventory, minimum_stock")
+      .eq("organization_id", orgId)
+      .order("id"),
+  );
 
   const products = allProducts ?? [];
   const active = products.filter((p) => p.is_active);
@@ -381,11 +417,14 @@ export async function getProductStats(orgId: string): Promise<ProductStats> {
   const trackedProducts = active.filter((p) => p.track_inventory);
   if (trackedProducts.length > 0) {
     const productIds = trackedProducts.map((p) => p.id);
-    const { data: balances } = await supabase
-      .from("inventory_balances")
-      .select("product_id, quantity_on_hand, quantity_reserved")
-      .in("product_id", productIds)
-      .eq("organization_id", orgId);
+    const { data: balances } = await queryAll(
+      supabase
+        .from("inventory_balances")
+        .select("product_id, quantity_on_hand, quantity_reserved")
+        .in("product_id", productIds)
+        .eq("organization_id", orgId)
+        .order("id"),
+    );
 
     const balanceMap = new Map<string, { on_hand: number; reserved: number }>();
     for (const b of balances ?? []) {

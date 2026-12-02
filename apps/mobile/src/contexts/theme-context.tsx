@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 
-export const Barber-OnTheme = {
+export const BarberOnTheme = {
   colors: {
     blue: "#3563F5",
     cyan: "#20C5C9",
@@ -19,13 +19,13 @@ export const Barber-OnTheme = {
   radius: { sm: 8, md: 12, lg: 16, xl: 24 },
 } as const;
 
-export type Theme = typeof Barber-OnTheme;
+export type Theme = typeof BarberOnTheme;
 
-const ThemeContext = createContext<Theme>(Barber-OnTheme);
+const ThemeContext = createContext<Theme>(BarberOnTheme);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   return (
-    <ThemeContext.Provider value={Barber-OnTheme}>
+    <ThemeContext.Provider value={BarberOnTheme}>
       {children}
     </ThemeContext.Provider>
   );

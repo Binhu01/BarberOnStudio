@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Loader2, Building2 } from "lucide-react";
@@ -13,10 +13,7 @@ const onboardingSchema = z.object({
     .string()
     .min(2, "Identificador deve ter pelo menos 2 caracteres")
     .max(50)
-    .regex(
-      /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
-      "Use apenas letras minúsculas, números e hífens"
-    ),
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use apenas letras minúsculas, números e hífens"),
 });
 
 function generateSlug(name: string): string {
@@ -38,14 +35,14 @@ export default function OnboardingPage() {
     register,
     handleSubmit,
     setValue,
-    watch,
+    control,
     formState: { errors },
   } = useForm<CreateOrgInput>({
     resolver: zodResolver(onboardingSchema),
     defaultValues: { name: "", slug: "" },
   });
 
-  const slugValue = watch("slug");
+  const slugValue = useWatch({ control, name: "slug" });
 
   function handleNameChange(e: React.ChangeEvent<HTMLInputElement>) {
     const name = e.target.value;
@@ -67,7 +64,9 @@ export default function OnboardingPage() {
     }
 
     // Redirect to dashboard after successful creation
-    window.location.href = "/dashboard";
+    // Reload the authenticated layout after the first membership is created.
+    // A concurrent router refresh can otherwise keep the onboarding route active.
+    window.location.replace("/dashboard");
   }
 
   return (
@@ -77,9 +76,7 @@ export default function OnboardingPage() {
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-xl bg-barber-gold/10 text-barber-gold">
             <Building2 className="h-7 w-7" />
           </div>
-          <h1 className="font-display text-2xl font-bold text-barber-white">
-            Crie sua empresa
-          </h1>
+          <h1 className="font-display text-2xl font-bold text-barber-white">Crie sua empresa</h1>
           <p className="mt-2 text-sm text-barber-muted">
             Configure o ambiente da sua organização para começar a usar o Barber-On.
           </p>
@@ -87,10 +84,7 @@ export default function OnboardingPage() {
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
           <div>
-            <label
-              htmlFor="name"
-              className="mb-1 block text-sm font-medium text-barber-light"
-            >
+            <label htmlFor="name" className="mb-1 block text-sm font-medium text-barber-light">
               Nome da empresa
             </label>
             <input
@@ -104,18 +98,11 @@ export default function OnboardingPage() {
               className="w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2.5 text-sm text-barber-white outline-none transition-colors focus:border-barber-gold focus:ring-1 focus:ring-barber-gold"
               placeholder="Ex: Minha Empresa Ltda"
             />
-            {errors.name && (
-              <p className="mt-1 text-xs text-barber-error">
-                {errors.name.message}
-              </p>
-            )}
+            {errors.name && <p className="mt-1 text-xs text-barber-error">{errors.name.message}</p>}
           </div>
 
           <div>
-            <label
-              htmlFor="slug"
-              className="mb-1 block text-sm font-medium text-barber-light"
-            >
+            <label htmlFor="slug" className="mb-1 block text-sm font-medium text-barber-light">
               Identificador
             </label>
             <div className="flex items-center gap-2">
@@ -132,9 +119,7 @@ export default function OnboardingPage() {
               />
             </div>
             {errors.slug ? (
-              <p className="mt-1 text-xs text-barber-error">
-                {errors.slug.message}
-              </p>
+              <p className="mt-1 text-xs text-barber-error">{errors.slug.message}</p>
             ) : (
               <p className="mt-1 text-xs text-barber-muted">
                 Usado na URL da sua organização. Pode ser editado.

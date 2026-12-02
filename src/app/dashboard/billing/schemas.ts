@@ -58,7 +58,7 @@ export const createPlanVersionSchema = z.object({
 export const requestPlanChangeSchema = z.object({
   requested_plan_version_id: z.string().uuid("ID da versão do plano inválido"),
   billing_interval: z.enum(["monthly", "annual"], {
-    errorMap: () => ({ message: "Intervalo de cobrança deve ser 'monthly' ou 'annual'" }),
+    error: "Intervalo de cobrança deve ser 'monthly' ou 'annual'" ,
   }),
 });
 
@@ -79,7 +79,7 @@ export const createSupportTicketSchema = z.object({
 export const adminManageSubscriptionSchema = z.object({
   subscription_id: z.string().uuid(),
   action: z.enum(["activate", "pause", "cancel", "extend_trial"]),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 // ---------------------------------------------------------------------------
