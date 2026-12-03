@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { access, copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { seedLocalFixtures } from './local/fixtures.mjs';
 
@@ -84,7 +84,7 @@ async function seed(){
   await seedLocalFixtures(client,users);
   console.log('Usuários e registros locais preparados. Acesso: .test-artifacts/local-stack/credentials.json');
 }
-async function dev(build=false){
+async function dev(build=false,serve=false){
   const {url,anon,service}=await connection();
   const env={...process.env};
   // Set empty overrides before Next loads .env.local; no remote keys are inherited.
@@ -93,10 +93,11 @@ async function dev(build=false){
     for(const line of source.split(/\r?\n/)){const match=line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/);if(match)env[match[1]]='';}
   }
   for(const key of Object.keys(env))if(/(?:KEY|TOKEN|SECRET|PASSWORD|DATABASE_URL|SUPABASE|^MP_)/i.test(key))env[key]='';
-  Object.assign(env,{NODE_ENV:build?'production':'development',BARBER_LOCAL_PREVIEW:'',BARBER_LOCAL_TEST_MODE:'1',NEXT_PUBLIC_BARBER_SLUG:'barber-on-local',NEXT_PUBLIC_SUPABASE_URL:url,NEXT_PUBLIC_SUPABASE_ANON_KEY:anon,SUPABASE_SERVICE_ROLE_KEY:service,INTEGRATION_ENCRYPTION_KEY:await encryptionKey()});
+  Object.assign(env,{NODE_ENV:build||serve?'production':'development',BARBER_LOCAL_PREVIEW:'',BARBER_LOCAL_TEST_MODE:'1',NEXT_PUBLIC_BARBER_SLUG:'barber-on-local',NEXT_PUBLIC_SUPABASE_URL:url,NEXT_PUBLIC_SUPABASE_ANON_KEY:anon,SUPABASE_SERVICE_ROLE_KEY:service,INTEGRATION_ENCRYPTION_KEY:await encryptionKey()});
+  if (serve) env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(path.join(root,'scripts/local/outbound-guard.mjs')).href}`;
   if(build){await run(process.execPath,['node_modules/next/dist/bin/next','build'],{env});return;}
   console.log('Dashboard real: http://127.0.0.1:3000/dashboard — banco local; integrações externas bloqueadas.');
-  await run(process.execPath,['node_modules/next/dist/bin/next','dev','--hostname','127.0.0.1','--port','3000'],{env});
+  await run(process.execPath,['node_modules/next/dist/bin/next',serve?'start':'dev','--hostname','127.0.0.1','--port','3000'],{env});
 }
 async function encryptionKey(){
   const file=path.join(runtime,'integration-key');
@@ -111,8 +112,9 @@ async function main(){
   if(command==='migrate'){await connection();await prepare();return cli(['migration','up']);}
   if(command==='dev')return dev();
   if(command==='build')return dev(true);
+  if(command==='serve')return dev(false,true);
   if(command==='status'){const {url}=await connection();console.log(`API local: ${url}\nStudio: http://127.0.0.1:54323`);return;}
   if(command==='stop')return cli(['stop']);
-  throw new Error('Use: node scripts/local-stack.mjs prepare|start|seed|migrate|dev|build|status|stop');
+  throw new Error('Use: node scripts/local-stack.mjs prepare|start|seed|migrate|dev|build|serve|status|stop');
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(error=>{console.error(error.message);process.exitCode=1;});

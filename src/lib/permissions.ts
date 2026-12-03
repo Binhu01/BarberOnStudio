@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getOrgFromHeader } from "@/lib/organizations";
 import type { EffectivePermissions, PermissionModule } from "@/types/team";
 import { firstRelation } from "@/lib/relations";
+import { getAuthenticatedUser } from "@/lib/auth-user";
 import { featureForPermission, hasFeatureAccess, requireFeatureAccess } from "@/lib/billing/feature-access";
 
 /**
@@ -180,9 +181,7 @@ export function canManageRole(currentUserRole: string, targetRole: string): bool
  */
 export const getUserPermissions = cache(async (): Promise<EffectivePermissions> => {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getAuthenticatedUser();
   if (!user) return {};
 
   const activeData = await getOrgFromHeader();
@@ -206,19 +205,19 @@ export const getUserPermissions = cache(async (): Promise<EffectivePermissions> 
   if (roleError) throw new Error("Não foi possível verificar as permissões");
   if (!role) return {};
 
-  // Fetch role permissions
-  const { data: rolePerms, error: rolePermissionsError } = await permissionDb
+  const [roleResult, memberResult] = await Promise.all([permissionDb
     .from("role_permissions")
     .select("permission_id, granted, permissions!inner(permission_key)")
     .eq("organization_id", orgId)
-    .eq("role_id", role.id);
+    .eq("role_id", role.id),
 
-  // Fetch individual overrides
-  const { data: memberPerms, error: memberPermissionsError } = await permissionDb
+  permissionDb
     .from("membership_permissions")
     .select("permission_id, effect, permissions!inner(permission_key)")
     .eq("organization_id", orgId)
-    .eq("membership_id", membership.id);
+    .eq("membership_id", membership.id)]);
+  const { data: rolePerms, error: rolePermissionsError } = roleResult;
+  const { data: memberPerms, error: memberPermissionsError } = memberResult;
 
   // A missing override result must never discard an explicit deny.
   if (rolePermissionsError || memberPermissionsError) {

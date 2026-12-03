@@ -104,15 +104,7 @@ export default async function AgendaPage() {
   // Buscar todos os agendamentos do período e filtrar fora os cancelados/concluídos/no_show
   const [allAppointments, stats] = await Promise.all([
     getAppointments({ startDate, endDate }),
-    getAppointmentStats().catch(() => ({
-      today: 0,
-      this_week: 0,
-      pending: 0,
-      completed_this_month: 0,
-      cancelled_this_month: 0,
-      no_show_this_month: 0,
-      revenue_this_month: 0,
-    })),
+    getAppointmentStats().catch(() => null),
   ]);
 
   // Filtrar fora agendamentos com status terminal (cancelado, concluído, não compareceu)
@@ -148,23 +140,24 @@ export default async function AgendaPage() {
       </div>
 
       {/* Stats Row */}
+      {!stats && <p role="alert" className="text-sm text-barber-warning">Não foi possível carregar os indicadores. Atualize a página para tentar novamente.</p>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-barber-border bg-barber-graphite p-4">
           <p className="text-xs text-barber-muted">Hoje</p>
-          <p className="text-2xl font-bold text-barber-white">{stats.today}</p>
+          <p className="text-2xl font-bold text-barber-white">{stats?.today ?? "—"}</p>
         </div>
         <div className="rounded-xl border border-barber-border bg-barber-graphite p-4">
           <p className="text-xs text-barber-muted">Esta semana</p>
-          <p className="text-2xl font-bold text-barber-white">{stats.this_week}</p>
+          <p className="text-2xl font-bold text-barber-white">{stats?.this_week ?? "—"}</p>
         </div>
         <div className="rounded-xl border border-barber-border bg-barber-graphite p-4">
           <p className="text-xs text-barber-muted">Pendentes</p>
-          <p className="text-2xl font-bold text-barber-gold">{stats.pending}</p>
+          <p className="text-2xl font-bold text-barber-gold">{stats?.pending ?? "—"}</p>
         </div>
         <div className="rounded-xl border border-barber-border bg-barber-graphite p-4">
           <p className="text-xs text-barber-muted">Receita do mês</p>
           <p className="text-2xl font-bold text-barber-success">
-            {formatCurrency(stats.revenue_this_month)}
+            {stats ? formatCurrency(stats.revenue_this_month) : "—"}
           </p>
         </div>
       </div>

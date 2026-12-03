@@ -1,13 +1,5 @@
 "use server";
 import type { QueryData } from "@supabase/supabase-js";
-import { getOrganizationTimeZone } from "@/lib/organizations";
-import {
-  businessDate,
-  dayStartISO,
-  nextDayStartISO,
-  addCalendarDays,
-  monthBounds,
-} from "@/lib/business-date";
 import { queryAll } from "@/lib/query-all";
 import { tenantRpc } from "@/lib/tenant-rpc";
 
@@ -28,7 +20,14 @@ import type {
   AppointmentWithDetails,
   AppointmentStatusHistoryEntry,
 } from "./schemas";
-import type { z } from "zod";
+import { z } from "zod";
+
+const appointmentStatsSchema = z.object({
+  today: z.number().int().nonnegative(), this_week: z.number().int().nonnegative(),
+  pending: z.number().int().nonnegative(), completed_this_month: z.number().int().nonnegative(),
+  cancelled_this_month: z.number().int().nonnegative(), no_show_this_month: z.number().int().nonnegative(),
+  revenue_this_month: z.number().finite(),
+});
 
 // Re-export types for backward compatibility (pages import from actions)
 export type { AppointmentStatus, AppointmentWithDetails, AppointmentStatusHistoryEntry };
@@ -232,96 +231,9 @@ export async function getAppointmentStats(): Promise<{
   const org = await getOrg();
   if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const now = new Date(),
-    timeZone = await getOrganizationTimeZone();
-  const today = businessDate(now, timeZone),
-    todayStart = dayStartISO(today, timeZone),
-    todayEnd = nextDayStartISO(today, timeZone);
-  const weekday = new Date(today + "T00:00:00Z").getUTCDay();
-  const weekDate = addCalendarDays(today, -weekday);
-  const weekStart = dayStartISO(weekDate, timeZone),
-    weekEnd = dayStartISO(addCalendarDays(weekDate, 7), timeZone);
-  const { start: monthStart, end: monthEnd } = monthBounds(now, timeZone);
-
-  // Hoje
-  const { count: todayCount } = await supabase
-    .from("calendar_events")
-    .select("id", { count: "exact", head: true })
-    .eq("organization_id", org.id)
-    .gte("start_at", todayStart)
-    .lt("start_at", todayEnd)
-    .neq("status", "cancelled");
-
-  // Esta semana
-  const { count: weekCount } = await supabase
-    .from("calendar_events")
-    .select("id", { count: "exact", head: true })
-    .eq("organization_id", org.id)
-    .gte("start_at", weekStart)
-    .lt("start_at", weekEnd)
-    .neq("status", "cancelled");
-
-  // Pendentes
-  const { count: pendingCount } = await supabase
-    .from("calendar_events")
-    .select("id", { count: "exact", head: true })
-    .eq("organization_id", org.id)
-    .in("status", ["scheduled", "confirmed"])
-    .gte("start_at", now.toISOString());
-
-  // Completados este mês
-  const { count: completedCount } = await supabase
-    .from("calendar_events")
-    .select("id", { count: "exact", head: true })
-    .eq("organization_id", org.id)
-    .eq("status", "completed")
-    .gte("completed_at", monthStart)
-    .lt("completed_at", monthEnd);
-
-  // Cancelados este mês
-  const { count: cancelledCount } = await supabase
-    .from("calendar_events")
-    .select("id", { count: "exact", head: true })
-    .eq("organization_id", org.id)
-    .eq("status", "cancelled")
-    .gte("cancelled_at", monthStart)
-    .lt("cancelled_at", monthEnd);
-
-  // No-show este mês
-  const { count: noShowCount } = await supabase
-    .from("calendar_events")
-    .select("id", { count: "exact", head: true })
-    .eq("organization_id", org.id)
-    .eq("status", "no_show")
-    .gte("start_at", monthStart)
-    .lt("start_at", monthEnd);
-
-  // Receita este mês (soma de total_price dos completados)
-  const { data: revenueData } = await queryAll(
-    supabase
-      .from("calendar_events")
-      .select("total_price")
-      .eq("organization_id", org.id)
-      .eq("status", "completed")
-      .gte("completed_at", monthStart)
-      .lt("completed_at", monthEnd)
-      .order("id"),
-  );
-
-  const revenueThisMonth = (revenueData ?? []).reduce(
-    (sum, row) => sum + Number(row.total_price ?? 0),
-    0,
-  );
-
-  return {
-    today: todayCount ?? 0,
-    this_week: weekCount ?? 0,
-    pending: pendingCount ?? 0,
-    completed_this_month: completedCount ?? 0,
-    cancelled_this_month: cancelledCount ?? 0,
-    no_show_this_month: noShowCount ?? 0,
-    revenue_this_month: revenueThisMonth,
-  };
+  const { data, error } = await supabase.rpc("get_appointment_stats", { p_org_id: org.id });
+  if (error) throw new Error("Não foi possível carregar as estatísticas da agenda", { cause: error });
+  return appointmentStatsSchema.parse(data);
 }
 
 function appointmentQuery(db: ReturnType<typeof requireAdminClient>, orgId: string) {

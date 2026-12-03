@@ -149,6 +149,7 @@ export type ReversePaymentInput = z.infer<typeof reversePaymentSchema>;
 
 export const transferSchema = z
   .object({
+    request_id: z.uuid().optional(),
     from_account_id: z.string().uuid("Conta de origem é obrigatória"),
     to_account_id: z.string().uuid("Conta de destino é obrigatória"),
     amount: z.number().positive("Valor deve ser maior que zero"),
@@ -160,6 +161,13 @@ export const transferSchema = z
   });
 
 export type TransferInput = z.infer<typeof transferSchema>;
+
+export const settleDocumentSchema = z.object({
+  request_id:z.uuid(),kind:z.enum(["receivable","payable"]),document_id:z.uuid(),account_id:z.uuid(),
+  amount:z.number().positive().max(1000000000),fee_amount:z.number().nonnegative().max(1000000000),
+  payment_method:z.enum(["pix","cash","bank_transfer","boleto","debit_card","credit_card","other"]),
+  paid_at:z.iso.datetime(),description:z.string().trim().max(500),
+}).strict();
 
 // ============================================================================
 // GENERATE RECEIVABLES FROM ORDER

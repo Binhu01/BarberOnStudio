@@ -14,6 +14,7 @@
     "local:migrate": "node scripts/local-stack.mjs migrate",
     "local:dev": "node scripts/local-stack.mjs dev",
     "local:build": "node scripts/local-stack.mjs build",
+    "local:serve": "node scripts/local-stack.mjs serve",
     "local:status": "node scripts/local-stack.mjs status",
     "local:stop": "node scripts/local-stack.mjs stop",
     "build": "next build",

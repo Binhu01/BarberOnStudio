@@ -19,7 +19,7 @@ vi.mock("@/lib/organizations", () => {
   } : null;
   return { getActiveOrganization, getOrgFromHeader: getActiveOrganization };
 });
-vi.mock("@/lib/auth-user", () => ({ getUserIdFromHeader: async () => "user" }));
+vi.mock("@/lib/auth-user", () => ({ getUserIdFromHeader: async () => "user", getAuthenticatedUser: async () => ({ id: "user" }) }));
 vi.mock("@/lib/tenant-rpc", () => ({ tenantRpc: async () => ({ data: null, error: null }) }));
 vi.mock("next/server", async (original) => ({
   ...await original<typeof import("next/server")>(), connection: async () => {},
@@ -74,6 +74,7 @@ beforeEach(() => {
   state.rpc.mockReset();
   state.rpc.mockImplementation(async (name: string) => {
     if (state.throws) throw new Error("Unavailable database");
+    if (name === "get_organization_entitlements") return { data: state.enabled ? [{feature_key:"ai.assistant",is_enabled:true,limit_value:50,limit_unit:"queries_day"}] : [], error: state.error ? new Error("Unavailable") : null };
     return { data: name === "has_permission" ? state.permission : state.enabled, error: state.error ? new Error("Unavailable") : null };
   });
 });

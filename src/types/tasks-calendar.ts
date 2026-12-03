@@ -97,7 +97,7 @@ export interface TasksDashboardStats {
 export interface KanbanColumn {
   status: TaskStatus;
   label: string;
-  tasks: TaskWithDetails[];
+  tasks: Array<Pick<TaskWithDetails, "id" | "title" | "status" | "priority" | "due_date" | "assignee_name" | "checklist_total" | "checklist_completed">>;
   count: number;
 }
 

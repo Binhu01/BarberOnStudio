@@ -7,6 +7,10 @@ import Link from "next/link";
 import { getPayables } from "../actions";
 import { checkPermission } from '@/lib/permissions';
 import { FinancialCreateDialog } from '../_components/financial-create-dialog';
+import { FinancialDocumentActions } from '../_components/financial-operations';
+import { getOrganizationLicenseState } from '@/lib/billing/license-state';
+import { getOrganizationTimeZone } from '@/lib/organizations';
+import { businessDate } from '@/lib/business-date';
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -33,7 +37,11 @@ export default async function PagarPage({ searchParams }: PageProps) {
   const search = params.search || "";
   const status = params.status || "all";
   const page = parseInt(params.page || "1", 10);
-  const canCreate = await checkPermission('payables.create');
+  const [createPermission,paymentPermission,canEdit,canHistory,canReverse,license,timeZone]=await Promise.all([
+    checkPermission('payables.create'),checkPermission('payments.register_outbound'),checkPermission('payables.edit'),
+    checkPermission('cashflow.view'),checkPermission('payments.reverse'),getOrganizationLicenseState(),getOrganizationTimeZone(),
+  ]);
+  const canCreate=createPermission&&license.valid;
 
   const { payables, total } = await getPayables({
     search: search || undefined,
@@ -43,7 +51,7 @@ export default async function PagarPage({ searchParams }: PageProps) {
   });
 
   const totalPages = Math.max(1, Math.ceil(total / 20));
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = businessDate(new Date(),timeZone);
 
   return (
     <div className="space-y-6">
@@ -134,6 +142,7 @@ export default async function PagarPage({ searchParams }: PageProps) {
                   <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-barber-muted">
                     Status
                   </th>
+                  <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-barber-muted">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-barber-border">
@@ -180,6 +189,11 @@ export default async function PagarPage({ searchParams }: PageProps) {
                           {isOverdue && p.status === "open" ? "Vencido" : st.label}
                         </span>
                       </td>
+                      <td className="px-4 py-3"><FinancialDocumentActions kind="payable" documentId={p.id} description={p.description}
+                        remaining={Math.max(0,Number(p.original_amount)-Number(p.amount_paid))}
+                        canSettle={license.valid&&paymentPermission&&canEdit&&['open','overdue','partially_paid'].includes(p.status)}
+                        canCancel={license.valid&&canEdit&&Number(p.amount_paid)===0&&['open','overdue'].includes(p.status)}
+                        canHistory={canHistory} canReverse={license.valid&&canReverse}/></td>
                     </tr>
                   );
                 })}

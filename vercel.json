@@ -1,7 +1,8 @@
 {
  "git": {
    "deploymentEnabled": {
-     "codex/essential-fixes-2026-12-02": false
+     "codex/essential-fixes-2026-12-02": false,
+     "codex/finalization-recovery-2026-12-02": false
    }
  },
  "crons": [

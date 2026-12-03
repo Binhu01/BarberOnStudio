@@ -23,6 +23,8 @@ import {
   registerPaymentSchema,
   transferSchema,
   generateFromOrderSchema,
+  settleDocumentSchema,
+  reversePaymentSchema,
 } from "./schemas";
 
 // ============================================================================
@@ -652,12 +654,13 @@ export async function allocateToPayable(paymentId: string, payableId: string, am
 
 export async function reversePayment(paymentId: string, reason: string) {
   await requireActionPermission("payments.reverse");
+  const validated=reversePaymentSchema.parse({payment_id:paymentId,reason:reason.trim()});
   const { userId, orgId } = await getCtx();
 
   const { data, error } = await tenantRpc("reverse_payment", {
     p_org_id: orgId,
-    p_payment_id: paymentId,
-    p_reason: reason,
+    p_payment_id: validated.payment_id,
+    p_reason: validated.reason,
     p_user_id: userId,
   });
   if (error) throw error;
@@ -676,24 +679,20 @@ export async function reversePayment(paymentId: string, reason: string) {
   return { success: true, reversal_id: data };
 }
 
-export async function getPaymentHistory(targetId: string, targetType: "receivable" | "payable") {
+export async function getPaymentHistory(targetId:string,targetType:"receivable"|"payable") {
   await requireActionPermission("cashflow.view");
-  const ctx = await getAdminCtx();
-  if (!ctx) return [];
-  const { supabase, orgId } = ctx;
-  const column = targetType === "receivable" ? "receivable_id" : "payable_id";
+  const {orgId,userId}=await getCtx();
+  const {data,error}=await tenantRpc("get_financial_document_history",{p_org_id:orgId,p_user_id:userId,p_document_id:targetId,p_kind:targetType});
+  if(error) throw error;
+  return data??[];
+}
 
-  const { data } = await queryAll(
-    supabase
-      .from("payment_allocations")
-      .select(`*, payment:financial_payments(*)`)
-      .eq("organization_id", orgId)
-      .eq(column, targetId)
-      .order("created_at", { ascending: false })
-      .order("id"),
-  );
-
-  return data ?? [];
+export async function getFinancialOperationAccounts(kind:"receivable"|"payable"|"transfer") {
+  const permission={receivable:"payments.register_inbound",payable:"payments.register_outbound",transfer:"transfers.execute"}[kind];
+  if(!permission) throw new Error("Operação inválida");
+  await requireActionPermission(permission);
+  const {supabase,orgId}=await getCtx();
+  return (await queryAll(supabase.from("financial_accounts").select("id,name").eq("organization_id",orgId).eq("is_active",true).order("name").order("id"))).data;
 }
 
 // ============================================================================
@@ -705,18 +704,29 @@ export async function transferBetweenAccounts(input: unknown) {
   const parsed = transferSchema.parse(input);
   const { userId, orgId } = await getCtx();
 
-  const { data, error } = await tenantRpc("transfer_between_accounts", {
+  const {request_id,...payload}=parsed;
+  const { data, error } = await tenantRpc("execute_financial_operation", {
     p_org_id: orgId,
-    p_from_account_id: parsed.from_account_id,
-    p_to_account_id: parsed.to_account_id,
-    p_amount: parsed.amount,
-    p_description: parsed.description ?? null,
     p_user_id: userId,
+    p_operation_id:request_id??crypto.randomUUID(),p_operation:"transfer",p_payload:payload,
   });
   if (error) throw error;
 
   reval();
   return { success: true, transfer_group_id: data };
+}
+
+export async function settleFinancialDocument(input:unknown) {
+  const parsed=settleDocumentSchema.parse(input);
+  await requireActionPermission(parsed.kind==="receivable"?"payments.register_inbound":"payments.register_outbound");
+  await requireActionPermission(parsed.kind==="receivable"?"receivables.edit":"payables.edit");
+  const {userId,orgId}=await getCtx();
+  const {request_id,kind,...payload}=parsed;
+  const {data,error}=await tenantRpc("execute_financial_operation",{p_org_id:orgId,p_user_id:userId,p_operation_id:request_id,
+    p_operation:kind==="receivable"?"receive_document":"pay_document",p_payload:payload});
+  if(error) throw error;
+  reval();
+  return {success:true,payment_id:data};
 }
 
 // ============================================================================

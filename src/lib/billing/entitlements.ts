@@ -3,7 +3,7 @@ import { getActiveOrganization } from '@/lib/organizations';
 
 
 import { createClient } from "@/lib/supabase/server";
-import type { EntitlementMap, SubscriptionStatus } from "@/types/billing";
+import type { EntitlementMap } from "@/types/billing";
 
 // ============================================================================
 // CONTEXT HELPER
@@ -63,34 +63,11 @@ export async function getEntitlementLimit(featureKey: string): Promise<number> {
 export async function getOrganizationEntitlements(): Promise<EntitlementMap> {
  const { supabase, orgId } = await getCtx();
 
- // Get active subscription's plan version
- const { data: sub } = await supabase
- .from("subscriptions")
- .select("plan_version_id")
- .eq("organization_id", orgId)
- .in("status", ["active", "trialing", "grace_period"] as SubscriptionStatus[])
- .limit(1)
- .single();
-
- if (!sub) return {};
-
- const { data: entitlements } = await supabase
- .from("plan_entitlements")
- .select("feature_key, is_enabled, limit_value, limit_unit")
- .eq("plan_version_id", sub.plan_version_id);
-
+ const { data: entitlements, error } = await supabase.rpc("get_organization_entitlements", { p_org_id: orgId });
+ if (error) throw new Error("Não foi possível verificar os recursos da licença.");
  const map: EntitlementMap = {};
  for (const e of entitlements ?? []) {
- const { data: enabled, error } = await supabase.rpc("check_entitlement", {
- p_org_id: orgId,
- p_feature_key: e.feature_key,
- });
- if (error) return {};
- map[e.feature_key] = {
- is_enabled: e.is_enabled && enabled === true,
- limit_value: enabled === true ? e.limit_value : 0,
- limit_unit: e.limit_unit,
- };
+   map[e.feature_key] = { is_enabled: e.is_enabled, limit_value: e.is_enabled ? e.limit_value : 0, limit_unit:e.limit_unit };
  }
 
  return Object.values(map).some((feature) => feature.is_enabled) ? map : {};

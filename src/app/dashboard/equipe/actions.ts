@@ -558,7 +558,7 @@ export async function createInvitation(input: CreateInvitationInput) {
     .is("revoked_at", null)
     .gt("expires_at", new Date().toISOString())
     .maybeSingle();
-  if (pendingInvite) throw new Error("Já existe um convite pendente para este e-mail");
+  if (pendingInvite) return { success: false as const, error: "Já existe um convite pendente para este e-mail" };
 
   // Get role_id for the selected system role
   const { data: role } = await supabase
@@ -610,7 +610,7 @@ export async function createInvitation(input: CreateInvitationInput) {
 
   reval();
   // Return token ONCE — it cannot be retrieved again
-  return { success: true, id: invitation.id, token };
+  return { success: true as const, id: invitation.id, token };
 }
 
 export async function revokeInvitation(invitationId: string) {

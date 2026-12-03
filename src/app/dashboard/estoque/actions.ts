@@ -1,5 +1,7 @@
 "use server";
 import { queryAll } from "@/lib/query-all";
+import { z } from "zod";
+const stockOperationResult=z.object({success:z.literal(true),delta:z.number().finite(),request_id:z.uuid()});
 import { tenantRpc } from "@/lib/tenant-rpc";
 
 import { requirePermission as requireActionPermission } from "@/lib/permissions";
@@ -32,7 +34,7 @@ import {
 
 async function getCtx() {
   const supabase = requireAdminClient();
-  const admin = requireAdminClient();
+  const admin = supabase;
   const userId = await getUserIdFromHeader();
   const activeData = await getOrgFromHeader();
   if (!activeData) throw new Error("Nenhuma organização ativa");
@@ -197,198 +199,35 @@ export async function getInventoryBalances(warehouseId?: string) {
 // STOCK OPERATIONS
 // ============================================================================
 
-export async function recordStockEntry(input: StockEntryInput) {
-  await requireActionPermission("inventory.adjust");
-  const parsed = stockEntrySchema.parse(input);
-  const { supabase, userId, orgId } = await getCtx();
-
-  // Verify product tracks inventory
-  const { data: product } = await supabase
-    .from("products")
-    .select("track_inventory, product_type")
-    .eq("id", parsed.product_id)
-    .eq("organization_id", orgId)
-    .single();
-  if (!product) throw new Error("Produto não encontrado");
-  if (!product.track_inventory) throw new Error("Este produto não possui controle de estoque");
-
-  const { error } = await tenantRpc("adjust_inventory", {
-    p_org_id: orgId,
-    p_warehouse_id: parsed.warehouse_id,
-    p_product_id: parsed.product_id,
-    p_variant_id: parsed.variant_id ?? null,
-    p_delta: parsed.quantity,
-    p_movement_type: parsed.movement_type,
-    p_reason: parsed.reason,
-    p_reference_type: null,
-    p_reference_id: null,
-    p_user_id: userId,
+async function mutateStock(operation:"entry"|"exit"|"count"|"transfer",input:unknown) {
+  await requireActionPermission(operation==="transfer"?"inventory.transfer":"inventory.adjust");
+  const schema={entry:stockEntrySchema,exit:stockExitSchema,count:stockAdjustmentSchema,transfer:stockTransferSchema}[operation];
+  const {request_id,...payload}=schema.parse(input);
+  const {userId,orgId}=await getCtx();
+  const {data,error}=await tenantRpc("mutate_stock_atomic",{
+    p_org_id:orgId,p_user_id:userId,p_operation_id:request_id??crypto.randomUUID(),p_operation:operation,p_payload:payload,
   });
-  if (error) throw error;
-
+  if(error) throw error;
+  const result=stockOperationResult.parse(data);
   revalidatePath("/dashboard/estoque");
   revalidatePath("/dashboard/estoque/movimentacoes");
   revalidatePath("/dashboard/produtos");
-  return { success: true };
+  return result;
 }
+export async function recordStockEntry(input:StockEntryInput) { return mutateStock("entry",input); }
+export async function recordStockExit(input:StockExitInput) { return mutateStock("exit",input); }
+export async function recordStockAdjustment(input:StockAdjustmentInput) { return mutateStock("count",input); }
+export async function transferStock(input:StockTransferInput) { return mutateStock("transfer",input); }
 
-export async function recordStockExit(input: StockExitInput) {
-  await requireActionPermission("inventory.adjust");
-  const parsed = stockExitSchema.parse(input);
-  const { supabase, userId, orgId } = await getCtx();
-
-  const { data: product } = await supabase
-    .from("products")
-    .select("track_inventory")
-    .eq("id", parsed.product_id)
-    .eq("organization_id", orgId)
-    .single();
-  if (!product) throw new Error("Produto não encontrado");
-  if (!product.track_inventory) throw new Error("Este produto não possui controle de estoque");
-
-  // Check available stock before exit
-  const { data: balance } = await supabase
-    .from("inventory_balances")
-    .select("quantity_on_hand, quantity_reserved")
-    .eq("warehouse_id", parsed.warehouse_id)
-    .eq("product_id", parsed.product_id)
-    .eq("organization_id", orgId)
-    .filter("variant_id", parsed.variant_id ? "eq" : "is", parsed.variant_id ?? null)
-    .maybeSingle();
-
-  const available = balance
-    ? Number(balance.quantity_on_hand) - Number(balance.quantity_reserved)
-    : 0;
-  if (available < parsed.quantity) {
-    throw new Error(
-      `Estoque insuficiente. Disponível: ${available}, Solicitado: ${parsed.quantity}`,
-    );
-  }
-
-  const { error } = await tenantRpc("adjust_inventory", {
-    p_org_id: orgId,
-    p_warehouse_id: parsed.warehouse_id,
-    p_product_id: parsed.product_id,
-    p_variant_id: parsed.variant_id ?? null,
-    p_delta: -parsed.quantity,
-    p_movement_type: parsed.movement_type,
-    p_reason: parsed.reason,
-    p_reference_type: null,
-    p_reference_id: null,
-    p_user_id: userId,
-  });
-  if (error) throw error;
-
-  revalidatePath("/dashboard/estoque");
-  revalidatePath("/dashboard/estoque/movimentacoes");
-  revalidatePath("/dashboard/produtos");
-  return { success: true };
-}
-
-export async function recordStockAdjustment(input: StockAdjustmentInput) {
-  await requireActionPermission("inventory.adjust");
-  const parsed = stockAdjustmentSchema.parse(input);
-  const { supabase, userId, orgId } = await getCtx();
-
-  // Get current on-hand quantity
-  const { data: balance } = await supabase
-    .from("inventory_balances")
-    .select("quantity_on_hand")
-    .eq("warehouse_id", parsed.warehouse_id)
-    .eq("product_id", parsed.product_id)
-    .eq("organization_id", orgId)
-    .filter("variant_id", parsed.variant_id ? "eq" : "is", parsed.variant_id ?? null)
-    .maybeSingle();
-
-  const currentOnHand = balance ? Number(balance.quantity_on_hand) : 0;
-  const delta = parsed.counted_quantity - currentOnHand;
-
-  if (delta === 0) return { success: true, message: "Sem diferença detectada" };
-
-  const movementType = delta > 0 ? "adjustment_in" : "adjustment_out";
-
-  const { error } = await tenantRpc("adjust_inventory", {
-    p_org_id: orgId,
-    p_warehouse_id: parsed.warehouse_id,
-    p_product_id: parsed.product_id,
-    p_variant_id: parsed.variant_id ?? null,
-    p_delta: delta,
-    p_movement_type: movementType,
-    p_reason: `${parsed.reason} (Registrado: ${currentOnHand}, Contado: ${parsed.counted_quantity})`,
-    p_reference_type: null,
-    p_reference_id: null,
-    p_user_id: userId,
-  });
-  if (error) throw error;
-
-  revalidatePath("/dashboard/estoque");
-  revalidatePath("/dashboard/estoque/movimentacoes");
-  revalidatePath("/dashboard/produtos");
-  return { success: true, delta };
-}
-
-export async function transferStock(input: StockTransferInput) {
-  await requireActionPermission("inventory.transfer");
-  const parsed = stockTransferSchema.parse(input);
-  const { supabase, userId, orgId } = await getCtx();
-
-  if (parsed.source_warehouse_id === parsed.destination_warehouse_id) {
-    throw new Error("Depósitos de origem e destino devem ser diferentes");
-  }
-
-  // Check available stock at source
-  const { data: balance } = await supabase
-    .from("inventory_balances")
-    .select("quantity_on_hand, quantity_reserved")
-    .eq("warehouse_id", parsed.source_warehouse_id)
-    .eq("product_id", parsed.product_id)
-    .eq("organization_id", orgId)
-    .filter("variant_id", parsed.variant_id ? "eq" : "is", parsed.variant_id ?? null)
-    .maybeSingle();
-
-  const available = balance
-    ? Number(balance.quantity_on_hand) - Number(balance.quantity_reserved)
-    : 0;
-  if (available < parsed.quantity) {
-    throw new Error(
-      `Estoque insuficiente na origem. Disponível: ${available}, Solicitado: ${parsed.quantity}`,
-    );
-  }
-
-  // Exit from source
-  const { error: exitErr } = await tenantRpc("adjust_inventory", {
-    p_org_id: orgId,
-    p_warehouse_id: parsed.source_warehouse_id,
-    p_product_id: parsed.product_id,
-    p_variant_id: parsed.variant_id ?? null,
-    p_delta: -parsed.quantity,
-    p_movement_type: "transfer_out",
-    p_reason: parsed.reason,
-    p_reference_type: "transfer",
-    p_reference_id: null,
-    p_user_id: userId,
-  });
-  if (exitErr) throw exitErr;
-
-  // Entry at destination
-  const { error: entryErr } = await tenantRpc("adjust_inventory", {
-    p_org_id: orgId,
-    p_warehouse_id: parsed.destination_warehouse_id,
-    p_product_id: parsed.product_id,
-    p_variant_id: parsed.variant_id ?? null,
-    p_delta: parsed.quantity,
-    p_movement_type: "transfer_in",
-    p_reason: parsed.reason,
-    p_reference_type: "transfer",
-    p_reference_id: null,
-    p_user_id: userId,
-  });
-  if (entryErr) throw entryErr;
-
-  revalidatePath("/dashboard/estoque");
-  revalidatePath("/dashboard/estoque/movimentacoes");
-  revalidatePath("/dashboard/produtos");
-  return { success: true };
+export async function getStockOperationOptions() {
+  await requireActionPermission("inventory.view");
+  const {supabase,orgId}=await getCtx();
+  const [products,variants,warehouses]=await Promise.all([
+    queryAll(supabase.from("products").select("id,name,sku").eq("organization_id",orgId).eq("track_inventory",true).eq("is_active",true).is("archived_at",null).order("name").order("id")),
+    queryAll(supabase.from("product_variants").select("id,product_id,name,sku").eq("organization_id",orgId).eq("is_active",true).order("name").order("id")),
+    queryAll(supabase.from("warehouses").select("id,name,code").eq("organization_id",orgId).eq("is_active",true).order("name").order("id")),
+  ]);
+  return {products:products.data,variants:variants.data,warehouses:warehouses.data};
 }
 
 // ============================================================================

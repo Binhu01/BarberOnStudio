@@ -16,6 +16,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { getExecutiveDashboard } from "./actions";
+import { getRecentReportRange } from "@/lib/report-period";
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -35,12 +36,7 @@ export default async function RelatoriosPage() {
 
   // Default: last 30 days
   const now = new Date();
-  const thirtyDaysAgo = new Date(now.getTime() - 30 * 86400000);
-  const dateRange = {
-    from: thirtyDaysAgo.toISOString().split("T")[0],
-    to: now.toISOString().split("T")[0],
-    preset: "last_30_days" as const,
-  };
+  const dateRange = await getRecentReportRange();
 
   const data = await getExecutiveDashboard(dateRange);
 

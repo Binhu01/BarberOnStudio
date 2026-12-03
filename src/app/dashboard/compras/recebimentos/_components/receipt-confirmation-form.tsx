@@ -1,7 +1,7 @@
 "use client";
 import { getErrorMessage } from "@/lib/error-message";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { X, AlertTriangle, CheckCircle2 } from "lucide-react";
 import type { PurchaseOrderWithItems, PurchaseOrderItem } from "@/types/purchases";
@@ -20,8 +20,13 @@ interface ReceiptItemState {
   rejection_reason: string;
 }
 
+const subscribe = () => () => {};
+const browserReady = () => true;
+const serverReady = () => false;
+
 export function ReceiptConfirmationForm({ order, pendingItems }: ReceiptConfirmationFormProps) {
   const router = useRouter();
+  const interactive = useSyncExternalStore(subscribe, browserReady, serverReady);
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [requestId] = useState(() => crypto.randomUUID());
@@ -122,7 +127,8 @@ export function ReceiptConfirmationForm({ order, pendingItems }: ReceiptConfirma
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form onSubmit={handleSubmit}>
+      <fieldset disabled={!interactive || isPending} className="min-w-0 space-y-6">
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
@@ -303,6 +309,7 @@ export function ReceiptConfirmationForm({ order, pendingItems }: ReceiptConfirma
           Cancelar
         </a>
       </div>
+      </fieldset>
     </form>
   );
 }

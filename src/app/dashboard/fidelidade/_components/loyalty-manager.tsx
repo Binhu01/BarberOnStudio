@@ -175,12 +175,13 @@ export function LoyaltyManager({ programs, cards, customers }: Props) {
             reference_type: "manual",
           });
         } else {
-          await redeemLoyaltyPoints({
+          const result = await redeemLoyaltyPoints({
             request_id: requestId,
             card_id: adjustCardId,
             points: Number(adjustPoints),
             description: adjustDesc || undefined,
           });
+          if (result.error) { alert(result.error); return; }
         }
         setAdjustCardId("");
         setAdjustPoints("");

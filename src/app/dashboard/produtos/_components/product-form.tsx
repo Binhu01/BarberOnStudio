@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { useForm, useFieldArray , useWatch } from "react-hook-form";
+import { Controller, useForm, useFieldArray, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, Trash2, Package } from "lucide-react";
 import { getCategories } from "@/app/dashboard/produtos/actions";
@@ -77,9 +77,9 @@ export default function ProductForm({ initialData, onSubmit, isSubmitting }: Pro
     append({
       name: "",
       sku: "",
-      attributes: "",
-      cost_price_override: 0,
-      sale_price_override: 0,
+      attributes: {},
+      cost_price_override: null,
+      sale_price_override: null,
       minimum_stock: 0,
       is_active: true,
     });
@@ -413,14 +413,28 @@ export default function ProductForm({ initialData, onSubmit, isSubmitting }: Pro
               </div>
 
               <div className="mb-4">
-                <label className="block text-sm font-medium text-barber-text mb-1">
+                <label htmlFor={`variant-attributes-${index}`} className="block text-sm font-medium text-barber-text mb-1">
                   Atributos (JSON)
                 </label>
-                <input
-                  {...register(`variants.${index}.attributes` as never)}
-                  type="text"
-                  placeholder='{"cor": "vermelho", "tamanho": "M"}'
-                  className="w-full px-3 py-2 border border-barber-border rounded-lg focus:outline-none focus:ring-2 focus:ring-barber-blue font-mono text-sm"
+                <Controller
+                  control={control}
+                  name={`variants.${index}.attributes`}
+                  render={({ field, fieldState }) => <>
+                    <input
+                      id={`variant-attributes-${index}`} type="text" name={field.name} ref={field.ref}
+                      defaultValue={JSON.stringify(field.value ?? {})} onBlur={field.onBlur}
+                      onChange={event => {
+                        const value = event.target.value.trim();
+                        try { field.onChange(value ? JSON.parse(value) : {}); }
+                        catch { field.onChange(value); }
+                      }}
+                      aria-invalid={fieldState.invalid}
+                      aria-describedby={fieldState.invalid ? `variant-error-${index}` : undefined}
+                      placeholder='{"cor": "vermelho", "tamanho": "M"}'
+                      className="w-full rounded-lg border border-barber-border px-3 py-2 font-mono text-sm"
+                    />
+                    {fieldState.invalid && <p id={`variant-error-${index}`} role="alert" className="text-sm text-barber-error">Use um objeto JSON com nomes e valores entre aspas.</p>}
+                  </>}
                 />
               </div>
 
@@ -430,7 +444,7 @@ export default function ProductForm({ initialData, onSubmit, isSubmitting }: Pro
                     Preço de Custo
                   </label>
                   <input
-                    {...register(`variants.${index}.cost_price_override` as never, { valueAsNumber: true })}
+                    {...register(`variants.${index}.cost_price_override`, { setValueAs: value => value == null || value === "" ? null : Number(value) })}
                     type="number"
                     step="0.01"
                     className="w-full px-3 py-2 border border-barber-border rounded-lg focus:outline-none focus:ring-2 focus:ring-barber-blue"
@@ -442,7 +456,7 @@ export default function ProductForm({ initialData, onSubmit, isSubmitting }: Pro
                     Preço de Venda
                   </label>
                   <input
-                    {...register(`variants.${index}.sale_price_override` as never, { valueAsNumber: true })}
+                    {...register(`variants.${index}.sale_price_override`, { setValueAs: value => value == null || value === "" ? null : Number(value) })}
                     type="number"
                     step="0.01"
                     className="w-full px-3 py-2 border border-barber-border rounded-lg focus:outline-none focus:ring-2 focus:ring-barber-blue"

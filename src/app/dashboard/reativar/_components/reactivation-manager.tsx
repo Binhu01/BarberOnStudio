@@ -128,18 +128,19 @@ export function ReactivationManager({ campaigns, inactiveCustomers }: Props) {
     <div className="space-y-6">
       {/* Action Bar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
-          <div className="relative">
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="relative min-w-0">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-barber-muted" />
             <input
+              aria-label="Buscar campanhas"
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Buscar campanhas..."
-              className="w-64 rounded-lg border border-barber-border bg-barber-graphite py-2 pl-10 pr-3 text-sm text-barber-white placeholder:text-barber-muted/50 focus:border-barber-gold focus:outline-none"
+              className="w-full min-w-0 rounded-lg border border-barber-border bg-barber-graphite py-2 pl-10 pr-3 text-sm text-barber-white placeholder:text-barber-muted/50 focus:border-barber-gold focus:outline-none sm:w-64"
             />
           </div>
-          <div className="flex gap-1 rounded-lg border border-barber-border bg-barber-graphite p-1">
+          <div className="flex flex-wrap gap-1 rounded-lg border border-barber-border bg-barber-graphite p-1">
             {[
               { key: "all", label: "Todas" },
               { key: "draft", label: "Rascunho" },
@@ -147,6 +148,7 @@ export function ReactivationManager({ campaigns, inactiveCustomers }: Props) {
             ].map((f) => (
               <button
                 key={f.key}
+                aria-pressed={filterStatus === f.key}
                 onClick={() => setFilterStatus(f.key)}
                 className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   filterStatus === f.key

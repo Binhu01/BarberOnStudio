@@ -1,6 +1,8 @@
 import { Landmark, Wallet, CreditCard, Smartphone } from "lucide-react";
 import { checkPermission } from '@/lib/permissions';
 import { FinancialCreateDialog } from '../_components/financial-create-dialog';
+import { FinancialOperationDialog } from '../_components/financial-operations';
+import { getOrganizationLicenseState } from '@/lib/billing/license-state';
 
 import { getAccounts, getAccountBalance } from "../actions";
 
@@ -24,7 +26,10 @@ const typeIcons: Record<string, React.ComponentType<{ className?: string }>> = {
 
 export default async function ContasPage() {
   const accounts = await getAccounts();
-  const canCreate = await checkPermission('accounts.manage');
+  const [createPermission,transferPermission,license]=await Promise.all([
+    checkPermission('accounts.manage'),checkPermission('transfers.execute'),getOrganizationLicenseState(),
+  ]);
+  const canCreate=createPermission&&license.valid;
 
   const accountsWithBalance = await Promise.all(
     accounts.map(async (acc) => ({
@@ -37,7 +42,7 @@ export default async function ContasPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="font-display text-2xl font-bold text-barber-white">Contas Financeiras</h1>
-        {canCreate && <FinancialCreateDialog kind="account" />}
+        <div className="flex flex-wrap gap-2">{transferPermission&&license.valid&&<FinancialOperationDialog kind="transfer"/>}{canCreate && <FinancialCreateDialog kind="account" />}</div>
       </div>
 
       {accountsWithBalance.length === 0 ? (

@@ -70,12 +70,12 @@ export function SettingsForm({ initialSettings }: SettingsFormProps) {
     <form onSubmit={handleSave} className="space-y-6">
       {/* Messages */}
       {error && (
-        <div className="rounded-lg border border-barber-error/30 bg-barber-error/10 px-4 py-3 text-sm text-barber-error">
+        <div role="alert" className="rounded-lg border border-barber-error/30 bg-barber-error/10 px-4 py-3 text-sm text-barber-error">
           {error}
         </div>
       )}
       {success && (
-        <div className="rounded-lg border border-barber-success/30 bg-barber-success/10 px-4 py-3 text-sm text-barber-success">
+        <div role="status" className="rounded-lg border border-barber-success/30 bg-barber-success/10 px-4 py-3 text-sm text-barber-success">
           {success}
         </div>
       )}
@@ -88,8 +88,9 @@ export function SettingsForm({ initialSettings }: SettingsFormProps) {
         </h2>
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-barber-muted">Nome da barbearia *</label>
+            <label htmlFor="shop-name" className="text-xs font-medium text-barber-muted">Nome da barbearia *</label>
             <input
+              id="shop-name"
               type="text"
               required
               value={shopName}
@@ -98,8 +99,9 @@ export function SettingsForm({ initialSettings }: SettingsFormProps) {
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-barber-muted">Descrição curta</label>
+            <label htmlFor="shop-description" className="text-xs font-medium text-barber-muted">Descrição curta</label>
             <textarea
+              id="shop-description"
               value={shopDescription}
               onChange={(e) => setShopDescription(e.target.value)}
               rows={2}
@@ -109,8 +111,9 @@ export function SettingsForm({ initialSettings }: SettingsFormProps) {
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-barber-muted">Endereço</label>
+              <label htmlFor="shop-address" className="text-xs font-medium text-barber-muted">Endereço</label>
               <input
+                id="shop-address"
                 type="text"
                 value={shopAddress}
                 onChange={(e) => setShopAddress(e.target.value)}
@@ -119,8 +122,9 @@ export function SettingsForm({ initialSettings }: SettingsFormProps) {
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-barber-muted">Telefone</label>
+              <label htmlFor="shop-phone" className="text-xs font-medium text-barber-muted">Telefone</label>
               <input
+                id="shop-phone"
                 type="tel"
                 value={shopPhone}
                 onChange={(e) => setShopPhone(e.target.value)}
@@ -148,6 +152,9 @@ export function SettingsForm({ initialSettings }: SettingsFormProps) {
             </div>
             <button
               type="button"
+              role="switch"
+              aria-label="Agendamento online ativo"
+              aria-checked={bookingEnabled}
               onClick={() => setBookingEnabled(!bookingEnabled)}
               className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors ${
                 bookingEnabled ? "bg-barber-gold" : "bg-barber-border"
@@ -162,31 +169,33 @@ export function SettingsForm({ initialSettings }: SettingsFormProps) {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-barber-muted">Slug público (URL)</label>
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-barber-muted">barberon.com.br/agendar/</span>
+            <label htmlFor="public-slug" className="text-xs font-medium text-barber-muted">Slug público (URL)</label>
+            <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+              <span className="text-sm text-barber-muted">/agendar/</span>
               <input
+                id="public-slug"
                 type="text"
                 value={publicSlug}
                 onChange={(e) =>
                   setPublicSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))
                 }
                 placeholder="minha-barbearia"
-                className="flex-1 rounded-lg border border-barber-border bg-barber-dark px-3 py-2.5 text-sm text-barber-white placeholder:text-barber-muted/50 focus:border-barber-gold focus:outline-none"
+                className="min-w-0 flex-1 rounded-lg border border-barber-border bg-barber-dark px-3 py-2.5 text-sm text-barber-white placeholder:text-barber-muted/50 focus:border-barber-gold focus:outline-none"
               />
             </div>
-            <p className="text-xs text-barber-muted">
-              Link para clientes agendarem: barberon.com.br/agendar/
+            <p className="break-all text-xs text-barber-muted">
+              Caminho para clientes agendarem: /agendar/
               {publicSlug || "minha-barbearia"}
             </p>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-barber-muted">
+              <label htmlFor="min-advance-hours" className="text-xs font-medium text-barber-muted">
                 Antecedência mínima (horas)
               </label>
               <input
+                id="min-advance-hours"
                 type="number"
                 min={0}
                 max={168}
@@ -196,10 +205,11 @@ export function SettingsForm({ initialSettings }: SettingsFormProps) {
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-barber-muted">
+              <label htmlFor="advance-booking-days" className="text-xs font-medium text-barber-muted">
                 Dias futuros disponíveis
               </label>
               <input
+                id="advance-booking-days"
                 type="number"
                 min={1}
                 max={365}
@@ -219,6 +229,9 @@ export function SettingsForm({ initialSettings }: SettingsFormProps) {
             </div>
             <button
               type="button"
+              role="switch"
+              aria-label="Seleção de profissional"
+              aria-checked={allowBarberSelection}
               onClick={() => setAllowBarberSelection(!allowBarberSelection)}
               className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors ${
                 allowBarberSelection ? "bg-barber-gold" : "bg-barber-border"
@@ -241,6 +254,9 @@ export function SettingsForm({ initialSettings }: SettingsFormProps) {
             </div>
             <button
               type="button"
+              role="switch"
+              aria-label="Confirmação automática"
+              aria-checked={autoConfirm}
               onClick={() => setAutoConfirm(!autoConfirm)}
               className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors ${
                 autoConfirm ? "bg-barber-gold" : "bg-barber-border"
@@ -264,10 +280,11 @@ export function SettingsForm({ initialSettings }: SettingsFormProps) {
         </h2>
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-barber-muted">
+            <label htmlFor="whatsapp-reminder-hours" className="text-xs font-medium text-barber-muted">
               Lembrete WhatsApp (horas antes)
             </label>
             <input
+              id="whatsapp-reminder-hours"
               type="number"
               min={1}
               max={168}
@@ -276,7 +293,7 @@ export function SettingsForm({ initialSettings }: SettingsFormProps) {
               className="w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2.5 text-sm text-barber-white focus:border-barber-gold focus:outline-none"
             />
             <p className="text-xs text-barber-muted">
-              O cliente receberá um lembrete {whatsappReminderHours}h antes do agendamento
+              Antecedência configurada: {whatsappReminderHours}h. O envio depende da integração ativa e do processamento dos lembretes.
             </p>
           </div>
         </div>
@@ -290,17 +307,19 @@ export function SettingsForm({ initialSettings }: SettingsFormProps) {
         </h2>
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-barber-muted">
+            <label htmlFor="primary-color-picker" className="text-xs font-medium text-barber-muted">
               Cor primária da página pública
             </label>
             <div className="flex items-center gap-3">
               <input
+                id="primary-color-picker"
                 type="color"
                 value={primaryColor}
                 onChange={(e) => setPrimaryColor(e.target.value)}
                 className="h-10 w-10 cursor-pointer rounded border border-barber-border bg-transparent"
               />
               <input
+                aria-label="Código da cor primária"
                 type="text"
                 value={primaryColor}
                 onChange={(e) => setPrimaryColor(e.target.value)}

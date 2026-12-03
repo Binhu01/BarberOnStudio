@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { getActiveOrganization } from "@/lib/organizations";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -14,17 +15,22 @@ export function featureForPermission(permissionKey: string): string | undefined 
   return PERMISSION_FEATURES[permissionKey.split(".")[0]];
 }
 
+// React cache is scoped to one server request, never shared across accounts.
+const checkEntitlement = cache(async (orgId: string, featureKey: string) => {
+  const db = createAdminClient() ?? (await createClient());
+  const { data, error } = await db.rpc("check_entitlement", {
+    p_org_id: orgId,
+    p_feature_key: featureKey,
+  });
+  return !error && data === true;
+});
+
 /** Membership comes from the verified session; callers cannot select another tenant. */
 export async function hasFeatureAccess(featureKey: string, requestedOrgId?: string): Promise<boolean> {
   try {
     const active = await getActiveOrganization();
     if (!active || (requestedOrgId !== undefined && requestedOrgId !== active.org.id)) return false;
-    const db = createAdminClient() ?? (await createClient());
-    const { data, error } = await db.rpc("check_entitlement", {
-      p_org_id: active.org.id,
-      p_feature_key: featureKey,
-    });
-    return !error && data === true;
+    return await checkEntitlement(active.org.id, featureKey);
   } catch {
     return false;
   }

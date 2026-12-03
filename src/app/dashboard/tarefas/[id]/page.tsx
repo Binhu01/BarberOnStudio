@@ -12,6 +12,7 @@ import {
   User,
 } from "lucide-react";
 import { getTaskById, getTaskChecklists, getSubtasks } from "../actions";
+import { checkPermission } from "@/lib/permissions";
 
 const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
   todo: { label: "A fazer", color: "bg-barber-muted/10 text-barber-muted border-gray-200" },
@@ -37,9 +38,10 @@ export default async function TarefaDetailPage(props: { params: Promise<{ id: st
     notFound();
   }
 
-  const [checklists, subtasks] = await Promise.all([
+  const [checklists, subtasks, canManage] = await Promise.all([
     getTaskChecklists(id),
     getSubtasks(id),
+    checkPermission("tasks.manage"),
   ]);
 
   const statusInfo = STATUS_CONFIG[task.status] ?? STATUS_CONFIG.todo;
@@ -62,6 +64,7 @@ export default async function TarefaDetailPage(props: { params: Promise<{ id: st
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="font-display text-2xl font-bold text-barber-white">{task.title}</h1>
+              {canManage && <Link href={`/dashboard/tarefas/${id}/editar`} className="rounded-lg border border-barber-border px-3 py-2 text-sm text-barber-gold">Editar tarefa</Link>}
               <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold ${statusInfo.color}`}>
                 {statusInfo.label}
               </span>

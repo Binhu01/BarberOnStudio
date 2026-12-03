@@ -11,6 +11,7 @@ import {
   getAccountBalances,
 } from "../actions";
 import { KPICard } from "../_components/kpi-card";
+import { getRecentReportRange } from "@/lib/report-period";
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -18,13 +19,7 @@ export default async function RelatoriosFinanceiroPage() {
   // Opt out of static prerendering — required when cacheComponents: true
   await connection();
 
-  const now = new Date();
-  const thirtyDaysAgo = new Date(now.getTime() - 30 * 86400000);
-  const dateRange = {
-    from: thirtyDaysAgo.toISOString().split("T")[0],
-    to: now.toISOString().split("T")[0],
-    preset: "last_30_days" as const,
-  };
+  const dateRange = await getRecentReportRange();
 
   let kpis: Awaited<ReturnType<typeof getFinancialKPIs>>;
   let cashflow: Awaited<ReturnType<typeof getCashflowMonthly>>;
@@ -43,25 +38,8 @@ export default async function RelatoriosFinanceiroPage() {
       getAccountBalances(),
     ]);
   } catch {
-    kpis = {
-      totalReceived: 0,
-      totalPaid: 0,
-      accountBalance: 0,
-      openReceivables: 0,
-      openPayables: 0,
-      overdueReceivables: 0,
-      overduePayables: 0,
-      netCashflow: 0,
-      previousReceived: null,
-      previousPaid: null,
-      receivedChange: null,
-      paidChange: null,
-    };
-    cashflow = [];
-    receivablesAging = [];
-    payablesAging = [];
-    expensesByCat = [];
-    accounts = [];
+    return <div className="space-y-4"><h1 className="font-display text-2xl font-bold text-barber-white">Relatórios Financeiros</h1>
+      <p role="alert" className="rounded-xl border border-barber-warning/30 p-4 text-barber-warning">Não foi possível carregar os dados financeiros. Atualize a página para tentar novamente. Os totais não estão disponíveis.</p></div>;
   }
 
   return (
@@ -73,6 +51,7 @@ export default async function RelatoriosFinanceiroPage() {
           Fluxo de caixa, contas a receber/pagar e inadimplência · Últimos 30 dias
         </p>
       </div>
+      <p className="text-xs text-barber-muted">Entradas e saídas incluem taxas e estornos na data do lançamento. Saldos iniciais e transferências internas não compõem os totais do período.</p>
 
       {/* Primary KPIs */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">

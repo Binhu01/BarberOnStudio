@@ -4,15 +4,21 @@ import Link from "next/link";
 import { Warehouse, Package, AlertTriangle, ArrowLeftRight, TrendingUp, Box } from "lucide-react";
 import { getInventoryBalances, getInventoryAlerts, getInventoryStats } from "./actions";
 import { getOrgFromHeader } from "@/lib/organizations";
+import { checkPermission } from "@/lib/permissions";
+import { StockOperations } from "./_components/stock-operations";
+import { getOrganizationLicenseState } from "@/lib/billing/license-state";
 
 export default async function EstoquePage() {
   const activeData = await getOrgFromHeader();
   if (!activeData) return null;
 
-  const [stats, alerts, balances] = await Promise.all([
+  const [stats, alerts, balances,canAdjust,canTransfer,license] = await Promise.all([
     getInventoryStats(activeData.org.id),
     getInventoryAlerts(),
     getInventoryBalances(),
+    checkPermission("inventory.adjust"),
+    checkPermission("inventory.transfer"),
+    getOrganizationLicenseState(),
   ]);
 
   const topBalances = balances.slice(0, 20);
@@ -20,11 +26,11 @@ export default async function EstoquePage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="font-display text-2xl font-bold text-barber-white">
           Controle de Estoque
         </h1>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/dashboard/estoque/movimentacoes"
             className="inline-flex items-center gap-2 rounded-lg border border-barber-border bg-barber-graphite px-4 py-2 text-sm font-medium text-barber-white hover:bg-barber-dark/50 transition-colors"
@@ -41,6 +47,7 @@ export default async function EstoquePage() {
           </Link>
         </div>
       </div>
+      <StockOperations canAdjust={canAdjust&&license.valid} canTransfer={canTransfer&&license.valid}/>
 
       {/* Stats Row */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">

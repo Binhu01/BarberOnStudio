@@ -69,7 +69,7 @@ export default async function BillingPage() {
             Nenhuma assinatura ativa
           </h3>
           <p className="mt-2 text-sm text-barber-muted">
-            Sua organização ainda não possui um plano ativo. Escolha um plano para começar.
+            Sua empresa aguarda a concessão de uma licença. Solicite a ativação ao responsável pela plataforma; não é necessário criar outra empresa.
           </p>
           <Link
             href="/planos"
@@ -97,7 +97,7 @@ export default async function BillingPage() {
                     )}
                   </div>
                   <p className="mt-1 text-sm text-barber-muted">
-                    Cobrança {subscription.billing_interval === "annual" ? "anual" : "mensal"}
+                    {subscription.billing_provider === "manual" ? subscription.license_is_permanent ? "Licença administrativa permanente" : "Licença administrativa com prazo definido" : `Cobrança ${subscription.billing_interval === "annual" ? "anual" : "mensal"}`}
                   </p>
                 </div>
                 <div className="text-right">
@@ -122,9 +122,9 @@ export default async function BillingPage() {
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-barber-muted">Próxima cobrança</p>
+                  <p className="text-xs text-barber-muted">Fim da vigência</p>
                   <p className="mt-1 text-sm font-medium text-barber-white">
-                    {subscription.current_period_end
+                    {subscription.license_is_permanent ? "Permanente" : subscription.current_period_end
                       ? new Date(subscription.current_period_end).toLocaleDateString("pt-BR")
                       : "—"}
                   </p>

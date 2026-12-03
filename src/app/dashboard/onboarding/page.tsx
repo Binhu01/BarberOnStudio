@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -107,7 +108,7 @@ export default function OnboardingPage() {
             </label>
             <div className="flex items-center gap-2">
               <span className="shrink-0 rounded-lg border border-barber-border bg-barber-dark px-3 py-2.5 text-sm text-barber-muted">
-                barberon.com.br/
+                /agendar/
               </span>
               <input
                 id="slug"
@@ -142,6 +143,7 @@ export default function OnboardingPage() {
             Criar organização
           </button>
         </form>
+        <Link href="/convite" className="mt-4 block text-center text-sm text-barber-gold">Recebi um convite de empresa</Link>
       </div>
     </div>
   );

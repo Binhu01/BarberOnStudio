@@ -31,8 +31,13 @@ export async function updateSession(request: NextRequest) {
     const url = request.nextUrl.clone(); url.pathname=path; url.search='';
     const target=NextResponse.redirect(url);
     response.cookies.getAll().forEach(cookie=>target.cookies.set(cookie));
-    if (response.cookies.getAll().length) target.headers.set('Cache-Control','private, no-store');
+    target.headers.set('Cache-Control','private, no-store');
     return target;
+  }
+  function unavailableSession() {
+    const unavailable = new NextResponse('Não foi possível verificar sua sessão.',{status:503,headers:{'Cache-Control':'private, no-store'}});
+    response.cookies.getAll().forEach(cookie=>unavailable.cookies.set(cookie));
+    return unavailable;
   }
   if (!user && (dashboard || platform)) return redirect('/login');
   if (user && platform) {
@@ -40,11 +45,23 @@ export async function updateSession(request: NextRequest) {
     if(error || !data?.length) return redirect('/dashboard');
   }
   if (user && (dashboard || pathname==='/login' || pathname==='/cadastro')) {
-    const {data,error}=await supabase.from('memberships').select('id').eq('user_id',user.id).eq('status','active').limit(1);
-    if(error) return new NextResponse('Não foi possível verificar sua sessão.',{status:503});
-    const hasOrg=!!data?.length;
-    if(pathname==='/login' || pathname==='/cadastro') return redirect(hasOrg?'/dashboard':'/dashboard/onboarding');
-    if(!hasOrg && pathname!=='/dashboard/onboarding') return redirect('/dashboard/onboarding');
+    // Self-read remains available for suspended memberships. Never turn an
+    // existing account into a new-company onboarding just because it is blocked.
+    const {data,error}=await supabase.from('memberships').select('id,status').eq('user_id',user.id).order('status').limit(1);
+    if(error) return unavailableSession();
+    const destination = data?.some(member=>member.status==='active') ? '/dashboard'
+      : data?.length ? '/dashboard/acesso-pendente' : '/dashboard/onboarding';
+    if(pathname==='/login' || pathname==='/cadastro') {
+      if (!data?.length) {
+        const admin=await supabase.from('platform_admins').select('id').eq('user_id',user.id).eq('is_active',true).limit(1);
+        if(admin.error) return unavailableSession();
+        if(admin.data?.length) return redirect('/admin');
+      }
+      return redirect(destination);
+    }
+    if(destination!=='/dashboard' && pathname!==destination) return redirect(destination);
+    if(destination==='/dashboard' && (pathname==='/dashboard/acesso-pendente' ||
+      (pathname==='/dashboard/onboarding' && request.nextUrl.searchParams.get('new')!=='1'))) return redirect(destination);
   }
   return response;
 }

@@ -11,13 +11,9 @@ import type { PublicBooking, AvailableSlot, BarbershopSettings } from "@/types/b
 // =============================================================================
 // PUBLIC BOOKING ACTIONS — NO AUTH REQUIRED
 // Estas ações são chamadas pela página pública /agendar/[slug]
-// Usa cliente anon (não admin) para funcionar sem SUPABASE_SERVICE_ROLE_KEY
+// Server-only privileged queries project only published booking data.
 // =============================================================================
 
-/**
- * Cliente Supabase anon para operações públicas (sem auth).
- * Usa ANON_KEY que está sempre disponível via NEXT_PUBLIC_SUPABASE_ANON_KEY.
- */
 function getPublicClient() {
   return requireAdminClient();
 }
@@ -25,17 +21,24 @@ function getPublicClient() {
 /**
  * Busca configurações da barbearia por slug público
  */
-export async function getBarbershopBySlug(slug: string): Promise<BarbershopSettings | null> {
+type PublicSettings = Pick<BarbershopSettings,"organization_id"|"public_slug"|"shop_name"|"shop_description"|"shop_address"|"shop_phone"|"shop_logo_url"|"booking_enabled"|"advance_booking_days"|"min_advance_hours"|"allow_barber_selection"|"primary_color">;
+async function bookingAvailable(orgId:string) {
+  const {data,error} = await getPublicClient().rpc("public_booking_is_available",{p_org_id:orgId});
+  if(error) throw new Error("Não foi possível verificar a disponibilidade do agendamento.");
+  return data===true;
+}
+export async function getBarbershopBySlug(slug: string): Promise<PublicSettings | null> {
   const supabase = getPublicClient();
 
   const { data, error } = await supabase
     .from("barbershop_settings")
-    .select("*")
+    .select("organization_id,public_slug,shop_name,shop_description,shop_address,shop_phone,shop_logo_url,booking_enabled,advance_booking_days,min_advance_hours,allow_barber_selection,primary_color")
     .eq("public_slug", slug)
+    .eq("booking_enabled",true)
     .maybeSingle();
 
   if (error) throw error;
-  return data as BarbershopSettings | null;
+  return data && await bookingAvailable(data.organization_id) ? data : null;
 }
 
 /**
@@ -52,6 +55,7 @@ export async function getPublicServices(orgId: string): Promise<
   }>
 > {
   const supabase = getPublicClient();
+  if (!await bookingAvailable(orgId)) return [];
 
   const { data } = await queryAll(
     supabase
@@ -75,7 +79,7 @@ export async function getPublicServices(orgId: string): Promise<
 
 /**
  * Lista barbeiros disponíveis para seleção na página pública.
- * Usa queries diretas via cliente anon (RLS permite leitura de memberships ativas e profiles básicos).
+ * Retorna somente o catálogo publicado de uma empresa com agendamento disponível.
  */
 export async function getPublicBarbers(
   orgId: string,
@@ -83,6 +87,7 @@ export async function getPublicBarbers(
   Array<{ membership_id: string; name: string; bio: string | null; specialties: string[] | null }>
 > {
   const supabase = getPublicClient();
+  if (!await bookingAvailable(orgId)) return [];
 
   // Buscar membros ativos da organização (EMPLOYEE/MANAGER/OWNER)
   const { data: members } = await queryAll(
@@ -126,6 +131,7 @@ export async function getAvailableSlots(
   date: string,
 ): Promise<AvailableSlot[]> {
   const supabase = getPublicClient();
+  if (!await bookingAvailable(orgId)) return [];
 
   const { data, error } = await supabase.rpc("get_public_available_slots", {
     p_org_id: orgId,

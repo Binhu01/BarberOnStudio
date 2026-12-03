@@ -6,6 +6,10 @@ import Link from "next/link";
 import { getReceivables, getReceivableCustomers } from "../actions";
 import { checkPermission } from '@/lib/permissions';
 import { FinancialCreateDialog } from '../_components/financial-create-dialog';
+import { FinancialDocumentActions } from '../_components/financial-operations';
+import { getOrganizationLicenseState } from '@/lib/billing/license-state';
+import { getOrganizationTimeZone } from '@/lib/organizations';
+import { businessDate } from '@/lib/business-date';
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -33,7 +37,11 @@ export default async function ReceberPage({ searchParams }: PageProps) {
   const search = params.search || "";
   const status = params.status || "all";
   const page = parseInt(params.page || "1", 10);
-  const canCreate = await checkPermission('receivables.create');
+  const [createPermission,paymentPermission,canEdit,canHistory,canReverse,license,timeZone]=await Promise.all([
+    checkPermission('receivables.create'),checkPermission('payments.register_inbound'),checkPermission('receivables.edit'),
+    checkPermission('cashflow.view'),checkPermission('payments.reverse'),getOrganizationLicenseState(),getOrganizationTimeZone(),
+  ]);
+  const canCreate=createPermission&&license.valid;
   const customers = canCreate ? await getReceivableCustomers() : [];
 
   const { receivables, total } = await getReceivables({
@@ -46,7 +54,7 @@ export default async function ReceberPage({ searchParams }: PageProps) {
   const totalPages = Math.max(1, Math.ceil(total / 20));
 
   // Compute summary stats from current page set (server-side full stats come from dashboard)
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = businessDate(new Date(),timeZone);
 
   return (
     <div className="space-y-6">
@@ -140,6 +148,7 @@ export default async function ReceberPage({ searchParams }: PageProps) {
                   <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-barber-muted">
                     Status
                   </th>
+                  <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-barber-muted">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-barber-border">
@@ -190,6 +199,11 @@ export default async function ReceberPage({ searchParams }: PageProps) {
                           {isOverdue && r.status === "open" ? "Vencido" : st.label}
                         </span>
                       </td>
+                      <td className="px-4 py-3"><FinancialDocumentActions kind="receivable" documentId={r.id} description={r.description}
+                        remaining={Math.max(0,Number(r.original_amount)-Number(r.amount_received))}
+                        canSettle={license.valid&&paymentPermission&&canEdit&&['open','overdue','partially_received'].includes(r.status)}
+                        canCancel={license.valid&&canEdit&&Number(r.amount_received)===0&&['open','overdue'].includes(r.status)}
+                        canHistory={canHistory} canReverse={license.valid&&canReverse}/></td>
                     </tr>
                   );
                 })}

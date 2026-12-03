@@ -9,6 +9,7 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { getUserIdFromHeader } from "@/lib/auth-user";
+import { requirePlatformAdmin, type PlatformRole } from "@/lib/platform-admin";
 import type {
   PlanWithCurrentVersion,
   PlanEntitlement,
@@ -43,17 +44,9 @@ async function getCtx() {
   return { supabase, userId, orgId: membership.organization_id, role: membership.role };
 }
 
-async function getPlatformAdminCtx() {
-  const supabase = requireAdminClient(),
-    userId = await getUserIdFromHeader();
-  const { data: admin, error } = await supabase
-    .from("platform_admins")
-    .select("id,internal_role,is_active")
-    .eq("user_id", userId)
-    .eq("is_active", true)
-    .single();
-  if (error || !admin) throw new Error("Acesso negado: administrador da plataforma necessário");
-  return { supabase, userId, adminRole: admin.internal_role };
+async function getPlatformAdminCtx(roles?: readonly PlatformRole[]) {
+  const { db:supabase,userId,role:adminRole } = await requirePlatformAdmin(roles);
+  return { supabase,userId,adminRole };
 }
 
 // ============================================================================
@@ -109,22 +102,13 @@ export async function getPlanEntitlements(planVersionId: string): Promise<PlanEn
 }
 
 // ============================================================================
-// ATIVAÇÃO DE ASSINATURA (SEM TRIAL — COBRANÇA MANUAL MENSAL)
-// ============================================================================
-
-/**
- * Ativa assinatura PRO diretamente para uma organização (sem período de trial).
- * Cobrança mensal é feita manualmente pelo administrador via PIX/transferência.
- * Chamado automaticamente durante o onboarding (createOrganization).
- */
-// ============================================================================
 // EMPRESA: Minha Assinatura
 // ============================================================================
 
 export async function getMySubscription(): Promise<SubscriptionWithPlan | null> {
   const { supabase, orgId } = await getCtx();
 
-  const { data: sub } = await supabase
+  const { data: sub, error } = await supabase
     .from("subscriptions")
     .select(
       `
@@ -138,8 +122,9 @@ export async function getMySubscription(): Promise<SubscriptionWithPlan | null> 
  `,
     )
     .eq("organization_id", orgId)
-    .single();
+    .maybeSingle();
 
+  if (error) throw new Error("Não foi possível verificar a licença.");
   if (!sub) return null;
 
   const pv = sub.subscription_plan_versions as unknown as {
@@ -188,25 +173,8 @@ export async function getMySubscriptionEvents(): Promise<SubscriptionEvent[]> {
 export async function getMyUsageSummary(): Promise<UsageSummary[]> {
   const { supabase, orgId } = await getCtx();
 
-  // Get current subscription's entitlements
-  const { data: sub } = await supabase
-    .from("subscriptions")
-    .select("plan_version_id")
-    .eq("organization_id", orgId)
-    .in("status", ["active", "trialing", "grace_period"])
-    .limit(1)
-    .single();
-
-  if (!sub) return [];
-
-  const { data: entitlements } = await queryAll(
-    supabase
-      .from("plan_entitlements")
-      .select("feature_key, limit_value, limit_unit")
-      .eq("plan_version_id", sub.plan_version_id)
-      .eq("is_enabled", true)
-      .order("id"),
-  );
+  const { data: entitlements, error } = await supabase.rpc("get_organization_entitlements", { p_org_id: orgId });
+  if (error) throw new Error("Não foi possível verificar os limites da licença.");
 
   const now = new Date();
   const periodStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split("T")[0];
@@ -222,7 +190,7 @@ export async function getMyUsageSummary(): Promise<UsageSummary[]> {
 
   const usageMap = new Map((usageRecords ?? []).map((r) => [r.feature_key, r.usage_value]));
 
-  return (entitlements ?? []).map((e) => {
+  return (entitlements ?? []).filter(e=>e.is_enabled).map((e) => {
     const current = usageMap.get(e.feature_key) ?? 0;
     const limit = e.limit_value;
     return {
@@ -491,7 +459,7 @@ export async function getAllPlans(): Promise<PlanWithCurrentVersion[]> {
 }
 
 export async function createPlan(input: CreatePlanInput) {
-  const { supabase, userId } = await getPlatformAdminCtx();
+  const { supabase, userId } = await getPlatformAdminCtx(["super_admin","billing_admin"]);
 
   // Create plan
   const { data: plan, error: planError } = await supabase
@@ -552,7 +520,7 @@ export async function createPlan(input: CreatePlanInput) {
 }
 
 export async function updatePlan(planId: string, input: UpdatePlanInput) {
-  const { supabase, userId } = await getPlatformAdminCtx();
+  const { supabase, userId } = await getPlatformAdminCtx(["super_admin","billing_admin"]);
 
   const updateData: TableUpdate<"subscription_plans"> = {};
   if (input.name !== undefined) updateData.name = input.name;
@@ -577,7 +545,7 @@ export async function updatePlan(planId: string, input: UpdatePlanInput) {
 }
 
 export async function createPlanVersion(input: CreatePlanVersionInput) {
-  const { supabase, userId } = await getPlatformAdminCtx();
+  const { supabase, userId } = await getPlatformAdminCtx(["super_admin","billing_admin"]);
 
   // Get next version number
   const { data: latest } = await supabase
@@ -790,7 +758,7 @@ export async function adminGetAuditLogs(limit = 100) {
 // ============================================================================
 
 export async function adminGetPlatformAdmins(): Promise<PlatformAdminWithProfile[]> {
-  await getPlatformAdminCtx();
+  await getPlatformAdminCtx(["super_admin"]);
   const supabase = createAdminClient();
   if (!supabase) return [];
 

@@ -29,7 +29,9 @@ it('blocks outbound messages and provider payments even when callers supply cred
 it('requires an explicit development flag and never changes production behavior',()=>{
   vi.stubEnv('NODE_ENV','development');vi.stubEnv('BARBER_LOCAL_TEST_MODE','');expect(isLocalFunctionalTest()).toBe(false);
   vi.stubEnv('BARBER_LOCAL_TEST_MODE','1');expect(()=>requireExternalServices()).toThrow('desativadas');
-  vi.stubEnv('NODE_ENV','production');expect(isLocalFunctionalTest()).toBe(false);expect(()=>requireExternalServices()).not.toThrow();
+  vi.stubEnv('NODE_ENV','production');vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL','https://project.example.invalid');
+  expect(isLocalFunctionalTest()).toBe(false);expect(()=>requireExternalServices()).not.toThrow();
+  vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL','http://127.0.0.1:54321');expect(()=>requireExternalServices()).toThrow('desativadas');
 });
 
 it('loads the persistent local fixtures into the actual migrated PostgreSQL schema without overwriting edits',async()=>{

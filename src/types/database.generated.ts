@@ -1631,6 +1631,39 @@ export type Database = { public: {
         { foreignKeyName: "financial_monthly_closings_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] }
       ];
     };
+    "financial_operation_requests": {
+      Row: {
+        "id": string;
+        "organization_id": string;
+        "actor_user_id": string;
+        "operation": string;
+        "payload": Json;
+        "result": string;
+        "created_at": string;
+      };
+      Insert: {
+        "id": string;
+        "organization_id": string;
+        "actor_user_id": string;
+        "operation": string;
+        "payload": Json;
+        "result": string;
+        "created_at"?: string;
+      };
+      Update: {
+        "id"?: string;
+        "organization_id"?: string;
+        "actor_user_id"?: string;
+        "operation"?: string;
+        "payload"?: Json;
+        "result"?: string;
+        "created_at"?: string;
+      };
+      Relationships: [
+        { foreignKeyName: "financial_operation_requests_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] },
+        { foreignKeyName: "financial_operation_requests_actor_user_id_fkey"; columns: ["actor_user_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] }
+      ];
+    };
     "financial_payments": {
       Row: {
         "id": string;
@@ -2149,6 +2182,85 @@ export type Database = { public: {
         { foreignKeyName: "leads_stage_id_fkey"; columns: ["stage_id"]; isOneToOne: false; referencedRelation: "pipeline_stages"; referencedColumns: ["id"] },
         { foreignKeyName: "leads_assigned_to_fkey"; columns: ["assigned_to"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
         { foreignKeyName: "leads_converted_customer_id_fkey"; columns: ["converted_customer_id"]; isOneToOne: false; referencedRelation: "customers"; referencedColumns: ["id"] }
+      ];
+    };
+    "license_admin_operations": {
+      Row: {
+        "request_id": string;
+        "organization_id": string;
+        "actor_user_id": string;
+        "operation": string;
+        "reason": string;
+        "payload": Json;
+        "before_state": Json | null;
+        "after_state": Json | null;
+        "result": Json;
+        "created_at": string;
+      };
+      Insert: {
+        "request_id": string;
+        "organization_id": string;
+        "actor_user_id": string;
+        "operation": string;
+        "reason": string;
+        "payload": Json;
+        "before_state"?: Json | null;
+        "after_state"?: Json | null;
+        "result": Json;
+        "created_at"?: string;
+      };
+      Update: {
+        "request_id"?: string;
+        "organization_id"?: string;
+        "actor_user_id"?: string;
+        "operation"?: string;
+        "reason"?: string;
+        "payload"?: Json;
+        "before_state"?: Json | null;
+        "after_state"?: Json | null;
+        "result"?: Json;
+        "created_at"?: string;
+      };
+      Relationships: [
+        { foreignKeyName: "license_admin_operations_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] },
+        { foreignKeyName: "license_admin_operations_actor_user_id_fkey"; columns: ["actor_user_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] }
+      ];
+    };
+    "license_external_payments": {
+      Row: {
+        "id": string;
+        "organization_id": string;
+        "request_id": string;
+        "amount": number;
+        "paid_at": string;
+        "reference": string | null;
+        "recorded_by": string;
+        "created_at": string;
+      };
+      Insert: {
+        "id"?: string;
+        "organization_id": string;
+        "request_id": string;
+        "amount": number;
+        "paid_at": string;
+        "reference"?: string | null;
+        "recorded_by": string;
+        "created_at"?: string;
+      };
+      Update: {
+        "id"?: string;
+        "organization_id"?: string;
+        "request_id"?: string;
+        "amount"?: number;
+        "paid_at"?: string;
+        "reference"?: string | null;
+        "recorded_by"?: string;
+        "created_at"?: string;
+      };
+      Relationships: [
+        { foreignKeyName: "license_external_payments_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] },
+        { foreignKeyName: "license_external_payments_request_id_fkey"; columns: ["request_id"]; isOneToOne: true; referencedRelation: "license_admin_operations"; referencedColumns: ["request_id"] },
+        { foreignKeyName: "license_external_payments_recorded_by_fkey"; columns: ["recorded_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] }
       ];
     };
     "loyalty_cards": {
@@ -2878,6 +2990,39 @@ export type Database = { public: {
         { foreignKeyName: "orders_receivable_id_fkey"; columns: ["receivable_id"]; isOneToOne: false; referencedRelation: "receivables"; referencedColumns: ["id"] }
       ];
     };
+    "organization_entitlement_overrides": {
+      Row: {
+        "organization_id": string;
+        "feature_key": string;
+        "is_enabled": boolean;
+        "limit_value": number | null;
+        "expires_at": string | null;
+        "updated_by": string;
+        "updated_at": string;
+      };
+      Insert: {
+        "organization_id": string;
+        "feature_key": string;
+        "is_enabled": boolean;
+        "limit_value"?: number | null;
+        "expires_at"?: string | null;
+        "updated_by": string;
+        "updated_at"?: string;
+      };
+      Update: {
+        "organization_id"?: string;
+        "feature_key"?: string;
+        "is_enabled"?: boolean;
+        "limit_value"?: number | null;
+        "expires_at"?: string | null;
+        "updated_by"?: string;
+        "updated_at"?: string;
+      };
+      Relationships: [
+        { foreignKeyName: "organization_entitlement_overrides_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] },
+        { foreignKeyName: "organization_entitlement_overrides_updated_by_fkey"; columns: ["updated_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] }
+      ];
+    };
     "organization_roles": {
       Row: {
         "id": string;
@@ -3232,6 +3377,45 @@ export type Database = { public: {
       };
       Relationships: [
         { foreignKeyName: "plan_entitlements_plan_version_id_fkey"; columns: ["plan_version_id"]; isOneToOne: false; referencedRelation: "subscription_plan_versions"; referencedColumns: ["id"] }
+      ];
+    };
+    "platform_admin_operations": {
+      Row: {
+        "request_id": string;
+        "actor_user_id": string;
+        "target_user_id": string;
+        "internal_role": "super_admin" | "billing_admin" | "support";
+        "is_active": boolean;
+        "reason": string;
+        "before_state": Json | null;
+        "after_state": Json;
+        "created_at": string;
+      };
+      Insert: {
+        "request_id": string;
+        "actor_user_id": string;
+        "target_user_id": string;
+        "internal_role": "super_admin" | "billing_admin" | "support";
+        "is_active": boolean;
+        "reason": string;
+        "before_state"?: Json | null;
+        "after_state": Json;
+        "created_at"?: string;
+      };
+      Update: {
+        "request_id"?: string;
+        "actor_user_id"?: string;
+        "target_user_id"?: string;
+        "internal_role"?: "super_admin" | "billing_admin" | "support";
+        "is_active"?: boolean;
+        "reason"?: string;
+        "before_state"?: Json | null;
+        "after_state"?: Json;
+        "created_at"?: string;
+      };
+      Relationships: [
+        { foreignKeyName: "platform_admin_operations_actor_user_id_fkey"; columns: ["actor_user_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        { foreignKeyName: "platform_admin_operations_target_user_id_fkey"; columns: ["target_user_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] }
       ];
     };
     "platform_admins": {
@@ -4374,6 +4558,39 @@ export type Database = { public: {
         { foreignKeyName: "schedule_blocks_created_by_fkey"; columns: ["created_by"]; isOneToOne: false; referencedRelation: "memberships"; referencedColumns: ["id"] }
       ];
     };
+    "stock_operation_requests": {
+      Row: {
+        "id": string;
+        "organization_id": string;
+        "actor_user_id": string;
+        "operation": "entry" | "exit" | "count" | "transfer";
+        "payload": Json;
+        "result": Json;
+        "created_at": string;
+      };
+      Insert: {
+        "id": string;
+        "organization_id": string;
+        "actor_user_id": string;
+        "operation": "entry" | "exit" | "count" | "transfer";
+        "payload": Json;
+        "result": Json;
+        "created_at"?: string;
+      };
+      Update: {
+        "id"?: string;
+        "organization_id"?: string;
+        "actor_user_id"?: string;
+        "operation"?: "entry" | "exit" | "count" | "transfer";
+        "payload"?: Json;
+        "result"?: Json;
+        "created_at"?: string;
+      };
+      Relationships: [
+        { foreignKeyName: "stock_operation_requests_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] },
+        { foreignKeyName: "stock_operation_requests_actor_user_id_fkey"; columns: ["actor_user_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] }
+      ];
+    };
     "stock_reservations": {
       Row: {
         "id": string;
@@ -4813,6 +5030,7 @@ export type Database = { public: {
         "canceled_at": string | null;
         "created_at": string;
         "updated_at": string;
+        "license_is_permanent": boolean;
       };
       Insert: {
         "id"?: string;
@@ -4830,6 +5048,7 @@ export type Database = { public: {
         "canceled_at"?: string | null;
         "created_at"?: string;
         "updated_at"?: string;
+        "license_is_permanent"?: boolean;
       };
       Update: {
         "id"?: string;
@@ -4847,6 +5066,7 @@ export type Database = { public: {
         "canceled_at"?: string | null;
         "created_at"?: string;
         "updated_at"?: string;
+        "license_is_permanent"?: boolean;
       };
       Relationships: [
         { foreignKeyName: "subscriptions_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: true; referencedRelation: "organizations"; referencedColumns: ["id"] },
@@ -5730,6 +5950,7 @@ export type Database = { public: {
     "add_loyalty_points": { Args: { "p_card_id": string | null; "p_points": number | null; "p_transaction_type": string | null; "p_description"?: string | null; "p_reference_id"?: string | null; "p_reference_type"?: string | null }; Returns: undefined };
     "add_payment_to_order": { Args: { "p_order_id": string | null; "p_payment_method": string | null; "p_amount": number | null; "p_change_amount"?: number | null; "p_reference"?: string | null }; Returns: undefined };
     "adjust_inventory": { Args: { "p_org_id": string | null; "p_warehouse_id": string | null; "p_product_id": string | null; "p_variant_id": string | null; "p_delta": number | null; "p_movement_type": string | null; "p_reason": string | null; "p_reference_type": string | null; "p_reference_id": string | null; "p_user_id": string | null }; Returns: undefined };
+    "administer_organization_license": { Args: { "p_org_id": string | null; "p_actor": string | null; "p_request_id": string | null; "p_operation": string | null; "p_reason": string | null; "p_payload"?: Json | null }; Returns: Json };
     "ai_quota_available": { Args: { "p_org_id": string | null }; Returns: boolean };
     "allocate_payment": { Args: { "p_org_id": string | null; "p_payment_id": string | null; "p_receivable_id": string | null; "p_payable_id": string | null; "p_amount": number | null }; Returns: string };
     "apply_order_provider_payment": { Args: { "p_payment_id": string | null; "p_order_id": string | null; "p_amount": number | null; "p_currency": string | null; "p_status": string | null; "p_paid_at": string | null }; Returns: undefined };
@@ -5767,16 +5988,20 @@ export type Database = { public: {
     "create_public_calendar_event": { Args: { "p_organization_id": string | null; "p_title": string | null; "p_description": string | null; "p_start_at": string | null; "p_end_at": string | null; "p_barber_service_id": string | null; "p_assigned_barber_id": string | null; "p_total_price": number | null; "p_status": string | null; "p_notes": string | null; "p_created_by": string | null }; Returns: string };
     "create_purchase_receipt_atomic": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_request_id": string | null; "p_order_id": string | null; "p_warehouse_id": string | null; "p_received_at": string | null; "p_items": Json | null; "p_notes"?: string | null }; Returns: Json };
     "current_subscription_plan": { Args: { "p_org_id": string | null }; Returns: string };
+    "effective_organization_entitlement": { Args: { "p_org_id": string | null; "p_feature_key": string | null }; Returns: ({ "is_enabled": boolean; "limit_value": number; "limit_unit": string })[] };
+    "enforce_operating_license": { Args: Record<PropertyKey, never>; Returns: unknown };
     "enforce_organization_references": { Args: Record<PropertyKey, never>; Returns: unknown };
     "enforce_premium_feature": { Args: Record<PropertyKey, never>; Returns: unknown };
     "enforce_sales_line": { Args: Record<PropertyKey, never>; Returns: unknown };
     "enforce_subscription_record_limit": { Args: Record<PropertyKey, never>; Returns: unknown };
+    "execute_financial_operation": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_operation_id": string | null; "p_operation": string | null; "p_payload": Json | null }; Returns: string };
     "generate_monthly_closing": { Args: { "p_org_id": string | null; "p_year": number | null; "p_month": number | null }; Returns: string };
     "generate_receivable_from_completed_order": { Args: { "p_order_id": string | null }; Returns: string };
     "generate_receivables_from_order": { Args: { "p_org_id": string | null; "p_order_id": string | null; "p_installments"?: number | null; "p_first_due_date"?: string | null; "p_interval_days"?: number | null; "p_category_id"?: string | null; "p_user_id"?: string | null }; Returns: (string)[] };
     "generate_recurring_occurrences": { Args: { "p_org_id": string | null; "p_days_ahead"?: number | null }; Returns: number };
     "generate_subscription_receivable": { Args: { "p_subscription_id": string | null }; Returns: string };
     "get_ai_usage_stats": { Args: { "p_org_id": string | null }; Returns: Json };
+    "get_appointment_stats": { Args: { "p_org_id": string | null; "p_at"?: string | null }; Returns: Json };
     "get_appointments_with_details": { Args: { "p_org_id": string | null; "p_start_date"?: string | null; "p_end_date"?: string | null; "p_barber_id"?: string | null; "p_status"?: string | null; "p_limit"?: number | null }; Returns: ({ "event_id": string; "title": string; "description": string; "start_at": string; "end_at": string; "status": string; "origin": string; "total_price": number; "notes": string; "confirmed_at": string; "cancelled_at": string; "cancellation_reason": string; "completed_at": string; "barber_name": string; "barber_avatar": string; "service_name": string; "service_duration": number; "customer_name": string; "customer_phone": string; "customer_email": string; "creator_name": string })[] };
     "get_barber_available_slots": { Args: { "p_org_id": string | null; "p_barber_id": string | null; "p_date": string | null }; Returns: ({ "start_time": string; "end_time": string })[] };
     "get_daily_cash_summary": { Args: { "p_org_id": string | null; "p_date"?: string | null }; Returns: ({ "total_sales": number; "total_refunds": number; "total_withdrawals": number; "total_deposits": number; "net_amount": number; "orders_count": number; "commissions_pending": number; "commissions_paid": number })[] };
@@ -5785,12 +6010,18 @@ export type Database = { public: {
     "get_entitlement_limit": { Args: { "p_org_id": string | null; "p_feature_key": string | null }; Returns: number };
     "get_financial_account_balance": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_account_id": string | null }; Returns: number };
     "get_financial_dashboard_summary": { Args: { "p_org_id": string | null; "p_user_id": string | null }; Returns: Json };
+    "get_financial_document_history": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_document_id": string | null; "p_kind": string | null }; Returns: ({ "allocation_id": string; "payment_id": string; "allocated_amount": number; "gross_amount": number; "fee_amount": number; "paid_at": string; "payment_method": string; "description": string; "is_reversed": boolean })[] };
+    "get_financial_report_kpis": { Args: { "p_org_id": string | null; "p_from": string | null; "p_to": string | null; "p_previous_from"?: string | null; "p_previous_to"?: string | null }; Returns: Json };
     "get_inactive_customers": { Args: { "p_org_id": string | null; "p_inactive_days"?: number | null }; Returns: ({ "customer_id": string; "full_name": string; "phone": string; "email": string; "last_visit_at": string; "days_inactive": number; "total_visits": number; "total_spent": number })[] };
+    "get_inventory_report_snapshot": { Args: { "p_org_id": string | null }; Returns: Json };
     "get_loyalty_summary": { Args: { "p_org_id": string | null }; Returns: ({ "total_programs": number; "active_cards": number; "total_points_issued": number; "avg_points_per_card": number; "redemptions_this_month": number })[] };
+    "get_organization_entitlements": { Args: { "p_org_id": string | null }; Returns: ({ "feature_key": string; "is_enabled": boolean; "limit_value": number; "limit_unit": string })[] };
     "get_pending_automation_events": { Args: { "p_org_id": string | null }; Returns: ({ "event_type": string; "recipient_id": string; "recipient_phone": string; "recipient_email": string; "reference_id": string; "metadata": Json })[] };
     "get_pending_notifications": { Args: { "p_org_id": string | null; "p_limit"?: number | null }; Returns: ({ "log_id": string; "channel": string; "recipient_phone": string; "recipient_email": string; "body": string; "subject": string; "metadata": Json })[] };
     "get_pending_reminders": { Args: Record<PropertyKey, never>; Returns: ({ "reminder_id": string; "event_id": string; "event_title": string; "event_start_at": string; "event_org_id": string; "reminder_type": string; "minutes_before": number; "attendee_membership_id": string; "attendee_user_id": string })[] };
     "get_public_available_slots": { Args: { "p_org_id": string | null; "p_service_id": string | null; "p_barber_id": string | null; "p_date": string | null }; Returns: ({ "slot_start": string; "slot_end": string })[] };
+    "get_report_account_balances": { Args: { "p_org_id": string | null }; Returns: ({ "account_id": string; "account_name": string; "account_type": string; "balance": number })[] };
+    "get_report_monthly_cashflow": { Args: { "p_org_id": string | null; "p_months"?: number | null }; Returns: ({ "month_start": string; "total_income": number; "total_expense": number; "net_flow": number })[] };
     "get_subscription_summary": { Args: { "p_org_id": string | null }; Returns: ({ "total_active": number; "total_paused": number; "total_cancelled": number; "monthly_revenue": number; "upcoming_renewals_7d": number; "avg_services_used": number })[] };
     "get_unread_notification_count": { Args: { "p_user_id": string | null }; Returns: number };
     "gin_extract_query_trgm": { Args: { "arg1": string | null; "arg2": unknown | null; "arg3": number | null; "arg4": unknown | null; "arg5": unknown | null; "arg6": unknown | null; "arg7": unknown | null }; Returns: unknown };
@@ -5815,19 +6046,23 @@ export type Database = { public: {
     "is_member_of": { Args: { "p_org_id": string | null }; Returns: boolean };
     "is_platform_admin": { Args: { "p_user_id": string | null }; Returns: boolean };
     "link_appointment_to_order": { Args: { "p_order_id": string | null; "p_appointment_id": string | null }; Returns: undefined };
+    "list_platform_license_snapshots": { Args: { "p_actor": string | null }; Returns: ({ "id": string; "name": string; "slug": string; "subscription_id": string; "status": string; "billing_provider": string; "current_period_end": string; "license_is_permanent": boolean; "is_valid": boolean })[] };
     "log_audit": { Args: { "p_org_id": string | null; "p_actor": string | null; "p_action": string | null; "p_module": string | null; "p_resource_type"?: string | null; "p_resource_id"?: string | null; "p_metadata"?: Json | null }; Returns: undefined };
     "log_platform_audit": { Args: { "p_actor": string | null; "p_action": string | null; "p_resource_type": string | null; "p_resource_id"?: string | null; "p_metadata"?: Json | null }; Returns: undefined };
     "mark_all_notifications_read": { Args: { "p_user_id": string | null }; Returns: undefined };
     "mark_reminder_sent": { Args: { "p_reminder_id": string | null }; Returns: undefined };
     "mutate_comanda_item": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_operation": string | null; "p_order_id": string | null; "p_item_id"?: string | null; "p_item"?: Json | null }; Returns: undefined };
     "mutate_loyalty_points": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_card_id": string | null; "p_request_id": string | null; "p_kind": string | null; "p_points": number | null; "p_description"?: string | null; "p_reference_type"?: string | null; "p_reference_id"?: string | null }; Returns: string };
+    "mutate_stock_atomic": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_operation_id": string | null; "p_operation": string | null; "p_payload": Json | null }; Returns: Json };
     "next_document_number": { Args: { "p_org_id": string | null; "p_type": string | null }; Returns: string };
     "next_purchase_number": { Args: { "p_org_id": string | null }; Returns: string };
     "next_receipt_number": { Args: { "p_org_id": string | null }; Returns: string };
     "normalize_sales_line": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_item": Json | null }; Returns: Json };
+    "organization_license_snapshot": { Args: { "p_org_id": string | null; "p_user_id": string | null }; Returns: Json };
     "populate_reactivation_campaign": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_reactivation_campaign_id": string | null }; Returns: number };
     "process_subscription_renewals": { Args: { "p_org_id"?: string | null }; Returns: ({ "renewed_count": number; "expired_count": number })[] };
     "process_subscription_renewals_enhanced": { Args: { "p_org_id"?: string | null }; Returns: ({ "renewed_count": number; "expired_count": number; "receivables_created": number })[] };
+    "public_booking_is_available": { Args: { "p_org_id": string | null }; Returns: boolean };
     "query_receivables_aging": { Args: { "p_org_id": string | null }; Returns: ({ "aging_bucket": string; "outstanding_amount": number; "receivable_count": number })[] };
     "queue_automation_notification": { Args: { "p_org_id": string | null; "p_event_type": string | null; "p_recipient_id": string | null; "p_recipient_phone": string | null; "p_recipient_email": string | null; "p_reference_id"?: string | null; "p_metadata"?: Json | null }; Returns: number };
     "record_ai_usage": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_provider": string | null; "p_model": string | null; "p_operation_type": string | null; "p_input_tokens"?: number | null; "p_output_tokens"?: number | null; "p_estimated_cost"?: number | null; "p_status"?: string | null; "p_error_message"?: string | null }; Returns: string };
@@ -5856,6 +6091,7 @@ export type Database = { public: {
     "seed_extended_permissions": { Args: Record<PropertyKey, never>; Returns: unknown };
     "set_limit": { Args: { "arg1": number | null }; Returns: number };
     "set_member_permission_overrides": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_membership_id": string | null; "p_overrides": Json | null }; Returns: undefined };
+    "set_platform_admin_access": { Args: { "p_actor": string | null; "p_target": string | null; "p_role": string | null; "p_active": boolean | null; "p_reason": string | null; "p_request_id": string | null }; Returns: undefined };
     "set_recipient_organization": { Args: Record<PropertyKey, never>; Returns: unknown };
     "show_limit": { Args: Record<PropertyKey, never>; Returns: number };
     "show_trgm": { Args: { "arg1": string | null }; Returns: (string)[] };

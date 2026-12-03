@@ -57,7 +57,7 @@ test("login: validação, senha errada, sessão persistente, redirecionamento e 
   } finally { await audit.query(`DELETE FROM auth.users WHERE email=${q(email)}`); }
 });
 
-test("cadastro: valida campos, cria usuário e organização com plano inicial", async ({ page, audit }) => {
+test("cadastro: valida campos e cria organização que aguarda concessão de licença", async ({ page, audit }) => {
   const email = `signup-${audit.marker}@barberon.local.test`;
   try {
     await page.goto("/cadastro");
@@ -79,7 +79,8 @@ test("cadastro: valida campos, cria usuário e organização com plano inicial",
     await page.getByLabel("Identificador", { exact: true }).fill("signup-" + audit.marker);
     await page.getByRole("button", { name: "Criar organização", exact: true }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
-    expect(await audit.query(`SELECT m.role||':'||s.status FROM memberships m JOIN auth.users u ON u.id=m.user_id JOIN subscriptions s ON s.organization_id=m.organization_id WHERE u.email=${q(email)}`)).toBe("OWNER:active");
+    await expect(page.getByText("Licença aguardando regularização", { exact: true })).toBeVisible();
+    expect(await audit.query(`SELECT m.role||':'||m.status||':'||coalesce(s.status,'sem-licenca') FROM memberships m JOIN auth.users u ON u.id=m.user_id LEFT JOIN subscriptions s ON s.organization_id=m.organization_id WHERE u.email=${q(email)}`)).toBe("OWNER:active:sem-licenca");
   } finally {
     await audit.query(`DELETE FROM organizations WHERE created_by IN(SELECT id FROM auth.users WHERE email=${q(email)}); DELETE FROM auth.users WHERE email=${q(email)}`);
   }
@@ -101,6 +102,35 @@ test("agendamento público: conclui reserva pelo endereço da barbearia e persis
   await page.getByRole("button", { name: /Confirmar Agendamento/i }).click();
   await expect(page.getByText(/Agendamento (realizado|confirmado|solicitado)/i).first()).toBeVisible();
   expect(await audit.query(`SELECT count(*) FROM public_bookings WHERE organization_id=${q(audit.org)} AND customer_name=${q("Cliente público " + audit.marker)}`)).toBe("1");
+});
+
+test("landing: conclui reserva pelo modal e registra o horário na agenda da barbearia", async ({ page, audit }) => {
+  const org = await audit.query("SELECT id FROM organizations WHERE slug='barber-on-local'");
+  expect(org).toMatch(/^[a-f0-9-]{36}$/);
+  const name = "Reserva landing QA " + audit.marker;
+  const match = `organization_id=${q(org)} AND customer_name=${q(name)}`;
+  try {
+    await page.goto("/");
+    await expect(async () => {
+      await page.locator("#agendar").getByRole("button", { name: /Corte masculino/ }).first().click();
+      await expect(page.getByRole("dialog", { name: "Agendar horário" })).toBeVisible({ timeout: 800 });
+    }).toPass({ timeout: 18000 });
+    const dialog = page.getByRole("dialog", { name: "Agendar horário" });
+    await dialog.getByText("Dia:", { exact: true }).locator("..").getByRole("button").nth(2).click();
+    await dialog.getByRole("button", { name: /^\d{2}:\d{2}$/ }).first().click();
+    await dialog.getByRole("button", { name: "Continuar", exact: true }).click();
+    await dialog.getByRole("button", { name: "Continuar", exact: true }).click();
+    await dialog.getByPlaceholder("Digite seu nome completo").fill(name);
+    await dialog.getByPlaceholder("(82) 99999-9999").fill("82999990264");
+    await dialog.getByRole("button", { name: "Agendar", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Agendamento Confirmado!" })).toBeVisible();
+    expect(await audit.query(`SELECT b.status||':'||e.origin||':'||e.total_price FROM
+      (SELECT * FROM public_bookings WHERE ${match}) b
+      JOIN calendar_events e ON e.id=b.calendar_event_id AND e.organization_id=b.organization_id`)).toBe("confirmed:landing_page:35.00");
+  } finally {
+    await audit.query(`WITH removed AS (DELETE FROM public_bookings WHERE ${match} RETURNING calendar_event_id)
+      DELETE FROM calendar_events WHERE organization_id=${q(org)} AND id IN (SELECT calendar_event_id FROM removed)`);
+  }
 });
 
 test("páginas públicas: slug inexistente, privacidade, termos e planos", async ({ page, audit }) => {

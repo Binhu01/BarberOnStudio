@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "./dialog";
 
-type Mutation = (data: FormData) => Promise<void | { token?: string }>;
+type Mutation = (data: FormData) => Promise<void | { token?: string; error?: string }>;
 const buttonClass = "rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-white disabled:opacity-50";
 
 export function MutationForm({ action, children, submitLabel = "Salvar", onSuccess }: {
@@ -19,6 +19,7 @@ export function MutationForm({ action, children, submitLabel = "Salvar", onSucce
     setPending(true); setError(""); setSuccess(false); setToken("");
     try {
       const result = await action(data);
+      if (result?.error) { setError(result.error); return; }
       setToken(result?.token ?? ""); setSuccess(true);
       router.refresh(); onSuccess?.();
     } catch (cause) {

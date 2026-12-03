@@ -84,7 +84,7 @@ export function DashboardHome({ preview = false }: { preview?: boolean }) {
  Status
  </p>
  <p className="text-sm font-semibold text-barber-success">
- {preview ? "Demonstração" : "Configurado"}
+ {preview ? "Demonstração" : "Conta conectada"}
  </p>
  </div>
  </div>
@@ -99,7 +99,7 @@ export function DashboardHome({ preview = false }: { preview?: boolean }) {
  <p className="text-xs font-medium text-barber-muted">
  Slug
  </p>
- <p className="text-sm font-semibold text-barber-white">
+ <p className="break-all text-sm font-semibold text-barber-white">
  {org.slug}
  </p>
  </div>
@@ -115,13 +115,10 @@ export function DashboardHome({ preview = false }: { preview?: boolean }) {
  </div>
  <div>
  <h2 className="font-display text-lg font-semibold text-barber-white">
- {preview ? "Explore o painel de demonstração" : "Ambiente pronto para uso"}
+ {preview ? "Explore o painel de demonstração" : "Gerencie sua barbearia"}
  </h2>
  <p className="mt-2 text-sm leading-relaxed text-barber-muted">
- {preview ? <>Dados fictícios para você revisar o painel. Nenhum atendimento, pagamento ou mensagem é realizado.</> : <>Sua organização <strong>{org.name}</strong> está
- configurada e operacional. Todos os módulos estão disponíveis:
- Clientes, Leads, Vendas, Produtos, Estoque, Financeiro, Equipe,
- Relatórios, Inteligência IA e Assinaturas.</>}
+ {preview ? <>Dados fictícios para você revisar o painel. Nenhum atendimento, pagamento ou mensagem é realizado.</> : <>Você está conectado à empresa <strong>{org.name}</strong>. Use o menu para acessar os módulos permitidos para seu papel e sua licença. Integrações externas dependem da configuração e da disponibilidade dos respectivos serviços.</>}
  </p>
  </div>
  </div>

@@ -67,6 +67,10 @@ export const test = base.extend<{ audit: AuditSession }>({
       await runFixture({ org, slug, marker, owner, barber, customer, product, service, warehouse, account, register, credentials, query, login });
     } finally {
       await info.attach("browser-diagnostics", { body: JSON.stringify({ marker, errors, failedResponses, externalDependencies: [...external] }, null, 2), contentType: "application/json" });
+      // These are exclusively loopback fixtures owned by this test. Production
+      // audit rows are retained; scoped fixture cleanup must release RESTRICT FKs.
+      await query(`DELETE FROM license_external_payments WHERE organization_id=${q(org)}`);
+      await query(`DELETE FROM license_admin_operations WHERE organization_id=${q(org)}`);
       await query(`DELETE FROM organizations WHERE id=${q(org)} AND slug=${q(slug)} AND created_by=${q(owner)}`);
     }
   },

@@ -1,6 +1,4 @@
 // This page uses dynamic server data
-
-// This page uses dynamic server data
 import { connection } from "next/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -24,8 +22,8 @@ export default async function RenewSubscriptionPage() {
   }
 
   const [subscription, plans] = await Promise.all([
-    getMySubscription().catch(() => null),
-    getActivePlans().catch(() => []),
+    getMySubscription(),
+    getActivePlans(),
   ]);
 
   return (
@@ -46,7 +44,7 @@ export default async function RenewSubscriptionPage() {
           Renovar / Alterar Plano
         </h1>
         <p className="mt-1 text-sm text-barber-muted">
-          Escolha um plano para renovar ou alterar sua assinatura atual.
+          Consulte os planos e solicite a renovação ao responsável pela plataforma. A licença é concedida administrativamente.
         </p>
       </div>
 
@@ -85,7 +83,7 @@ export default async function RenewSubscriptionPage() {
           </div>
           {subscription.current_period_end && (
             <p className="mt-3 text-xs text-barber-muted">
-              Próxima cobrança: {new Date(subscription.current_period_end).toLocaleDateString("pt-BR")}
+              Fim da vigência: {new Date(subscription.current_period_end).toLocaleDateString("pt-BR")}
             </p>
           )}
         </div>
@@ -148,14 +146,14 @@ export default async function RenewSubscriptionPage() {
                     className="mt-6 flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-barber-gold/30 bg-barber-gold/10 px-4 py-2.5 text-sm font-semibold text-barber-gold"
                   >
                     <CheckCircle2 className="h-4 w-4" />
-                    Plano ativo
+                    Plano atual
                   </button>
                 ) : (
                   <Link
                     href="/dashboard/billing"
                     className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-barber-gold px-4 py-2.5 text-sm font-semibold text-barber-white transition hover:bg-barber-copper"
                   >
-                    Selecionar plano
+                    Consultar minha licença
                   </Link>
                 )}
               </div>
@@ -170,15 +168,15 @@ export default async function RenewSubscriptionPage() {
         <ul className="mt-3 space-y-2 text-sm text-barber-muted">
           <li className="flex items-start gap-2">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-barber-success" />
-            A renovação é automática ao final de cada ciclo de cobrança.
+            O responsável pela plataforma registra a renovação e informa a nova vigência.
           </li>
           <li className="flex items-start gap-2">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-barber-success" />
-            Para alterar de plano, selecione o plano desejado acima.
+            Para alterar o plano ou regularizar o acesso, entre em contato com o responsável pela plataforma.
           </li>
           <li className="flex items-start gap-2">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-barber-success" />
-            O pagamento é feito via PIX/transferência mensal ao administrador.
+            Pagamentos combinados fora da plataforma podem ser registrados pelo administrador. Esta tela não inicia cobranças.
           </li>
         </ul>
       </div>

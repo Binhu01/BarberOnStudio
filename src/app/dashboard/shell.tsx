@@ -4,7 +4,8 @@ import { switchOrganization } from "./actions";
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { Fragment, useState, useTransition } from "react";
+import { NavigationFeedback } from "./_components/navigation-feedback";
 import {
   LayoutDashboard,
   Users,
@@ -137,6 +138,7 @@ const NAV_ITEMS: NavItem[] = [
 
 interface DashboardShellProps {
   preview?: boolean;
+  platformAdmin?: boolean;
   user: {
     id: string;
     name: string | null;
@@ -159,6 +161,7 @@ export function DashboardShell({
   allOrgs,
   children,
   preview = false,
+  platformAdmin = false,
 }: DashboardShellProps) {
   const currentPath = usePathname();
   const pathname = preview
@@ -169,6 +172,8 @@ export function DashboardShell({
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [orgMenuOpen, setOrgMenuOpen] = useState(false);
+  const [switchPending, startSwitch] = useTransition();
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const [openSubmenus, setOpenSubmenus] = useState<Record<string, boolean>>({});
 
   function toggleSubmenu(label: string) {
@@ -185,13 +190,17 @@ export function DashboardShell({
     router.push("/login");
   }
 
-  async function handleSwitchOrg(orgId: string) {
+  function handleSwitchOrg(orgId: string) {
     setOrgMenuOpen(false);
     if (preview) return;
-    // Set cookie client-side and refresh — avoids importing server actions
-    const result = await switchOrganization(orgId);
-    if (result.error) throw new Error(result.error);
-    router.refresh();
+    setSwitchError(null);
+    startSwitch(async () => {
+      try {
+        // Setting the authenticated cookie in the action refreshes server UI.
+        const result = await switchOrganization(orgId);
+        if (result.error) setSwitchError(result.error);
+      } catch { setSwitchError("Não foi possível trocar de barbearia. Tente novamente."); }
+    });
   }
 
   const userInitial = (user.name ?? user.email).charAt(0).toUpperCase();
@@ -214,6 +223,7 @@ export function DashboardShell({
 
       {/* Sidebar */}
       <aside
+        id="dashboard-sidebar"
         className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-barber-border bg-barber-dark transition-transform md:static md:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
@@ -237,6 +247,8 @@ export function DashboardShell({
               return (
                 <div key={item.label}>
                   <button
+                    aria-expanded={isOpen}
+                    aria-controls={`nav-${item.label}`}
                     onClick={() => toggleSubmenu(item.label)}
                     className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
                       isChildActive
@@ -251,13 +263,14 @@ export function DashboardShell({
                     />
                   </button>
                   {isOpen && (
-                    <div className="ml-4 mt-0.5 space-y-0.5 border-l border-barber-border pl-2">
+                    <div id={`nav-${item.label}`} className="ml-4 mt-0.5 space-y-0.5 border-l border-barber-border pl-2">
                       {item.children.map((child) => {
-                        const childActive = pathname.startsWith(child.href);
+                        const childActive = pathname === child.href;
                         return (
                           <Link
                             key={child.label}
                             href={destination(child.href)}
+                            aria-current={childActive ? "page" : undefined}
                             onClick={() => setSidebarOpen(false)}
                             className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                               childActive
@@ -267,6 +280,7 @@ export function DashboardShell({
                           >
                             <child.icon className="h-3.5 w-3.5" />
                             {child.label}
+                            <NavigationFeedback />
                           </Link>
                         );
                       })}
@@ -297,6 +311,7 @@ export function DashboardShell({
               <Link
                 key={item.href}
                 href={destination(item.href!)}
+                aria-current={isActive ? "page" : undefined}
                 onClick={() => setSidebarOpen(false)}
                 className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
                   isActive
@@ -306,12 +321,14 @@ export function DashboardShell({
               >
                 <item.icon className="h-4 w-4" />
                 {item.label}
+                <NavigationFeedback />
               </Link>
             );
           })}
         </nav>
 
         <div className="border-t border-barber-border p-3">
+          {platformAdmin && <Link href="/admin" className="mb-1 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-barber-gold hover:bg-barber-graphite"><UserCog className="h-4 w-4"/>Administração da plataforma</Link>}
           <Link
             href={destination("/dashboard/perfil")}
             onClick={() => setSidebarOpen(false)}
@@ -339,9 +356,11 @@ export function DashboardShell({
       {/* Main content */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Header */}
-        <header className="flex h-16 items-center justify-between border-b border-barber-border bg-barber-dark px-6">
+        <header className="flex h-16 items-center justify-between gap-2 border-b border-barber-border bg-barber-dark px-3 sm:px-6">
           <button
             aria-label="Abrir menu"
+            aria-expanded={sidebarOpen}
+            aria-controls="dashboard-sidebar"
             onClick={() => setSidebarOpen(true)}
             className="rounded-lg p-2 text-barber-muted hover:bg-barber-graphite md:hidden"
           >
@@ -349,14 +368,18 @@ export function DashboardShell({
           </button>
 
           {/* Org selector */}
-          <div className="relative hidden md:block">
+          <div className="relative min-w-0">
             <button
+              aria-label="Selecionar barbearia"
+              aria-expanded={orgMenuOpen}
+              aria-controls="organization-options"
+              disabled={allOrgs.length < 2 || switchPending}
               onClick={() => setOrgMenuOpen(!orgMenuOpen)}
-              className="flex items-center gap-2 rounded-lg border border-barber-border px-3 py-1.5 text-sm transition-colors hover:bg-barber-graphite"
+              className="flex max-w-full items-center gap-2 rounded-lg border border-barber-border px-3 py-1.5 text-sm transition-colors hover:bg-barber-graphite disabled:cursor-default"
             >
               <Building2 className="h-4 w-4 text-barber-gold" />
-              <span className="max-w-[200px] truncate font-medium text-barber-white">
-                {activeOrg?.name ?? "Selecionar barbearia"}
+              <span className="max-w-[200px] truncate font-medium text-barber-white" role={switchPending ? "status" : undefined}>
+                {switchPending ? "Trocando…" : activeOrg?.name ?? "Selecionar barbearia"}
               </span>
               {allOrgs.length > 1 && <ChevronDown className="h-3.5 w-3.5 text-barber-muted" />}
             </button>
@@ -364,10 +387,11 @@ export function DashboardShell({
             {orgMenuOpen && allOrgs.length > 1 && (
               <>
                 <div className="fixed inset-0 z-10" onClick={() => setOrgMenuOpen(false)} />
-                <div className="absolute left-0 top-full z-20 mt-1 w-64 rounded-lg border border-barber-border bg-barber-graphite py-1 shadow-lg">
+                <div id="organization-options" className="absolute left-0 top-full z-20 mt-1 w-64 max-w-[calc(100vw-6rem)] rounded-lg border border-barber-border bg-barber-graphite py-1 shadow-lg">
                   {allOrgs.map((org) => (
                     <button
                       key={org.id}
+                      disabled={switchPending}
                       onClick={() => handleSwitchOrg(org.id)}
                       className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-barber-dark ${
                         activeOrg && org.id === activeOrg.id
@@ -414,6 +438,7 @@ export function DashboardShell({
             </Link>
           </div>
         </header>
+        {switchError && <p role="alert" className="px-4 py-2 text-sm text-barber-error">{switchError}</p>}
 
         {preview && (
           <div
@@ -424,7 +449,7 @@ export function DashboardShell({
           </div>
         )}
         {/* Page content */}
-        <main className="min-w-0 flex-1 p-4 sm:p-6">{children}</main>
+        <main className="min-w-0 flex-1 p-4 sm:p-6"><Fragment key={activeOrg?.id}>{children}</Fragment></main>
       </div>
     </div>
   );

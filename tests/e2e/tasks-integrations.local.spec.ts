@@ -17,8 +17,15 @@ test("cria tarefa atribuída, apresenta detalhe e Kanban para proprietário e co
   await expect(page.getByText("Revisão funcional de tarefa", { exact: true })).toBeVisible();
   const task = await audit.query(`SELECT id FROM tasks WHERE organization_id=${q(audit.org)} AND title=${q(title)}`);
   expect(task).toMatch(/^[0-9a-f-]{36}$/);
+  await page.getByRole("link", { name: "Editar tarefa" }).click();
+  await page.getByLabel("Descrição", { exact: true }).fill("Revisão concluída pelo responsável");
+  await page.getByRole("button", { name: "Atualizar tarefa" }).click();
+  await expect(page).toHaveURL(/\/dashboard\/tarefas$/);
+  expect(await audit.query(`SELECT description FROM tasks WHERE id=${q(task)}`)).toBe("Revisão concluída pelo responsável");
   await page.goto("/dashboard/tarefas/kanban");
   await expect(page.getByRole("link").filter({ has: page.getByRole("heading", { name: title, exact: true }) })).toBeVisible();
+  await page.getByRole("combobox", { name: "Mover tarefa " + title }).selectOption("done");
+  await expect.poll(() => audit.query(`SELECT status FROM tasks WHERE id=${q(task)}`)).toBe("done");
   await audit.login(1);
   await page.goto(`/dashboard/tarefas/${task}`);
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();

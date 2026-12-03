@@ -4,6 +4,8 @@ import { connection } from "next/server";
 import Link from "next/link";
 import { ArrowLeft, Plus } from "lucide-react";
 import { getKanbanData } from "../actions";
+import { checkPermission } from "@/lib/permissions";
+import { MoveTask } from "../_components/move-task";
 
 const PRIORITY_COLORS: Record<string, string> = {
   low: "border-l-gray-300",
@@ -15,7 +17,7 @@ const PRIORITY_COLORS: Record<string, string> = {
 export default async function KanbanPage() {
   // Opt out of static prerendering — required when cacheComponents: true
   await connection();
-  const columns = await getKanbanData();
+  const [columns, canManage] = await Promise.all([getKanbanData(), checkPermission("tasks.manage")]);
 
   return (
     <div className="space-y-6">
@@ -31,13 +33,13 @@ export default async function KanbanPage() {
           </Link>
           <h1 className="font-display text-2xl font-bold text-barber-white">Kanban</h1>
         </div>
-        <Link
+        {canManage && <Link
           href="/dashboard/tarefas/novo"
           className="inline-flex items-center gap-1.5 rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-barber-gold/90"
         >
           <Plus className="h-4 w-4" />
           Nova tarefa
-        </Link>
+        </Link>}
       </div>
 
       {/* Kanban Board */}
@@ -62,14 +64,13 @@ export default async function KanbanPage() {
                 </div>
               ) : (
                 column.tasks.map((task) => (
-                  <Link
+                  <article
                     key={task.id}
-                    href={`/dashboard/tarefas/${task.id}`}
                     className={`group rounded-xl border border-barber-border border-l-4 bg-barber-graphite p-4 shadow-sm transition-all hover:shadow-md ${PRIORITY_COLORS[task.priority] ?? "border-l-gray-300"}`}
                   >
-                    <h3 className="font-medium text-barber-white group-hover:text-barber-gold">
+                    <Link href={`/dashboard/tarefas/${task.id}`}><h3 className="font-medium text-barber-white group-hover:text-barber-gold">
                       {task.title}
-                    </h3>
+                    </h3></Link>
 
                     {/* Checklist progress */}
                     {task.checklist_total > 0 && (
@@ -96,7 +97,8 @@ export default async function KanbanPage() {
                         </span>
                       )}
                     </div>
-                  </Link>
+                    {canManage && <MoveTask id={task.id} title={task.title} status={column.status}/>}
+                  </article>
                 ))
               )}
             </div>

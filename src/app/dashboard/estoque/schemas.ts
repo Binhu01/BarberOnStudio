@@ -27,6 +27,7 @@ export type UpdateWarehouseInput = z.infer<typeof updateWarehouseSchema>;
 // STOCK MOVEMENT SCHEMAS
 // ============================================================================
 export const stockEntrySchema = z.object({
+  request_id: z.uuid().optional(),
   warehouse_id: z.string().uuid("Depósito inválido"),
   product_id: z.string().uuid("Produto inválido"),
   variant_id: z.string().uuid().nullable().optional(),
@@ -36,6 +37,7 @@ export const stockEntrySchema = z.object({
 });
 
 export const stockExitSchema = z.object({
+  request_id: z.uuid().optional(),
   warehouse_id: z.string().uuid("Depósito inválido"),
   product_id: z.string().uuid("Produto inválido"),
   variant_id: z.string().uuid().nullable().optional(),
@@ -45,6 +47,7 @@ export const stockExitSchema = z.object({
 });
 
 export const stockAdjustmentSchema = z.object({
+  request_id: z.uuid().optional(),
   warehouse_id: z.string().uuid("Depósito inválido"),
   product_id: z.string().uuid("Produto inválido"),
   variant_id: z.string().uuid().nullable().optional(),
@@ -53,6 +56,7 @@ export const stockAdjustmentSchema = z.object({
 });
 
 export const stockTransferSchema = z.object({
+  request_id: z.uuid().optional(),
   source_warehouse_id: z.string().uuid("Depósito de origem inválido"),
   destination_warehouse_id: z.string().uuid("Depósito de destino inválido"),
   product_id: z.string().uuid("Produto inválido"),

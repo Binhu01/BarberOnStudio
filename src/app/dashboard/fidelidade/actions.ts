@@ -252,7 +252,7 @@ export async function addLoyaltyPoints(input: AddPointsInput): Promise<void> {
   if (error) throw new Error(error.code === "P0001" ? error.message : "Não foi possível adicionar pontos");
 }
 
-export async function redeemLoyaltyPoints(input: RedeemPointsInput): Promise<void> {
+export async function redeemLoyaltyPoints(input: RedeemPointsInput) {
   await requireActionPermission("loyalty.manage");
   const parsed = redeemPointsSchema.parse(input);
   const org = await getOrg();
@@ -271,7 +271,8 @@ export async function redeemLoyaltyPoints(input: RedeemPointsInput): Promise<voi
     p_reference_type: "manual",
   });
 
-  if (error) throw new Error(error.code === "P0001" ? error.message : "Não foi possível resgatar pontos");
+  if (error) return { error: error.code === "P0001" && error.message === "Saldo insuficiente" ? "Saldo insuficiente" : "Não foi possível resgatar pontos." };
+  return { success: true };
 }
 
 export async function getLoyaltyTransactions(cardId: string): Promise<LoyaltyTransaction[]> {

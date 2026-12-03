@@ -23,6 +23,7 @@ import type {
   TasksDashboardStats,
   KanbanColumn,
   TaskStatus,
+  TaskPriority,
   CalendarEvent,
   CalendarEventWithDetails,
   EventAttendee,
@@ -153,7 +154,10 @@ export async function getTasks(filters?: TaskFilters) {
 
   let query = supabase
     .from("tasks")
-    .select("*", { count: "exact" })
+    .select(`*, assignee:memberships!tasks_assigned_to_fkey(profiles!memberships_user_id_fkey(full_name)),
+      creator:profiles!tasks_created_by_fkey(full_name), checklist:task_checklists(count), completed:task_checklists(count)`, { count: "exact" })
+    .eq("assignee.organization_id", orgId)
+    .eq("completed.is_completed", true)
     .eq("organization_id", orgId)
     .is("parent_task_id", null)
     .order("sort_order", { ascending: true })
@@ -188,57 +192,19 @@ export async function getTasks(filters?: TaskFilters) {
   const { data, error, count } = await query;
   if (error) throw new Error(error.message);
 
-  const tasks = (data ?? []) as Task[];
-
-  // Enrich with checklist and subtask counts
-  const enriched: TaskWithDetails[] = await Promise.all(
-    tasks.map(async (task) => {
-      const [{ count: checkTotal }, { count: checkDone }, { count: subs }] = await Promise.all([
-        supabase
-          .from("task_checklists")
-          .select("*", { count: "exact", head: true })
-          .eq("task_id", task.id),
-        supabase
-          .from("task_checklists")
-          .select("*", { count: "exact", head: true })
-          .eq("task_id", task.id)
-          .eq("is_completed", true),
-        supabase
-          .from("tasks")
-          .select("*", { count: "exact", head: true })
-          .eq("parent_task_id", task.id),
-      ]);
-
-      // Get assignee and creator names
-      let assigneeName: string | null = null;
-      let creatorName = "Desconhecido";
-
-      if (task.assigned_to) {
-        const { data: mem } = await supabase
-          .from("memberships")
-          .select("profiles(full_name)")
-          .eq("id", task.assigned_to)
-          .single();
-        assigneeName = (mem?.profiles as { full_name?: string } | null)?.full_name ?? null;
-      }
-
-      const { data: prof } = await supabase
-        .from("profiles")
-        .select("full_name")
-        .eq("id", task.created_by)
-        .single();
-      creatorName = prof?.full_name ?? "Desconhecido";
-
-      return {
-        ...task,
-        assignee_name: assigneeName,
-        creator_name: creatorName,
-        checklist_total: checkTotal ?? 0,
-        checklist_completed: checkDone ?? 0,
-        subtask_count: subs ?? 0,
-      };
-    }),
-  );
+  const rows = data ?? [];
+  const subtasks = rows.length ? (await queryAll(supabase.from("tasks")
+    .select("parent_task_id").eq("organization_id", orgId)
+    .in("parent_task_id", rows.map(row => row.id)).order("id"))).data : [];
+  const subtaskCounts = new Map<string, number>();
+  for (const { parent_task_id } of subtasks) {
+    if (parent_task_id) subtaskCounts.set(parent_task_id, (subtaskCounts.get(parent_task_id) ?? 0) + 1);
+  }
+  const enriched = rows.map(({ assignee, creator, checklist, completed, ...task }) => ({
+    ...task, assignee_name: assignee?.profiles?.full_name ?? null, creator_name: creator?.full_name ?? "Desconhecido",
+    checklist_total: checklist[0]?.count ?? 0, checklist_completed: completed[0]?.count ?? 0,
+    subtask_count: subtaskCounts.get(task.id) ?? 0,
+  }));
 
   return {
     tasks: enriched,
@@ -459,59 +425,23 @@ export async function getKanbanData(): Promise<KanbanColumn[]> {
     done: "Concluído",
   };
 
-  const columns: KanbanColumn[] = [];
-
-  for (const status of statuses) {
-    const { data, error } = await supabase
-      .from("tasks")
-      .select("*")
-      .eq("organization_id", orgId)
-      .eq("status", status)
-      .is("parent_task_id", null)
-      .order("sort_order", { ascending: true })
-      .order("created_at", { ascending: false })
-      .limit(50);
-
+  return Promise.all(statuses.map(async status => {
+    const { data, count, error } = await supabase.from("tasks")
+      .select(`
+        id,title,priority,status,due_date, assignee:memberships!tasks_assigned_to_fkey(profiles!memberships_user_id_fkey(full_name)),
+        checklist:task_checklists(count), completed:task_checklists(count)
+      `, { count: "exact" })
+      .eq("organization_id", orgId).eq("status", status).is("parent_task_id", null)
+      .eq("assignee.organization_id", orgId).eq("completed.is_completed", true)
+      .order("sort_order").order("created_at", { ascending: false }).order("id").limit(50);
     if (error) throw new Error(error.message);
-
-    const tasks = (data ?? []) as Task[];
-
-    const enriched: TaskWithDetails[] = await Promise.all(
-      tasks.map(async (task) => {
-        let assigneeName: string | null = null;
-        let creatorName = "Desconhecido";
-
-        if (task.assigned_to) {
-          const { data: mem } = await supabase
-            .from("memberships")
-            .select("profiles(full_name)")
-            .eq("id", task.assigned_to)
-            .single();
-          assigneeName = (mem?.profiles as { full_name?: string } | null)?.full_name ?? null;
-        }
-
-        const { data: prof } = await supabase
-          .from("profiles")
-          .select("full_name")
-          .eq("id", task.created_by)
-          .single();
-        creatorName = prof?.full_name ?? "Desconhecido";
-
-        return {
-          ...task,
-          assignee_name: assigneeName,
-          creator_name: creatorName,
-          checklist_total: 0,
-          checklist_completed: 0,
-          subtask_count: 0,
-        };
-      }),
-    );
-
-    columns.push({ status, label: labels[status], tasks: enriched, count: enriched.length });
-  }
-
-  return columns;
+    const tasks = (data ?? []).map(({ assignee, checklist, completed, ...task }) => ({
+      id: task.id, title: task.title, priority: task.priority as TaskPriority, status, due_date: task.due_date,
+      assignee_name: assignee?.profiles?.full_name ?? null,
+      checklist_total: checklist[0]?.count ?? 0, checklist_completed: completed[0]?.count ?? 0,
+    }));
+    return { status, label: labels[status], tasks, count: count ?? tasks.length };
+  }));
 }
 
 // ============================================================================
@@ -600,8 +530,9 @@ export async function updateTask(taskId: string, input: UpdateTaskInput) {
   if (parsed.description !== undefined) updateData.description = parsed.description;
   if (parsed.status !== undefined) {
     updateData.status = parsed.status;
-    if (parsed.status === "done") updateData.completed_at = new Date().toISOString();
-    else if (prevStatus === "done") updateData.completed_at = null;
+    if (parsed.status !== prevStatus) {
+      updateData.completed_at = parsed.status === "done" ? new Date().toISOString() : null;
+    }
   }
   if (parsed.priority !== undefined) updateData.priority = parsed.priority;
   if (parsed.due_date !== undefined) updateData.due_date = parsed.due_date;
@@ -648,6 +579,7 @@ export async function updateTask(taskId: string, input: UpdateTaskInput) {
     }
   }
 
+  revalidatePath(`/dashboard/tarefas/${taskId}`);
   reval();
 }
 

@@ -30,7 +30,7 @@ export default async function ConvitesPage() {
         role,
         department_id: departmentId || undefined,
     });
-    return { token: result.token };
+    return result.success ? { token: result.token } : { error: result.error };
   }
 
   async function handleRevoke(invitationId: string) {

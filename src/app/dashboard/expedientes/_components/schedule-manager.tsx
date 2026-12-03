@@ -4,7 +4,7 @@ import { getErrorMessage } from "@/lib/error-message";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { bulkUpsertBarberSchedules, deleteBarberSchedule } from "../actions";
-import { DAYS_OF_WEEK } from "../schemas";
+import { DAYS_OF_WEEK, bulkUpsertBarberScheduleSchema } from "../schemas";
 import type { BarberScheduleWithName } from "@/types/barber";
 import { Save, Clock, Coffee } from "lucide-react";
 
@@ -88,7 +88,11 @@ export function ScheduleManager({
         return;
       }
 
-      await bulkUpsertBarberSchedules(membershipId, workingDays);
+      const checked = bulkUpsertBarberScheduleSchema.safeParse({ membership_id: membershipId, schedules: workingDays.map(day => ({
+        ...day, lunch_start: day.lunch_start || null, lunch_end: day.lunch_end || null,
+      })) });
+      if (!checked.success) { setError(checked.error.issues[0].message); return; }
+      await bulkUpsertBarberSchedules(membershipId, checked.data.schedules);
 
       // Remove non-working days that were previously configured
       const previousWorkingDays = initialSchedules

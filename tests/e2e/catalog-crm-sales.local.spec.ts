@@ -31,12 +31,21 @@ test("produtos: cadastrar, editar catálogo e manter valores depois de recarrega
   await page.getByLabel("SKU", { exact: true }).fill("SKU-" + audit.marker);
   await page.getByLabel("Preço de Custo", { exact: true }).fill("12.30");
   await page.getByLabel("Preço de Venda *", { exact: true }).fill("40");
+  await page.getByRole("button", { name: "Adicionar Variante" }).click();
+  await page.locator('input[name="variants.0.name"]').fill("Embalagem");
+  await page.getByLabel("Atributos (JSON)").fill("inválido");
+  await page.getByRole("button", { name: "Criar Produto", exact: true }).click();
+  await expect(page.getByText(/Use um objeto JSON/)).toBeVisible();
+  await page.getByLabel("Atributos (JSON)").fill('{"cor":"azul"}');
   await page.getByRole("button", { name: "Criar Produto", exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard\/produtos(?:\/[0-9a-f-]{36})?$/);
   const id = await audit.query(`SELECT id FROM products WHERE organization_id=${q(audit.org)} AND name=${q(name)}`);
   expect(id).toMatch(/^[0-9a-f-]{36}$/);
   await page.goto(`/dashboard/produtos/${id}/editar`);
   await expect(page.getByLabel("Nome do Produto *", { exact: true })).toHaveValue(name);
+  expect(JSON.parse(await page.getByLabel("Atributos (JSON)").inputValue())).toEqual({ cor: "azul" });
+  const variant = await audit.query(`SELECT id FROM product_variants WHERE product_id=${q(id)}`);
+  await page.getByLabel("Atributos (JSON)").fill('{"cor":"verde"}');
   await page.getByLabel("Nome do Produto *", { exact: true }).fill(name + " Editado");
   await page.getByLabel("Preço de Venda *", { exact: true }).fill("45.90");
   await page.getByRole("button", { name: "Atualizar Produto", exact: true }).click();
@@ -44,6 +53,7 @@ test("produtos: cadastrar, editar catálogo e manter valores depois de recarrega
   await page.goto(`/dashboard/produtos/${id}`);
   await expect(page.getByRole("heading", { name: name + " Editado", exact: true })).toBeVisible();
   expect(await audit.query(`SELECT sale_price FROM products WHERE id=${q(id)}`)).toBe("45.90");
+  expect(await audit.query(`SELECT attributes->>'cor' FROM product_variants WHERE id=${q(variant)} AND product_id=${q(id)}`)).toBe("verde");
 });
 
 test("orçamentos: cadastrar, editar e converter uma única vez em pedido", async ({ page, audit }) => {

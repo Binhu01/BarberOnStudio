@@ -122,6 +122,7 @@ export default function LoginPage() {
           </button>
         </form>
 
+        <p className="text-center"><Link href="/recuperar-senha" className="text-sm text-bo-blue-bright hover:underline">Esqueci minha senha</Link></p>
         <p className="text-center text-sm text-bo-gray">
           Não tem conta?{" "}
           <Link

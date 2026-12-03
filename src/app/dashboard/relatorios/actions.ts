@@ -1,15 +1,29 @@
 "use server";
 import { queryAll } from "@/lib/query-all";
 import { requiredValue } from "@/lib/required-value";
-import { tenantRpc } from "@/lib/tenant-rpc";
 
 import { requirePermission as requireActionPermission } from "@/lib/permissions";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getOrganizationTimeZone } from "@/lib/organizations";
-import { businessDate, dayStartISO, nextDayStartISO } from "@/lib/business-date";
+import { addCalendarDays, businessDate, dayStartISO, nextDayStartISO } from "@/lib/business-date";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { getUserIdFromHeader } from "@/lib/auth-user";
+import { z } from "zod";
+import { cache } from "react";
+import { firstRelation } from "@/lib/relations";
+
+const inventoryReportSchema = z.object({
+  kpis:z.object({totalProducts:z.number().int(),lowStockProducts:z.number().int(),outOfStockProducts:z.number().int(),totalMovements:z.number().int(),totalInventoryValue:z.number().finite()}),
+  alerts:z.array(z.object({productId:z.uuid(),productName:z.string(),quantityAvailable:z.number().finite(),minimumStock:z.number().finite()})),
+});
+
+const financialKPISchema = z.object({
+  totalReceived:z.number().finite(),totalPaid:z.number().finite(),accountBalance:z.number().finite(),
+  openReceivables:z.number().finite(),openPayables:z.number().finite(),overdueReceivables:z.number().finite(),overduePayables:z.number().finite(),
+  netCashflow:z.number().finite(),previousReceived:z.number().finite().nullable(),previousPaid:z.number().finite().nullable(),
+  receivedChange:z.number().finite().nullable(),paidChange:z.number().finite().nullable(),
+});
 import type {
   DateRange,
   SalesKPIs,
@@ -40,14 +54,9 @@ import type {
 async function getCtx() {
   const supabase = createAdminClient();
   if (!supabase) throw new Error("Configuração indisponível");
-  let userId: string;
-  try {
-    userId = await getUserIdFromHeader();
-  } catch {
-    return null;
-  }
+  const userId = await getUserIdFromHeader();
   const activeData = await getOrgFromHeader();
-  if (!activeData) return null;
+  if (!activeData) throw new Error("Nenhuma organização ativa.");
   return { supabase, userId, orgId: activeData.org.id, timeZone: await getOrganizationTimeZone() };
 }
 
@@ -455,463 +464,175 @@ export async function getFinancialKPIs(
   previousRange?: DateRange,
 ): Promise<FinancialKPIs> {
   await requireActionPermission("reports.view");
-  try {
-    const ctx = await getCtx();
-    if (!ctx)
-      return {
-        totalReceived: 0,
-        totalPaid: 0,
-        accountBalance: 0,
-        openReceivables: 0,
-        openPayables: 0,
-        overdueReceivables: 0,
-        overduePayables: 0,
-        netCashflow: 0,
-        previousReceived: null,
-        previousPaid: null,
-        receivedChange: null,
-        paidChange: null,
-      };
-    const { supabase, orgId, timeZone } = ctx;
-
-    // Total received (inbound payments in period)
-    const { data: inbound } = await queryAll(
-      supabase
-        .from("financial_payments")
-        .select("gross_amount")
-        .eq("organization_id", orgId)
-        .eq("payment_direction", "inbound")
-        .is("reversal_of", null)
-        .gte("paid_at", dayStartISO(dateRange.from, timeZone))
-        .lt("paid_at", nextDayStartISO(dateRange.to, timeZone))
-        .order("id"),
-    );
-
-    const totalReceived = (inbound ?? []).reduce((s, r) => s + Number(r.gross_amount), 0);
-
-    // Total paid (outbound payments in period)
-    const { data: outbound } = await queryAll(
-      supabase
-        .from("financial_payments")
-        .select("gross_amount")
-        .eq("organization_id", orgId)
-        .eq("payment_direction", "outbound")
-        .is("reversal_of", null)
-        .gte("paid_at", dayStartISO(dateRange.from, timeZone))
-        .lt("paid_at", nextDayStartISO(dateRange.to, timeZone))
-        .order("id"),
-    );
-
-    const totalPaid = (outbound ?? []).reduce((s, r) => s + Number(r.gross_amount), 0);
-
-    // Account balance
-    const { data: txns } = await queryAll(
-      supabase
-        .from("financial_transactions")
-        .select("amount, financial_account_id, financial_accounts!inner(is_active)")
-        .eq("organization_id", orgId)
-        .eq("financial_accounts.is_active", true)
-        .order("id"),
-    );
-
-    const accountBalance = (txns ?? []).reduce((s, r) => s + Number(r.amount), 0);
-
-    // Open receivables
-    const { data: recvs } = await tenantRpc("query_receivables_aging", { p_org_id: orgId }).then(
-      ({ data }) => ({ data }),
-      () => ({ data: null }),
-    );
-
-    let openReceivables = 0;
-    let overdueReceivables = 0;
-    if (recvs) {
-      for (const r of recvs) {
-        openReceivables += Number(r.outstanding_amount);
-        if (r.aging_bucket !== "current") overdueReceivables += Number(r.outstanding_amount);
-      }
-    } else {
-      // Fallback direct query
-      const { data: recvFallback } = await queryAll(
-        supabase
-          .from("receivables")
-          .select("original_amount, amount_received, due_date")
-          .eq("organization_id", orgId)
-          .not("status", "in", '("cancelled","fully_paid")')
-          .order("id"),
-      );
-
-      for (const r of recvFallback ?? []) {
-        const outstanding = Number(r.original_amount) - Number(r.amount_received);
-        if (outstanding > 0.01) {
-          openReceivables += outstanding;
-          if (new Date(r.due_date) < new Date()) overdueReceivables += outstanding;
-        }
-      }
-    }
-
-    // Open payables
-    const { data: pays } = await queryAll(
-      supabase
-        .from("payables")
-        .select("original_amount, amount_paid, due_date")
-        .eq("organization_id", orgId)
-        .not("status", "in", '("cancelled","fully_paid")')
-        .order("id"),
-    );
-
-    let openPayables = 0;
-    let overduePayables = 0;
-    for (const p of pays ?? []) {
-      const outstanding = Number(p.original_amount) - Number(p.amount_paid);
-      if (outstanding > 0.01) {
-        openPayables += outstanding;
-        if (new Date(p.due_date) < new Date()) overduePayables += outstanding;
-      }
-    }
-
-    const netCashflow = totalReceived - totalPaid;
-
-    let previousReceived: number | null = null;
-    let previousPaid: number | null = null;
-    let receivedChange: number | null = null;
-    let paidChange: number | null = null;
-
-    if (previousRange) {
-      const { data: prevIn } = await queryAll(
-        supabase
-          .from("financial_payments")
-          .select("gross_amount")
-          .eq("organization_id", orgId)
-          .eq("payment_direction", "inbound")
-          .is("reversal_of", null)
-          .gte("paid_at", dayStartISO(previousRange.from, timeZone))
-          .lt("paid_at", nextDayStartISO(previousRange.to, timeZone))
-          .order("id"),
-      );
-
-      const { data: prevOut } = await queryAll(
-        supabase
-          .from("financial_payments")
-          .select("gross_amount")
-          .eq("organization_id", orgId)
-          .eq("payment_direction", "outbound")
-          .is("reversal_of", null)
-          .gte("paid_at", dayStartISO(previousRange.from, timeZone))
-          .lt("paid_at", nextDayStartISO(previousRange.to, timeZone))
-          .order("id"),
-      );
-
-      previousReceived = (prevIn ?? []).reduce((s, r) => s + Number(r.gross_amount), 0);
-      previousPaid = (prevOut ?? []).reduce((s, r) => s + Number(r.gross_amount), 0);
-      receivedChange =
-        previousReceived > 0 ? ((totalReceived - previousReceived) / previousReceived) * 100 : null;
-      paidChange = previousPaid > 0 ? ((totalPaid - previousPaid) / previousPaid) * 100 : null;
-    }
-
-    return {
-      totalReceived,
-      totalPaid,
-      accountBalance,
-      openReceivables,
-      openPayables,
-      overdueReceivables,
-      overduePayables,
-      netCashflow,
-      previousReceived,
-      previousPaid,
-      receivedChange,
-      paidChange,
-    };
-  } catch {
-    return {
-      totalReceived: 0,
-      totalPaid: 0,
-      accountBalance: 0,
-      openReceivables: 0,
-      openPayables: 0,
-      overdueReceivables: 0,
-      overduePayables: 0,
-      netCashflow: 0,
-      previousReceived: null,
-      previousPaid: null,
-      receivedChange: null,
-      paidChange: null,
-    };
-  }
+  const { supabase, orgId } = await getCtx();
+  const { data, error } = await supabase.rpc("get_financial_report_kpis", {
+    p_org_id:orgId,p_from:dateRange.from,p_to:dateRange.to,
+    p_previous_from:previousRange?.from??null,p_previous_to:previousRange?.to??null,
+  });
+  if (error) throw new Error("Não foi possível carregar os indicadores financeiros.", {cause:error});
+  return financialKPISchema.parse(data);
 }
 
 export async function getCashflowMonthly(months = 12): Promise<CashflowMonthlyRow[]> {
   await requireActionPermission("reports.view");
-  try {
-    const ctx = await getCtx();
-    if (!ctx) return [];
-    const { supabase, orgId } = ctx;
-
-    const { data, error } = await supabase
-      .from("v_cashflow_monthly")
-      .select("*")
-      .eq("organization_id", orgId)
-      .order("month_start", { ascending: false })
-      .limit(months);
-
-    if (error) return [];
-
-    return (data ?? []).reverse().map((row) => ({
-      organization_id: orgId,
-      month_start: requiredValue(row.month_start, "month_start"),
-      total_income: Number(row.total_income ?? 0),
-      total_expense: Number(row.total_expense ?? 0),
-      net_flow: Number(row.net_flow ?? 0),
-    }));
-  } catch {
-    return [];
-  }
+  const { supabase, orgId } = await getCtx();
+  const { data, error } = await supabase.rpc("get_report_monthly_cashflow",{p_org_id:orgId,p_months:months});
+  if (error) throw new Error("Não foi possível carregar o fluxo mensal.",{cause:error});
+  return (data??[]).map(row=>({...row,organization_id:orgId}));
 }
 
 export async function getReceivablesAging(): Promise<AgingBucket[]> {
   await requireActionPermission("reports.view");
-  try {
-    const ctx = await getCtx();
-    if (!ctx) return [];
-    const { supabase, orgId } = ctx;
+  const ctx = await getCtx();
+  if (!ctx) return [];
+  const { supabase, orgId } = ctx;
 
-    const { data } = await queryAll(
-      supabase
-        .from("v_receivables_aging")
-        .select("aging_bucket, outstanding_amount")
-        .eq("organization_id", orgId),
-    );
+  const { data } = await queryAll(
+    supabase
+      .from("v_receivables_aging")
+      .select("aging_bucket, outstanding_amount")
+      .eq("organization_id", orgId),
+  );
 
-    const buckets: Record<string, { count: number; total: number }> = {
-      current: { count: 0, total: 0 },
-      "1_30": { count: 0, total: 0 },
-      "31_60": { count: 0, total: 0 },
-      "61_90": { count: 0, total: 0 },
-      "90_plus": { count: 0, total: 0 },
-    };
+  const buckets: Record<string, { count: number; total: number }> = {
+    current: { count: 0, total: 0 },
+    "1_30": { count: 0, total: 0 },
+    "31_60": { count: 0, total: 0 },
+    "61_90": { count: 0, total: 0 },
+    "90_plus": { count: 0, total: 0 },
+  };
 
-    for (const row of data ?? []) {
-      const b = row.aging_bucket as keyof typeof buckets;
-      if (buckets[b]) {
-        buckets[b].count += 1;
-        buckets[b].total += Number(row.outstanding_amount);
-      }
+  for (const row of data ?? []) {
+    const b = row.aging_bucket as keyof typeof buckets;
+    if (buckets[b]) {
+      buckets[b].count += 1;
+      buckets[b].total += Number(row.outstanding_amount);
     }
-
-    const labels: Record<string, string> = {
-      current: "A vencer",
-      "1_30": "1-30 dias",
-      "31_60": "31-60 dias",
-      "61_90": "61-90 dias",
-      "90_plus": "90+ dias",
-    };
-
-    return Object.entries(buckets).map(([bucket, { count, total }]) => ({
-      bucket: bucket as AgingBucket["bucket"],
-      label: labels[bucket] ?? bucket,
-      count,
-      totalAmount: total,
-    }));
-  } catch {
-    return [];
   }
+
+  const labels: Record<string, string> = {
+    current: "A vencer",
+    "1_30": "1-30 dias",
+    "31_60": "31-60 dias",
+    "61_90": "61-90 dias",
+    "90_plus": "90+ dias",
+  };
+
+  return Object.entries(buckets).map(([bucket, { count, total }]) => ({
+    bucket: bucket as AgingBucket["bucket"],
+    label: labels[bucket] ?? bucket,
+    count,
+    totalAmount: total,
+  }));
+
 }
 
 export async function getPayablesAging(): Promise<AgingBucket[]> {
   await requireActionPermission("reports.view");
-  try {
-    const ctx = await getCtx();
-    if (!ctx) return [];
-    const { supabase, orgId } = ctx;
+  const ctx = await getCtx();
+  if (!ctx) return [];
+  const { supabase, orgId } = ctx;
 
-    const { data } = await queryAll(
-      supabase
-        .from("v_payables_aging")
-        .select("aging_bucket, outstanding_amount")
-        .eq("organization_id", orgId),
-    );
+  const { data } = await queryAll(
+    supabase
+      .from("v_payables_aging")
+      .select("aging_bucket, outstanding_amount")
+      .eq("organization_id", orgId),
+  );
 
-    const buckets: Record<string, { count: number; total: number }> = {
-      current: { count: 0, total: 0 },
-      "1_30": { count: 0, total: 0 },
-      "31_60": { count: 0, total: 0 },
-      "61_90": { count: 0, total: 0 },
-      "90_plus": { count: 0, total: 0 },
-    };
+  const buckets: Record<string, { count: number; total: number }> = {
+    current: { count: 0, total: 0 },
+    "1_30": { count: 0, total: 0 },
+    "31_60": { count: 0, total: 0 },
+    "61_90": { count: 0, total: 0 },
+    "90_plus": { count: 0, total: 0 },
+  };
 
-    for (const row of data ?? []) {
-      const b = row.aging_bucket as keyof typeof buckets;
-      if (buckets[b]) {
-        buckets[b].count += 1;
-        buckets[b].total += Number(row.outstanding_amount);
-      }
+  for (const row of data ?? []) {
+    const b = row.aging_bucket as keyof typeof buckets;
+    if (buckets[b]) {
+      buckets[b].count += 1;
+      buckets[b].total += Number(row.outstanding_amount);
     }
-
-    const labels: Record<string, string> = {
-      current: "A vencer",
-      "1_30": "1-30 dias",
-      "31_60": "31-60 dias",
-      "61_90": "61-90 dias",
-      "90_plus": "90+ dias",
-    };
-
-    return Object.entries(buckets).map(([bucket, { count, total }]) => ({
-      bucket: bucket as AgingBucket["bucket"],
-      label: labels[bucket] ?? bucket,
-      count,
-      totalAmount: total,
-    }));
-  } catch {
-    return [];
   }
+
+  const labels: Record<string, string> = {
+    current: "A vencer",
+    "1_30": "1-30 dias",
+    "31_60": "31-60 dias",
+    "61_90": "61-90 dias",
+    "90_plus": "90+ dias",
+  };
+
+  return Object.entries(buckets).map(([bucket, { count, total }]) => ({
+    bucket: bucket as AgingBucket["bucket"],
+    label: labels[bucket] ?? bucket,
+    count,
+    totalAmount: total,
+  }));
+
 }
 
 export async function getExpensesByCategory(dateRange: DateRange): Promise<ExpenseByCategory[]> {
   await requireActionPermission("reports.view");
-  try {
-    const ctx = await getCtx();
-    if (!ctx) return [];
-    const { supabase, orgId, timeZone } = ctx;
+  const ctx = await getCtx();
+  if (!ctx) return [];
+  const { supabase, orgId, timeZone } = ctx;
 
-    const { data } = await queryAll(
-      supabase
-        .from("financial_transactions")
-        .select("amount, financial_categories!inner(name)")
-        .eq("organization_id", orgId)
-        .eq("transaction_type", "expense")
-        .is("reversal_of_transaction_id", null)
-        .gte("occurred_at", dayStartISO(dateRange.from, timeZone))
-        .lt("occurred_at", nextDayStartISO(dateRange.to, timeZone))
-        .order("id"),
-    );
+  const { data } = await queryAll(
+    supabase
+      .from("financial_transactions")
+      .select("amount, financial_categories(name)")
+      .eq("organization_id", orgId)
+      .lt("amount", 0)
+      .not("transaction_type", "in", '("opening_balance","transfer_in","transfer_out")')
+      .gte("occurred_at", dayStartISO(dateRange.from, timeZone))
+      .lt("occurred_at", nextDayStartISO(dateRange.to, timeZone))
+      .order("id"),
+  );
 
-    const map = new Map<string, number>();
-    for (const row of data ?? []) {
-      const fc = Array.isArray(row.financial_categories)
-        ? row.financial_categories[0]
-        : row.financial_categories;
-      const catName = (fc as { name: string } | null)?.name ?? "Sem categoria";
-      map.set(catName, (map.get(catName) ?? 0) + Math.abs(Number(row.amount)));
-    }
-
-    const total = [...map.values()].reduce((s, v) => s + v, 0);
-
-    return [...map.entries()]
-      .map(([categoryName, totalAmount]) => ({
-        categoryName,
-        totalAmount,
-        percentage: total > 0 ? (totalAmount / total) * 100 : 0,
-      }))
-      .sort((a, b) => b.totalAmount - a.totalAmount);
-  } catch {
-    return [];
+  const map = new Map<string, number>();
+  for (const row of data ?? []) {
+    const fc = Array.isArray(row.financial_categories)
+      ? row.financial_categories[0]
+      : row.financial_categories;
+    const catName = (fc as { name: string } | null)?.name ?? "Sem categoria";
+    map.set(catName, (map.get(catName) ?? 0) + Math.abs(Number(row.amount)));
   }
+
+  const total = [...map.values()].reduce((s, v) => s + v, 0);
+
+  return [...map.entries()]
+    .map(([categoryName, totalAmount]) => ({
+      categoryName,
+      totalAmount,
+      percentage: total > 0 ? (totalAmount / total) * 100 : 0,
+    }))
+    .sort((a, b) => b.totalAmount - a.totalAmount);
+
 }
 
 export async function getAccountBalances(): Promise<AccountBalanceSummary[]> {
   await requireActionPermission("reports.view");
-  try {
-    const ctx = await getCtx();
-    if (!ctx) return [];
-    const { supabase, orgId } = ctx;
-
-    const { data: accounts } = await queryAll(
-      supabase
-        .from("financial_accounts")
-        .select("id, name, account_type")
-        .eq("organization_id", orgId)
-        .eq("is_active", true)
-        .order("name")
-        .order("id"),
-    );
-
-    const result: AccountBalanceSummary[] = [];
-    for (const acc of accounts ?? []) {
-      const { data: txns } = await queryAll(
-        supabase
-          .from("financial_transactions")
-          .select("amount")
-          .eq("organization_id", orgId)
-          .eq("financial_account_id", acc.id)
-          .order("id"),
-      );
-
-      const balance = (txns ?? []).reduce((s, t) => s + Number(t.amount), 0);
-      result.push({
-        accountId: acc.id,
-        accountName: acc.name,
-        accountType: acc.account_type,
-        balance,
-      });
-    }
-
-    return result;
-  } catch {
-    return [];
-  }
+  const { supabase, orgId } = await getCtx();
+  const { data, error } = await supabase.rpc("get_report_account_balances",{p_org_id:orgId});
+  if (error) throw new Error("Não foi possível carregar os saldos.",{cause:error});
+  return (data??[]).map(row=>({accountId:row.account_id,accountName:row.account_name,accountType:row.account_type,balance:row.balance}));
 }
 
 // ============================================================================
 // INVENTORY REPORTS
 // ============================================================================
 
-export async function getInventoryKPIs(): Promise<InventoryKPIs> {
+const loadInventoryReport = cache(async () => {
   await requireActionPermission("reports.view");
-  const ctx = await getCtx();
-  if (!ctx) return null as unknown as InventoryKPIs;
-  const { supabase, orgId } = ctx;
-
-  // Total active products
-  const { count: totalProducts } = await supabase
-    .from("products")
-    .select("*", { count: "exact", head: true })
-    .eq("organization_id", orgId)
-    .eq("is_active", true)
-    .is("archived_at", null);
-
-  // Low stock & out of stock
-  const { data: balances } = await queryAll(
-    supabase
-      .from("inventory_balances")
-      .select("quantity_on_hand, quantity_reserved, products!inner(minimum_stock, track_inventory)")
-      .eq("organization_id", orgId)
-      .eq("products.track_inventory", true)
-      .order("id"),
-  );
-
-  let lowStockProducts = 0;
-  let outOfStockProducts = 0;
-  for (const b of balances ?? []) {
-    const available = Number(b.quantity_on_hand) - Number(b.quantity_reserved);
-    const prod = Array.isArray(b.products) ? b.products[0] : b.products;
-    const minStock = Number((prod as { minimum_stock: number } | null)?.minimum_stock ?? 0);
-    if (available <= 0) outOfStockProducts++;
-    else if (available <= minStock) lowStockProducts++;
-  }
-
-  // Total movements this month
-  const now = new Date();
-  const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-  const { count: totalMovements } = await supabase
-    .from("inventory_movements")
-    .select("*", { count: "exact", head: true })
-    .eq("organization_id", orgId)
-    .gte("created_at", firstOfMonth);
-
-  // Total inventory value
-  const { data: valuations } = await queryAll(
-    supabase.from("v_inventory_valuation").select("total_value").eq("organization_id", orgId),
-  );
-
-  const totalInventoryValue = (valuations ?? []).reduce((s, v) => s + Number(v.total_value), 0);
-
-  return {
-    totalProducts: totalProducts ?? 0,
-    lowStockProducts,
-    outOfStockProducts,
-    totalMovements: totalMovements ?? 0,
-    totalInventoryValue,
-  };
+  const { supabase, orgId } = await getCtx();
+  const { data,error } = await supabase.rpc("get_inventory_report_snapshot",{p_org_id:orgId});
+  if (error) throw new Error("Não foi possível carregar os indicadores do estoque.",{cause:error});
+  return inventoryReportSchema.parse(data);
+});
+export async function getInventoryKPIs(): Promise<InventoryKPIs> {
+  return (await loadInventoryReport()).kpis;
 }
 
 export async function getInventoryValuation(): Promise<InventoryValuationRow[]> {
@@ -1071,106 +792,29 @@ export async function getTeamPerformance(dateRange: DateRange): Promise<TeamPerf
 
 export async function getExecutiveDashboard(dateRange: DateRange): Promise<ExecutiveDashboardData> {
   await requireActionPermission("reports.view");
-  const [sales, crm, financial, inventory] = await Promise.all([
-    getSalesKPIs(dateRange),
-    getCRMKPIs(dateRange),
-    getFinancialKPIs(dateRange),
-    getInventoryKPIs(),
+  const { supabase,orgId,timeZone } = await getCtx();
+  const today = businessDate(new Date(),timeZone);
+  const nextWeek = addCalendarDays(today,7);
+  const [sales,crm,financial,stock,ordersResult,incomingResult,outgoingResult] = await Promise.all([
+    getSalesKPIs(dateRange),getCRMKPIs(dateRange),getFinancialKPIs(dateRange),loadInventoryReport(),
+    supabase.from("orders").select("id,document_number,total,status,created_at,customers(name)")
+      .eq("organization_id",orgId).order("created_at",{ascending:false}).order("id").limit(5),
+    supabase.from("receivables").select("id,description,original_amount,amount_received,due_date")
+      .eq("organization_id",orgId).in("status",["open","overdue","partially_received"])
+      .gte("due_date",today).lte("due_date",nextWeek).order("due_date").order("id").limit(5),
+    supabase.from("payables").select("id,description,original_amount,amount_paid,due_date")
+      .eq("organization_id",orgId).in("status",["open","overdue","partially_paid"])
+      .gte("due_date",today).lte("due_date",nextWeek).order("due_date").order("id").limit(5),
   ]);
-
-  const ctx = await getCtx();
-  if (!ctx) return null as unknown as ExecutiveDashboardData;
-  const { supabase, orgId, timeZone } = ctx;
-
-  // Recent orders
-  const { data: recentOrdersData } = await supabase
-    .from("orders")
-    .select("id, document_number, total, status, created_at, customers(name)")
-    .eq("organization_id", orgId)
-    .order("created_at", { ascending: false })
-    .limit(5);
-
-  const recentOrders = (recentOrdersData ?? []).map((o) => ({
-    id: o.id,
-    documentNumber: o.document_number,
-    customerName:
-      (Array.isArray(o.customers) ? o.customers[0] : (o.customers as { name: string } | null))
-        ?.name ?? null,
-    total: Number(o.total),
-    status: o.status,
-    createdAt: o.created_at,
+  if (ordersResult.error || incomingResult.error || outgoingResult.error)
+    throw new Error("Não foi possível carregar o resumo executivo.");
+  const recentOrders = (ordersResult.data??[]).map(order=>({
+    id:order.id,documentNumber:order.document_number,customerName:firstRelation(order.customers)?.name??null,
+    total:Number(order.total),status:order.status,createdAt:order.created_at,
   }));
-
-  // Upcoming due (next 7 days)
-  const today = businessDate(new Date(), timeZone);
-  const nextWeek = businessDate(new Date(Date.now() + 7 * 86400000), timeZone);
-
-  const { data: upcomingRecv } = await supabase
-    .from("receivables")
-    .select("id, description, original_amount, amount_received, due_date")
-    .eq("organization_id", orgId)
-    .not("status", "in", '("cancelled","fully_paid")')
-    .gte("due_date", today)
-    .lte("due_date", nextWeek)
-    .order("due_date")
-    .limit(5);
-
-  const { data: upcomingPay } = await supabase
-    .from("payables")
-    .select("id, description, original_amount, amount_paid, due_date")
-    .eq("organization_id", orgId)
-    .not("status", "in", '("cancelled","fully_paid")')
-    .gte("due_date", today)
-    .lte("due_date", nextWeek)
-    .order("due_date")
-    .limit(5);
-
   const upcomingDue = [
-    ...(upcomingRecv ?? []).map((r) => ({
-      id: r.id,
-      description: r.description,
-      amount: Number(r.original_amount) - Number(r.amount_received),
-      dueDate: r.due_date,
-      type: "receivable" as const,
-    })),
-    ...(upcomingPay ?? []).map((p) => ({
-      id: p.id,
-      description: p.description,
-      amount: Number(p.original_amount) - Number(p.amount_paid),
-      dueDate: p.due_date,
-      type: "payable" as const,
-    })),
-  ]
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
-    .slice(0, 5);
-
-  // Stock alerts
-  const { data: stockAlertsData } = await supabase
-    .from("inventory_balances")
-    .select(
-      "product_id, quantity_on_hand, quantity_reserved, products!inner(name, minimum_stock, track_inventory)",
-    )
-    .eq("organization_id", orgId)
-    .eq("products.track_inventory", true)
-    .limit(20);
-
-  const stockAlerts = (stockAlertsData ?? [])
-    .filter((s) => {
-      const available = Number(s.quantity_on_hand) - Number(s.quantity_reserved);
-      const prod = Array.isArray(s.products) ? s.products[0] : s.products;
-      const min = Number((prod as { minimum_stock: number } | null)?.minimum_stock ?? 0);
-      return available <= min;
-    })
-    .slice(0, 5)
-    .map((s) => {
-      const prod = Array.isArray(s.products) ? s.products[0] : s.products;
-      return {
-        productId: s.product_id,
-        productName: (prod as { name: string } | null)?.name ?? "Produto",
-        quantityAvailable: Number(s.quantity_on_hand) - Number(s.quantity_reserved),
-        minimumStock: Number((prod as { minimum_stock: number } | null)?.minimum_stock ?? 0),
-      };
-    });
-
-  return { sales, crm, financial, inventory, recentOrders, upcomingDue, stockAlerts };
+    ...(incomingResult.data??[]).map(row=>({id:row.id,description:row.description,amount:Number(row.original_amount)-Number(row.amount_received),dueDate:row.due_date,type:"receivable" as const})),
+    ...(outgoingResult.data??[]).map(row=>({id:row.id,description:row.description,amount:Number(row.original_amount)-Number(row.amount_paid),dueDate:row.due_date,type:"payable" as const})),
+  ].filter(row=>row.amount>0).sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.id.localeCompare(b.id)).slice(0,5);
+  return {sales,crm,financial,inventory:stock.kpis,recentOrders,upcomingDue,stockAlerts:stock.alerts};
 }

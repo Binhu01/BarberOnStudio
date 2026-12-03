@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/server";
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/admin", icon: ShieldCheck },
   { label: "Organizações", href: "/admin/organizacoes", icon: Users },
+  { label: "Licenças", href: "/admin/licencas", icon: CreditCard },
   { label: "Planos", href: "/admin/planos", icon: CreditCard },
   { label: "Suporte", href: "/admin/suporte", icon: MessageSquare },
   { label: "Audit Log", href: "/admin/audit", icon: ShieldCheck },
@@ -62,6 +63,7 @@ export default async function AdminLayout({
       <div className="mx-auto max-w-7xl px-6 py-8">
         {/* Navigation tabs */}
         <nav className="mb-8 flex flex-wrap gap-1 rounded-xl border border-[#E4E9F2] bg-white p-1 shadow-sm">
+          {admin.internal_role==="super_admin" && <Link href="/admin/acessos" className="rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Acessos administrativos</Link>}
           {NAV_ITEMS.map((item) => (
             <Link
               key={item.href}

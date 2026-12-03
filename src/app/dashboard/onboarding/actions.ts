@@ -41,14 +41,6 @@ export async function createOrganization(input: CreateOrgInput) {
     return { error: `Erro ao criar organização: ${orgError?.message ?? "desconhecido"}` };
   }
 
-  // Ativar assinatura PRO diretamente (cobrança mensal manual)
-  try {
-    const { activateNewOrganizationSubscription } = await import("@/lib/billing/activation");
-    await activateNewOrganizationSubscription(organizationId);
-  } catch (subErr) {
-    console.warn("[createOrganization] Erro ao ativar assinatura:", subErr);
-    // Não bloquear onboarding
-  }
-
+  // Licensing is explicitly granted by a platform administrator after creation.
   return { organizationId };
 }
