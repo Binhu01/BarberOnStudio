@@ -42,6 +42,33 @@ describe('Database security and transactional regressions',()=>{
   await expect(db.query("SELECT change_appointment_status($1,'cancelled',NULL,$2)",[event,employee])).rejects.toThrow();
  });});
  it('does not expose business mutations through the authenticated Data API',async()=>{expect(await scalar("SELECT has_function_privilege('authenticated','public.add_payment_to_order(uuid,text,numeric,numeric,text)','EXECUTE')")).toBe(false);});
+ it('limits staff reads to the non-secret reservation fields and disables the old payment writer', async () => {
+  expect(await scalar("SELECT has_column_privilege('authenticated','public.public_bookings','customer_name','SELECT')")).toBe(true);
+  expect(await scalar("SELECT has_column_privilege('authenticated','public.public_bookings','confirmation_token','SELECT')")).toBe(false);
+  expect(await scalar("SELECT has_function_privilege('service_role','public.add_payment_to_order(uuid,text,numeric,numeric,text)','EXECUTE')")).toBe(false);
+ });
+ it('lets only the verified server writer mark responses as assistant history', async () => {
+  expect(await scalar("SELECT has_function_privilege('authenticated','public.save_ai_assistant_message(uuid,uuid,uuid,text,integer)','EXECUTE')")).toBe(false);
+  expect(await scalar("SELECT has_column_privilege('authenticated','public.ai_messages','assistant_verified_at','INSERT')")).toBe(false);
+  const conversation = await scalar("INSERT INTO ai_conversations(organization_id,user_id) VALUES($1,$2) RETURNING id", [org, owner]);
+  await asRole('authenticated', owner, async () => {
+    await db.query("INSERT INTO ai_messages(organization_id,conversation_id,role,content) VALUES($1,$2,'user','Olá')", [org, conversation]);
+  });
+  await db.query("SELECT save_ai_assistant_message($1,$2,$3,'Olá. Como posso ajudar?',1)", [org, owner, conversation]);
+  expect(await scalar("SELECT count(*)::int FROM ai_messages WHERE conversation_id=$1 AND role='assistant' AND assistant_verified_at IS NOT NULL", [conversation])).toBe(1);
+ });
+ it('credits completed bookings once and keeps completing appointments after the service allowance', async () => {
+  const customer = await scalar("INSERT INTO customers(organization_id,name) VALUES($1,'Cliente da franquia') RETURNING id", [org]);
+  const plan = await scalar("INSERT INTO subscription_plans(organization_id,name,slug,price,max_services_per_month) VALUES($1,'Franquia QA','franquia-qa',60,1) RETURNING id", [org]);
+  const subscription = await scalar("INSERT INTO client_subscriptions(organization_id,customer_profile_id,subscription_plan_id,current_period_start,current_period_end) VALUES($1,$2,$3,'2030-01-01','2030-03-31') RETURNING id", [org, customer, plan]);
+  for (const date of ['2030-01-05', '2030-01-10', '2030-02-05']) {
+    const event = await scalar("INSERT INTO calendar_events(organization_id,title,start_at,end_at,customer_id,status,created_by) VALUES($1,'Agendamento de franquia',($4::date+time '10:00') AT TIME ZONE 'America/Sao_Paulo',($4::date+time '10:30') AT TIME ZONE 'America/Sao_Paulo',$2,'confirmed',$3) RETURNING id", [org, customer, owner, date]);
+    await db.query("UPDATE calendar_events SET status='completed' WHERE id=$1", [event]);
+  }
+  expect(await scalar("SELECT services_used_this_period FROM client_subscriptions WHERE id=$1", [subscription])).toBe(2);
+  expect(await scalar("SELECT count(*)::int FROM subscription_service_usage WHERE client_subscription_id=$1", [subscription])).toBe(2);
+  expect(await scalar("SELECT count(*)::int FROM calendar_events WHERE customer_id=$1 AND status='completed'", [customer])).toBe(3);
+ });
  it('allows members to read plan features without order-edit permission and rejects foreign tenants',async()=>{
   await db.query("INSERT INTO membership_permissions(organization_id,membership_id,permission_id,effect,created_by) SELECT $1,$2,id,'deny',$3 FROM permissions WHERE permission_key='orders.edit'",[org,barber,owner]);
   try{await asRole('authenticated',employee,async()=>{

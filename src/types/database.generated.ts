@@ -94,6 +94,7 @@ export type Database = { public: {
         "content": string;
         "message_metadata": Json | null;
         "created_at": string;
+        "assistant_verified_at": string | null;
       };
       Insert: {
         "id"?: string;
@@ -103,6 +104,7 @@ export type Database = { public: {
         "content": string;
         "message_metadata"?: Json | null;
         "created_at"?: string;
+        "assistant_verified_at"?: string | null;
       };
       Update: {
         "id"?: string;
@@ -112,6 +114,7 @@ export type Database = { public: {
         "content"?: string;
         "message_metadata"?: Json | null;
         "created_at"?: string;
+        "assistant_verified_at"?: string | null;
       };
       Relationships: [
         { foreignKeyName: "ai_messages_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] },
@@ -3866,6 +3869,8 @@ export type Database = { public: {
         "received_at": string | null;
         "created_at": string;
         "updated_at": string;
+        "creation_request_id": string | null;
+        "creation_request_hash": string | null;
       };
       Insert: {
         "id"?: string;
@@ -3890,6 +3895,8 @@ export type Database = { public: {
         "received_at"?: string | null;
         "created_at"?: string;
         "updated_at"?: string;
+        "creation_request_id"?: string | null;
+        "creation_request_hash"?: string | null;
       };
       Update: {
         "id"?: string;
@@ -3914,6 +3921,8 @@ export type Database = { public: {
         "received_at"?: string | null;
         "created_at"?: string;
         "updated_at"?: string;
+        "creation_request_id"?: string | null;
+        "creation_request_hash"?: string | null;
       };
       Relationships: [
         { foreignKeyName: "purchase_orders_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] },
@@ -4993,6 +5002,8 @@ export type Database = { public: {
         "period_start": string;
         "period_end": string;
         "created_at": string;
+        "duplicate_event": boolean;
+        "benefit_month": string;
       };
       Insert: {
         "id"?: string;
@@ -5005,6 +5016,8 @@ export type Database = { public: {
         "period_start": string;
         "period_end": string;
         "created_at"?: string;
+        "duplicate_event"?: boolean;
+        "benefit_month": string;
       };
       Update: {
         "id"?: string;
@@ -5017,11 +5030,13 @@ export type Database = { public: {
         "period_start"?: string;
         "period_end"?: string;
         "created_at"?: string;
+        "duplicate_event"?: boolean;
+        "benefit_month"?: string;
       };
       Relationships: [
         { foreignKeyName: "subscription_service_usage_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] },
         { foreignKeyName: "subscription_service_usage_client_subscription_id_fkey"; columns: ["client_subscription_id"]; isOneToOne: false; referencedRelation: "client_subscriptions"; referencedColumns: ["id"] },
-        { foreignKeyName: "subscription_service_usage_calendar_event_id_fkey"; columns: ["calendar_event_id"]; isOneToOne: false; referencedRelation: "calendar_events"; referencedColumns: ["id"] },
+        { foreignKeyName: "subscription_service_usage_calendar_event_id_fkey"; columns: ["calendar_event_id"]; isOneToOne: true; referencedRelation: "calendar_events"; referencedColumns: ["id"] },
         { foreignKeyName: "subscription_service_usage_barber_service_id_fkey"; columns: ["barber_service_id"]; isOneToOne: false; referencedRelation: "barber_services"; referencedColumns: ["id"] }
       ];
     };
@@ -6027,6 +6042,7 @@ export type Database = { public: {
     "create_public_booking_atomic": { Args: { "p_org_id": string | null; "p_service_id": string | null; "p_barber_id": string | null; "p_scheduled_at": string | null; "p_name": string | null; "p_phone": string | null; "p_email"?: string | null; "p_notes"?: string | null }; Returns: Json };
     "create_public_booking_with_whatsapp_consent": { Args: { "p_org_id": string | null; "p_service_id": string | null; "p_barber_id": string | null; "p_scheduled_at": string | null; "p_name": string | null; "p_phone": string | null; "p_email": string | null; "p_notes": string | null; "p_whatsapp_opt_in": boolean | null }; Returns: Json };
     "create_public_calendar_event": { Args: { "p_organization_id": string | null; "p_title": string | null; "p_description": string | null; "p_start_at": string | null; "p_end_at": string | null; "p_barber_service_id": string | null; "p_assigned_barber_id": string | null; "p_total_price": number | null; "p_status": string | null; "p_notes": string | null; "p_created_by": string | null }; Returns: string };
+    "create_purchase_order_atomic": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_request_id": string | null; "p_document": Json | null }; Returns: Json };
     "create_purchase_receipt_atomic": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_request_id": string | null; "p_order_id": string | null; "p_warehouse_id": string | null; "p_received_at": string | null; "p_items": Json | null; "p_notes"?: string | null }; Returns: Json };
     "current_subscription_plan": { Args: { "p_org_id": string | null }; Returns: string };
     "effective_organization_entitlement": { Args: { "p_org_id": string | null; "p_feature_key": string | null }; Returns: ({ "is_enabled": boolean; "limit_value": number; "limit_unit": string })[] };
@@ -6087,6 +6103,7 @@ export type Database = { public: {
     "guard_active_ledger_account": { Args: Record<PropertyKey, never>; Returns: unknown };
     "handle_new_user": { Args: Record<PropertyKey, never>; Returns: unknown };
     "has_permission": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_permission_key": string | null }; Returns: boolean };
+    "hash_booking_confirmation_code": { Args: Record<PropertyKey, never>; Returns: unknown };
     "is_member_of": { Args: { "p_org_id": string | null }; Returns: boolean };
     "is_platform_admin": { Args: { "p_user_id": string | null }; Returns: boolean };
     "link_appointment_to_order": { Args: { "p_order_id": string | null; "p_appointment_id": string | null }; Returns: undefined };
@@ -6126,6 +6143,7 @@ export type Database = { public: {
     "resolve_approval": { Args: { "p_request_id": string | null }; Returns: undefined };
     "resolve_campaign_recipients": { Args: { "p_campaign_id": string | null }; Returns: number };
     "reverse_payment": { Args: { "p_org_id": string | null; "p_payment_id": string | null; "p_reason": string | null; "p_user_id": string | null }; Returns: string };
+    "save_ai_assistant_message": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_conversation_id": string | null; "p_content": string | null; "p_iterations": number | null }; Returns: undefined };
     "save_custom_role_permissions": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_role_id": string | null; "p_name": string | null; "p_description": string | null; "p_keys": (string)[] | null }; Returns: string };
     "save_sales_document": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_kind": string | null; "p_document_id": string | null; "p_document": Json | null }; Returns: string };
     "search_customer_records": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_search": string | null }; Returns: (Database["public"]["Tables"]["customers"]["Row"])[] };

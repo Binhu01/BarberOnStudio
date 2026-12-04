@@ -105,22 +105,23 @@ const supplierProductSchema = z.object({
 const purchaseOrderItemSchema = z.object({
   product_id: z.string().uuid("Produto inválido"),
   variant_id: z.string().uuid().optional().nullable(),
-  quantity: z.number().positive("Quantidade deve ser maior que zero"),
-  unit_price: z.number().min(0, "Preço não pode ser negativo"),
-  discount: z.number().min(0).default(0),
+  quantity: z.number().min(0.0001).max(100000, "Quantidade máxima por item: 100.000"),
+  unit_price: z.number().min(0, "Preço não pode ser negativo").max(1000000),
+  discount: z.number().min(0).max(1000000).default(0),
   notes: z.string().max(500).optional().nullable(),
 });
 
 const createPurchaseOrderSchema = z.object({
+  request_id: z.uuid(),
   supplier_id: z.string().uuid("Fornecedor inválido"),
-  issue_date: z.string().min(1, "Data de emissão é obrigatória"),
-  expected_delivery_date: z.string().optional().nullable(),
+  issue_date: z.iso.date("Informe a data de emissão"),
+  expected_delivery_date: z.iso.date().optional().nullable(),
   destination_warehouse_id: z.string().uuid().optional().nullable(),
   notes: z.string().max(2000).optional().nullable(),
   commercial_terms: z.string().max(2000).optional().nullable(),
-  freight_amount: z.number().min(0).default(0),
-  additional_costs: z.number().min(0).default(0),
-  items: z.array(purchaseOrderItemSchema).min(1, "Adicione pelo menos um item"),
+  freight_amount: z.number().min(0).max(1000000).default(0),
+  additional_costs: z.number().min(0).max(1000000).default(0),
+  items: z.array(purchaseOrderItemSchema).min(1, "Adicione pelo menos um item").max(200, "Limite de 200 itens por ordem"),
 });
 
 const confirmReceiptSchema = z.object({
@@ -536,95 +537,22 @@ export async function getPurchaseOrderById(id: string): Promise<PurchaseOrderWit
 
 export async function createPurchaseOrder(input: unknown) {
   await requireActionPermission("purchases.manage");
-  const parsed = createPurchaseOrderSchema.parse(input);
+  const parsed = createPurchaseOrderSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Ordem de compra inválida." };
+  const { request_id, ...document } = parsed.data;
   const { supabase, userId, orgId } = await getCtx();
-
-  // Get next purchase number atomically
-  const { data: numResult, error: numError } = await tenantRpc("next_purchase_number", {
+  const { data, error } = await supabase.rpc("create_purchase_order_atomic", {
     p_org_id: orgId,
+    p_user_id: userId,
+    p_request_id: request_id,
+    p_document: databaseJson(document),
   });
-  if (numError) throw numError;
+  if (error?.code === "22023") return { error: error.message };
+  if (error) throw new Error("Não foi possível criar a ordem de compra.", { cause: error });
 
-  // Fetch product snapshots
-  const productIds = [...new Set(parsed.items.map((i) => i.product_id))];
-  const { data: products } = await queryAll(
-    supabase
-      .from("products")
-      .select("id, name, sku, unit")
-      .in("id", productIds)
-      .eq("organization_id", orgId)
-      .order("id"),
-  );
-
-  const productMap = new Map((products ?? []).map((p) => [p.id, p]));
-
-  // Calculate totals
-  let subtotal = 0;
-  let discountTotal = 0;
-  const itemsWithSnapshots = parsed.items.map((item) => {
-    const prod = productMap.get(item.product_id);
-    const lineDiscount = item.discount ?? 0;
-    const lineTotal = item.quantity * item.unit_price - lineDiscount;
-    subtotal += item.quantity * item.unit_price;
-    discountTotal += lineDiscount;
-
-    return {
-      ...item,
-      organization_id: orgId,
-      product_name_snapshot: prod?.name ?? "Produto desconhecido",
-      sku_snapshot: prod?.sku ?? null,
-      unit_snapshot: prod?.unit ?? "un",
-      discount: lineDiscount,
-      line_total: Math.max(0, lineTotal),
-    };
-  });
-
-  const totalAmount = subtotal - discountTotal + parsed.freight_amount + parsed.additional_costs;
-
-  // Insert PO header
-  const { data: po, error: poError } = await supabase
-    .from("purchase_orders")
-    .insert({
-      organization_id: orgId,
-      purchase_number: numResult,
-      supplier_id: parsed.supplier_id,
-      issue_date: parsed.issue_date,
-      expected_delivery_date: parsed.expected_delivery_date ?? null,
-      destination_warehouse_id: parsed.destination_warehouse_id ?? null,
-      subtotal,
-      discount_total: discountTotal,
-      freight_amount: parsed.freight_amount,
-      additional_costs: parsed.additional_costs,
-      total_amount: totalAmount,
-      notes: parsed.notes ?? null,
-      commercial_terms: parsed.commercial_terms ?? null,
-      created_by: userId,
-      status: "draft",
-    })
-    .select("id")
-    .single();
-  if (poError) throw poError;
-
-  // Insert items
-  const { error: itemsError } = await supabase.from("purchase_order_items").insert(
-    itemsWithSnapshots.map(({ quantity, ...item }) => ({
-      ...item,
-      purchase_order_id: po.id,
-      quantity_ordered: quantity,
-    })),
-  );
-  if (itemsError) throw itemsError;
-
-  await tenantRpc("log_audit", {
-    p_org_id: orgId,
-    p_actor: userId,
-    p_action: "purchase_order_created",
-    p_module: "purchases",
-    p_resource_type: "purchase_order",
-    p_resource_id: po.id,
-  });
+  const result = z.object({ id: z.uuid(), purchase_number: z.string() }).parse(data);
   reval();
-  return { success: true, id: po.id, purchase_number: numResult };
+  return { success: true, ...result };
 }
 
 export async function approvePurchaseOrder(id: string) {

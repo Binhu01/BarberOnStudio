@@ -393,64 +393,6 @@ export async function getComandaStats(): Promise<ComandaStats> {
 }
 
 // -----------------------------------------------------------------------------
-// HELPER — Recalcular totais do pedido
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// PAYMENTS — Adicionar pagamento combinado à comanda via RPC
-// -----------------------------------------------------------------------------
-export async function addOrderPayment(input: {
-  order_id: string;
-  payment_method: "cash" | "pix" | "debit" | "credit" | "other";
-  amount: number;
-  change_amount?: number;
-  reference?: string | null;
-}): Promise<void> {
-  await requireActionPermission("orders.create");
-  const supabase = requireAdminClient();
-  const adminSupabase = requireAdminClient();
-  const org = await getOrg();
-  if (!org) throw new Error("Organização ou configuração indisponível");
-
-  // Verificar se a comanda existe e pertence à org
-  const { data: order } = await adminSupabase
-    .from("orders")
-    .select("id, status")
-    .eq("id", input.order_id)
-    .eq("organization_id", org.id)
-    .single();
-
-  if (!order) throw new Error("Comanda não encontrada");
-  if (order.status === "cancelled")
-    throw new Error("Não é possível adicionar pagamento a comanda cancelada");
-
-  const { error } = await tenantRpc("add_payment_to_order", {
-    p_order_id: input.order_id,
-    p_payment_method: input.payment_method,
-    p_amount: input.amount,
-    p_change_amount: input.change_amount ?? 0,
-    p_reference: input.reference ?? null,
-  });
-
-  if (error) {
-    // Fallback: inserir diretamente se RPC não existir
-    if (error.message?.includes("does not exist")) {
-      const { error: insertError } = await supabase.from("order_payments").insert({
-        organization_id: org.id,
-        order_id: input.order_id,
-        payment_method: input.payment_method,
-        amount: input.amount,
-        change_amount: input.change_amount ?? 0,
-        reference: input.reference ?? null,
-      });
-      if (insertError) throw insertError;
-    } else {
-      throw new Error(error.message);
-    }
-  }
-}
-
-// -----------------------------------------------------------------------------
 // PAYMENTS — Listar pagamentos de uma comanda
 // -----------------------------------------------------------------------------
 export async function getOrderPayments(orderId: string): Promise<

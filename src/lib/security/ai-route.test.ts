@@ -17,6 +17,15 @@ const mock = vi.hoisted(() => ({
   inserts: [] as Record<string, unknown>[],
   history: [] as { role: string; content: unknown }[],
 }));
+vi.mock("@/lib/supabase/admin", () => ({
+  requireAdminClient: () => ({
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      expect(name).toBe("save_ai_assistant_message");
+      mock.inserts.push(args);
+      return { error: mock.saveError ? new Error("db failed") : null };
+    },
+  }),
+}));
 vi.mock("@/lib/permissions", () => ({
   checkPermission: async (key: string) => mock.allowed && (key !== "ai.manage" || mock.manage),
 }));
@@ -28,7 +37,7 @@ vi.mock("@/lib/supabase/server", () => ({
     auth: { getUser: async () => ({ data: { user: { id: "local-user" } } }) },
     rpc: async () => ({ data: true, error: null }),
     from: (table: string) => {
-      let excluded: unknown, insert: Record<string, unknown> | undefined;
+      let excluded: unknown;
       const query = {
         select() {
           return this;
@@ -44,19 +53,14 @@ vi.mock("@/lib/supabase/server", () => ({
         lte() {
           return this;
         },
+        is() {
+          return this;
+        },
         order(...args: unknown[]) {
           mock.order(...args);
           return this;
         },
         limit() {
-          return this;
-        },
-        insert(value: Record<string, unknown>) {
-          insert = value;
-          mock.inserts.push(value);
-          return this;
-        },
-        update() {
           return this;
         },
         single: async () => ({
@@ -73,16 +77,15 @@ vi.mock("@/lib/supabase/server", () => ({
         }),
         then(resolve: (value: unknown) => unknown) {
           return Promise.resolve(
-            insert
-              ? { data: null, error: mock.saveError ? new Error("db failed") : null }
-              : {
+            {
                   data: [
                     {
                       id: "10000000-0000-4000-8000-000000000002",
                       role: "user",
                       content: "Local test",
                     },
-                    { id: "older-assistant", role: "assistant", content: "Older response" },
+                    { id: "older-assistant", role: "assistant", content: "Older response", assistant_verified_at: "2026-12-01T11:00:00Z" },
+                    { id: "unknown-assistant", role: "assistant", content: "Previous unverified response", assistant_verified_at: null },
                     { id: "older-user", role: "user", content: "Older question" },
                   ].filter((row) => row.id !== excluded),
                   error: null,
@@ -162,14 +165,14 @@ it("uses recent chronological history, includes the current message once and sav
   ]);
   expect(mock.order).toHaveBeenCalledWith("created_at", { ascending: false });
   expect(mock.inserts).toHaveLength(1);
-  expect(mock.inserts[0]).toMatchObject({ role: "assistant", content: "Resposta local" });
+  expect(mock.inserts[0]).toMatchObject({ p_org_id: "local-org", p_user_id: "local-user", p_conversation_id: conversation, p_content: "Resposta local" });
 });
 it("reports persistence failure instead of claiming that the answer completed", async () => {
   mock.found = true;
   mock.saveError = true;
   const response = await POST(request(input));
   const body = await response.text();
-  expect(body).toContain("Não foi possível salvar");
+  expect(body).toContain("Não foi possível concluir a resposta da IA.");
   expect(body).not.toContain('"type":"done"');
 });
 it("pairs a tool call and its data using the provider protocol", async () => {

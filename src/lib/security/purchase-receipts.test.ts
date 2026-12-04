@@ -31,6 +31,24 @@ beforeAll(async () => {
 }, 60000);
 afterAll(async () => { await db?.close(); });
 
+it("saves purchase lines and totals together and reuses the result when a request is retried", async () => {
+  const request = crypto.randomUUID();
+  const item = { product_id: product, quantity: 2.125, unit_price: 10.01, discount: 1.27 };
+  const document = { supplier_id: supplier, issue_date: "2030-01-01", freight_amount: 4.25, total_amount: 1, items: [item] };
+  const create = (data: unknown, id: string) => scalar("SELECT create_purchase_order_atomic($1,$2,$3,$4)", [org, actor, id, data]);
+
+  const order = await create(document, request) as { id: string; purchase_number: string };
+  expect(await create(document, request)).toEqual(order);
+  expect(await scalar("SELECT total_amount::text FROM purchase_orders WHERE id=$1", [order.id])).toBe("24.25");
+  expect(await scalar("SELECT line_total::text FROM purchase_order_items WHERE purchase_order_id=$1", [order.id])).toBe("20.00");
+  expect(await scalar("SELECT has_table_privilege('authenticated','public.purchase_orders','INSERT')")).toBe(false);
+
+  const invalidRequest = crypto.randomUUID();
+  await expect(create({ ...document, items: [item, { ...item, discount: 30 }] }, invalidRequest)).rejects.toThrow("O desconto não pode exceder");
+  expect(await scalar("SELECT count(*)::int FROM purchase_orders WHERE creation_request_id=$1", [invalidRequest])).toBe(0);
+  await expect(create({ ...document, items: [{ ...item, quantity: 100001 }] }, invalidRequest)).rejects.toThrow("Quantidade");
+});
+
 it("creates receipt lines with real product IDs and applies stock only once per request", async () => {
   const { order, item } = await purchase(), request = crypto.randomUUID();
   const first = await receive(order, quantities(item, 2, 1), request);

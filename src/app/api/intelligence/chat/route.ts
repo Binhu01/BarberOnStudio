@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { streamChatCompletion, isAiConfigured, type ChatMessage } from "@/lib/ai/provider";
 import { AI_TOOLS, executeAiTool } from "@/lib/ai/tools";
 import { reserveAiRequest } from "@/lib/ai/quota";
+import { requireAdminClient } from "@/lib/supabase/admin";
 
 export const maxDuration = 60;
 const chatInput = z.object({
@@ -59,6 +60,7 @@ export async function POST(request: NextRequest) {
       .eq("id", conversation_id)
       .eq("user_id", user.id)
       .eq("organization_id", active.org.id)
+      .is("archived_at", null)
       .single();
 
     if (convError || !conv) {
@@ -90,7 +92,7 @@ export async function POST(request: NextRequest) {
     // 6. Load conversation history
     const { data: messages, error: historyError } = await supabase
       .from("ai_messages")
-      .select("role, content")
+      .select("role, content, assistant_verified_at")
       .eq("conversation_id", conversation_id)
       .eq("organization_id", orgId)
       .neq("id", user_message_id)
@@ -102,11 +104,13 @@ export async function POST(request: NextRequest) {
     if (historyError) throw new Error("Não foi possível carregar o histórico da conversa");
     const history: ChatMessage[] = [...(messages ?? [])]
       .reverse()
-      .filter((m: Record<string, unknown>) => m.role === "user" || m.role === "assistant")
-      .map((m: Record<string, unknown>) => ({
-        role: m.role as "user" | "assistant",
-        content: m.content as string,
-      }));
+      .flatMap((message): ChatMessage[] => {
+        if (message.role === "user") return [{ role: "user", content: message.content }];
+        if (message.role === "assistant" && message.assistant_verified_at) {
+          return [{ role: "assistant", content: message.content }];
+        }
+        return [];
+      });
 
     history.push({ role: "user", content: message });
 
@@ -187,19 +191,14 @@ export async function POST(request: NextRequest) {
 
           // Save assistant message
           if (fullResponse.trim()) {
-            const { error: saveError } = await supabase.from("ai_messages").insert({
-              organization_id: orgId,
-              conversation_id,
-              role: "assistant",
-              content: fullResponse,
-              message_metadata: { iterations: iterationCount },
+            const { error: saveError } = await requireAdminClient().rpc("save_ai_assistant_message", {
+              p_org_id: orgId,
+              p_user_id: user.id,
+              p_conversation_id: conversation_id,
+              p_content: fullResponse,
+              p_iterations: iterationCount,
             });
             if (saveError) throw new Error("Não foi possível salvar a resposta da IA");
-
-            await supabase
-              .from("ai_conversations")
-              .update({ updated_at: new Date().toISOString() })
-              .eq("id", conversation_id);
           }
 
           // Record chat usage
@@ -214,9 +213,8 @@ export async function POST(request: NextRequest) {
           sendEvent({ type: "done" });
           controller.enqueue(encoder.encode("data: [DONE]\n\n"));
           controller.close();
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : "Erro interno";
-          sendEvent({ type: "error", error: msg });
+        } catch {
+          sendEvent({ type: "error", error: "Não foi possível concluir a resposta da IA." });
           controller.close();
         }
       },
@@ -229,8 +227,7 @@ export async function POST(request: NextRequest) {
         Connection: "keep-alive",
       },
     });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Erro interno do servidor";
-    return NextResponse.json({ error: msg }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Não foi possível iniciar a conversa." }, { status: 500 });
   }
 }

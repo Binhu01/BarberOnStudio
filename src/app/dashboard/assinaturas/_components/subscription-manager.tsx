@@ -498,8 +498,7 @@ export function SubscriptionManager({ plans, subscriptions, initialPlanId, initi
                         </td>
                         <td className="px-4 py-3">
                           <p className="text-barber-light">
-                            {sub.services_used_this_period}
-                            {sub.plan_max_services ? `/${sub.plan_max_services}` : "/∞"}
+                            {sub.services_used_this_period} no ciclo
                           </p>
                         </td>
                         <td className="px-4 py-3">

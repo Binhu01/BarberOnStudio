@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import { getErrorMessage } from "@/lib/error-message";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Save, X, Plus, Trash2 } from "lucide-react";
 import type { Supplier } from "@/types/purchases";
@@ -38,6 +38,7 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const requestId = useRef<string | null>(null);
 
   const [supplierId, setSupplierId] = useState(preselectedSupplierId ?? "");
   const [issueDate, setIssueDate] = useState(new Date().toISOString().slice(0, 10));
@@ -81,17 +82,16 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
       return;
     }
 
-    const validItems = items.filter(
-      (item) => item.product_id && item.quantity > 0 && item.unit_price >= 0,
-    );
-    if (validItems.length === 0) {
-      setError("Adicione pelo menos um item com produto, quantidade e preço.");
+    if (items.some((item) => !item.product_id || item.quantity < 0.0001 || item.quantity > 100000 || item.unit_price < 0)) {
+      setError("Confira o produto, o preço e a quantidade de cada item. O máximo por item é 100.000.");
       return;
     }
 
+    const submissionId = requestId.current ??= crypto.randomUUID();
     startTransition(async () => {
       try {
-        await createPurchaseOrder({
+        const result = await createPurchaseOrder({
+          request_id: submissionId,
           supplier_id: supplierId,
           issue_date: issueDate,
           expected_delivery_date: expectedDelivery || undefined,
@@ -100,7 +100,7 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
           commercial_terms: commercialTerms || undefined,
           freight_amount: freightAmount > 0 ? freightAmount : undefined,
           additional_costs: additionalCosts > 0 ? additionalCosts : undefined,
-          items: validItems.map((item) => ({
+          items: items.map((item) => ({
             product_id: item.product_id,
             variant_id: item.variant_id || undefined,
             quantity: item.quantity,
@@ -109,6 +109,10 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
             notes: item.notes || undefined,
           })),
         });
+        if (result.error) {
+          setError(result.error);
+          return;
+        }
         router.push("/dashboard/compras/ordens");
         router.refresh();
       } catch (err) {
@@ -215,6 +219,7 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
           <button
             type="button"
             onClick={addItem}
+            disabled={items.length >= 200}
             className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium text-barber-blue hover:bg-barber-blue/10"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -247,8 +252,9 @@ export function PurchaseOrderForm({ suppliers, preselectedSupplierId }: Purchase
                     </label>
                     <input
                       type="number"
-                      min="0.01"
-                      step="any"
+                      min="0.0001"
+                      max="100000"
+                      step="0.0001"
                       value={item.quantity || ""}
                       onChange={(e) =>
                         updateItem(index, "quantity", parseFloat(e.target.value) || 0)

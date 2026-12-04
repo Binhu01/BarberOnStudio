@@ -4,10 +4,9 @@ import { publicBookingDatabaseMessage, publicBookingResult, publicBookingValidat
 import { firstRelation } from "@/lib/relations";
 import { getPublishedBarbers } from "@/lib/public-barbers";
 
-import { requirePermission } from "@/lib/permissions";
 import { requireAdminClient } from "@/lib/supabase/admin";
 import { createPublicBookingSchema } from "./schemas";
-import type { PublicBooking, AvailableSlot, BarbershopSettings } from "@/types/booking";
+import type { AvailableSlot, BarbershopSettings } from "@/types/booking";
 
 // =============================================================================
 // PUBLIC BOOKING ACTIONS — NO AUTH REQUIRED
@@ -153,84 +152,4 @@ export async function createPublicBooking(
   if (error) return { error: publicBookingDatabaseMessage(error) };
   const booking = publicBookingResult.parse(data);
   return { booking_id: booking.booking_id, confirmation_token: booking.confirmation_token };
-}
-
-/**
- * Confirma um agendamento via token (link do WhatsApp/e-mail)
- */
-export async function confirmPublicBooking(
-  token: string,
-): Promise<{ success: boolean; message: string }> {
-  const { data, error } = await requireAdminClient().rpc("change_public_booking_by_token", {
-    p_token: token,
-    p_cancel: false,
-  });
-  if (error) throw error;
-  return {
-    success: !!data,
-    message: data ? "Agendamento confirmado" : "Token inválido ou expirado",
-  };
-}
-
-/**
- * Cancela um agendamento via token
- */
-export async function cancelPublicBooking(
-  token: string,
-): Promise<{ success: boolean; message: string }> {
-  const { data, error } = await requireAdminClient().rpc("change_public_booking_by_token", {
-    p_token: token,
-    p_cancel: true,
-  });
-  if (error) throw error;
-  return {
-    success: !!data,
-    message: data ? "Agendamento cancelado" : "Token inválido ou expirado",
-  };
-}
-
-/**
- * Lista bookings públicos para o dashboard (requer auth)
- */
-export async function getPublicBookings(filters?: {
-  status?: string;
-  date_from?: string;
-  date_to?: string;
-}): Promise<PublicBooking[]> {
-  await requirePermission("appointments.view");
-  const supabase = requireAdminClient();
-  const result = await (await import("@/lib/organizations")).getOrgFromHeader();
-  if (!result) return [];
-  const org = result.org;
-
-  let query = supabase
-    .from("public_bookings")
-    .select(
-      `
-      *,
-      service:barber_service_id(name),
-      barber:assigned_barber_id(user_id(full_name))
-    `,
-    )
-    .eq("organization_id", org.id)
-    .order("scheduled_at", { ascending: false });
-
-  if (filters?.status && filters.status !== "all") {
-    query = query.filter("status", "eq", filters.status);
-  }
-  if (filters?.date_from) {
-    query = query.gte("scheduled_at", filters.date_from);
-  }
-  if (filters?.date_to) {
-    query = query.lte("scheduled_at", filters.date_to);
-  }
-
-  const { data, error } = await queryAll(query.order("id"));
-  if (error) throw error;
-
-  return (data ?? []).map((row) => ({
-    ...row,
-    service_name: row.service?.name ?? null,
-    barber_name: row.barber?.user_id?.full_name ?? null,
-  })) as PublicBooking[];
 }

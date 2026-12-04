@@ -363,8 +363,7 @@ export function RecurrenceManager({ plans, subscriptions, customers, summary, in
                               : "—"}
                           </span>
                           <span>
-                            ✂️ {sub.services_used_this_period}
-                            {sub.plan_max_services ? `/${sub.plan_max_services}` : "/∞"} serviços
+                            ✂️ {sub.services_used_this_period} serviços no ciclo
                           </span>
                           {sub.auto_renew && <span>🔄 Auto-renovação</span>}
                         </div>
