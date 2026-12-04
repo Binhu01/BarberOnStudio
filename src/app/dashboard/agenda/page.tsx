@@ -92,20 +92,22 @@ export default async function AgendaPage() {
   await connection();
 
   const now = new Date();
-  const timeZone = await getOrganizationTimeZone();
-  const { start: startDate } = monthBounds(now, timeZone);
-  const firstDate = businessDate(now, timeZone).slice(0, 7) + "-01";
-  const afterPeriod = new Date(firstDate + "T12:00:00Z");
-  afterPeriod.setUTCMonth(afterPeriod.getUTCMonth() + 4);
-  const endDate = new Date(
-    Date.parse(dayStartISO(afterPeriod.toISOString().slice(0, 10), timeZone)) - 1,
-  ).toISOString();
+  const [period, stats] = await Promise.all([
+    getOrganizationTimeZone().then(async (timeZone) => {
+      const { start: startDate } = monthBounds(now, timeZone);
+      const firstDate = businessDate(now, timeZone).slice(0, 7) + "-01";
+      const afterPeriod = new Date(firstDate + "T12:00:00Z");
+      afterPeriod.setUTCMonth(afterPeriod.getUTCMonth() + 4);
+      const endDate = new Date(
+        Date.parse(dayStartISO(afterPeriod.toISOString().slice(0, 10), timeZone)) - 1,
+      ).toISOString();
 
-  // Buscar todos os agendamentos do período e filtrar fora os cancelados/concluídos/no_show
-  const [allAppointments, stats] = await Promise.all([
-    getAppointments({ startDate, endDate }),
+      const allAppointments = await getAppointments({ startDate, endDate });
+      return { timeZone, endDate, allAppointments };
+    }),
     getAppointmentStats().catch(() => null),
   ]);
+  const { timeZone, endDate, allAppointments } = period;
 
   // Filtrar fora agendamentos com status terminal (cancelado, concluído, não compareceu)
   const TERMINAL_STATUSES = new Set(["cancelled", "completed", "no_show"]);

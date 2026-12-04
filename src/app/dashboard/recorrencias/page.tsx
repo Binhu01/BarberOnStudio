@@ -20,16 +20,15 @@ export default async function RecorrenciasPage({ searchParams }: { searchParams:
   const params = await searchParams;
   const org = await requireOrganizationPermission("client_subscriptions.view");
   const db = requireAdminClient();
-  const { data: customers } = await queryAll(
-    db
-      .from("customers")
-      .select("id,full_name:name,phone")
-      .eq("organization_id", org.id)
-      .is("archived_at", null)
-      .order("name")
-      .order("id"),
-  );
-  const [plans, subscriptions, summary] = await Promise.all([
+  const [{ data: customers }, plans, subscriptions, summary] = await Promise.all([
+    queryAll(
+      db.from("customers")
+        .select("id,full_name:name,phone")
+        .eq("organization_id", org.id)
+        .is("archived_at", null)
+        .order("name")
+        .order("id"),
+    ),
     getSubscriptionPlans(),
     getClientSubscriptions(),
     getSubscriptionSummary(),

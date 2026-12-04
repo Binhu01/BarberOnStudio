@@ -29,10 +29,11 @@ vi.mock("@/lib/supabase/admin", () => {
     rpc: state.rpc,
     from(table: string) {
       const rows: Record<string, unknown> = {
-        organization_roles: { id: "owner-role" },
-        role_permissions: ["ai.view", "reports.view", "automations.manage", "integrations.manage", "customers.view"].map((key) => ({
-          granted: state.permission, permissions: { permission_key: key },
-        })),
+        organization_roles: {
+          role_permissions: ["ai.view", "reports.view", "automations.manage", "integrations.manage", "customers.view"].map((key) => ({
+            granted: state.permission, permissions: { permission_key: key },
+          })),
+        },
         membership_permissions: [],
         subscriptions: { plan_version_id: "plan" },
         plan_entitlements: [{ feature_key: "ai.assistant", is_enabled: true, limit_value: 50, limit_unit: "queries_day" }],

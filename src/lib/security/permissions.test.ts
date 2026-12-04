@@ -12,8 +12,7 @@ import { checkPermission } from '../permissions';
 
 beforeEach(() => {
   mock.results = {
-    organization_roles: { data: { id: 'role' }, error: null },
-    role_permissions: { data: [{ granted: true, permissions: { permission_key: 'payments.reverse' } }], error: null },
+    organization_roles: { data: { role_permissions: [{ granted: true, permissions: { permission_key: 'payments.reverse' } }] }, error: null },
     membership_permissions: { data: [], error: null },
   };
 });
@@ -21,11 +20,8 @@ it('fails closed when individual overrides cannot be loaded', async () => {
   mock.results.membership_permissions = { data: null, error: { message: 'timeout' } };
   await expect(checkPermission('payments.reverse')).rejects.toThrow('verificar as permissões');
 });
-it('fails closed when role lookup or role permissions fail', async () => {
+it('fails closed when the role and its permissions cannot be loaded', async () => {
   mock.results.organization_roles.error = { message: 'timeout' };
-  await expect(checkPermission('payments.reverse')).rejects.toThrow('verificar as permissões');
-  mock.results.organization_roles.error = null;
-  mock.results.role_permissions.error = { message: 'timeout' };
   await expect(checkPermission('payments.reverse')).rejects.toThrow('verificar as permissões');
 });
 it('applies an individual deny over a role grant, including array embeds', async () => {

@@ -194,33 +194,26 @@ export const getUserPermissions = cache(async (): Promise<EffectivePermissions> 
   // Instead, fetch all role_permissions and membership_permissions in one go.
   const membership = activeData.org.membership;
 
-  // Get role_id for the current user's role
-  const { data: role, error: roleError } = await permissionDb
-    .from("organization_roles")
-    .select("id")
-    .eq("organization_id", orgId)
-    .eq("name", membership.role)
-    .maybeSingle();
-
+  const [{ data: role, error: roleError }, memberResult] = await Promise.all([
+    permissionDb
+      .from("organization_roles")
+      .select("role_permissions(granted, permissions!inner(permission_key))")
+      .eq("organization_id", orgId)
+      .eq("name", membership.role)
+      .eq("role_permissions.organization_id", orgId)
+      .maybeSingle(),
+    permissionDb
+      .from("membership_permissions")
+      .select("effect, permissions!inner(permission_key)")
+      .eq("organization_id", orgId)
+      .eq("membership_id", membership.id),
+  ]);
   if (roleError) throw new Error("Não foi possível verificar as permissões");
   if (!role) return {};
-
-  const [roleResult, memberResult] = await Promise.all([permissionDb
-    .from("role_permissions")
-    .select("permission_id, granted, permissions!inner(permission_key)")
-    .eq("organization_id", orgId)
-    .eq("role_id", role.id),
-
-  permissionDb
-    .from("membership_permissions")
-    .select("permission_id, effect, permissions!inner(permission_key)")
-    .eq("organization_id", orgId)
-    .eq("membership_id", membership.id)]);
-  const { data: rolePerms, error: rolePermissionsError } = roleResult;
   const { data: memberPerms, error: memberPermissionsError } = memberResult;
 
   // A missing override result must never discard an explicit deny.
-  if (rolePermissionsError || memberPermissionsError) {
+  if (memberPermissionsError) {
     throw new Error("Não foi possível verificar as permissões");
   }
 
@@ -228,8 +221,8 @@ export const getUserPermissions = cache(async (): Promise<EffectivePermissions> 
   const perms: EffectivePermissions = {};
 
   // Start with role permissions
-  if (rolePerms) {
-    for (const rp of rolePerms) {
+  if (role.role_permissions) {
+    for (const rp of role.role_permissions) {
       const perm = firstRelation(
         rp.permissions as { permission_key: string } | { permission_key: string }[] | null,
       );

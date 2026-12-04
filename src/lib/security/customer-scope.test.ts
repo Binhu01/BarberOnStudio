@@ -67,12 +67,13 @@ vi.mock("@/lib/supabase/admin", () => {
           ].filter((row) =>
             Object.entries(filters).every(([key, value]) => row[key as keyof typeof row] === value),
           );
-        if (table === "organization_roles") return [{ id: "owner-role" }];
-        if (table === "role_permissions")
-          return ["view", "create", "edit", "delete"].map((action) => ({
-            granted: true,
-            permissions: { permission_key: "customers." + action },
-          }));
+        if (table === "organization_roles")
+          return [{
+            role_permissions: ["view", "create", "edit", "delete"].map((action) => ({
+              granted: true,
+              permissions: { permission_key: "customers." + action },
+            })),
+          }];
         if (table === "membership_permissions") return [];
         if (table === "customers") {
           if (values) {

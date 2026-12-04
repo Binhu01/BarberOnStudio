@@ -18,15 +18,16 @@ export default async function ComandasPage({
 
   const params = await searchParams;
 
-  const canCreate = await checkPermission('orders.create');
-  const [comandas, stats, openSession, professionals] = await Promise.all([
+  const canCreatePromise = checkPermission("orders.create");
+  const [comandas, stats, openSession, professionals, canCreate] = await Promise.all([
     getComandas({
       status: params.status,
       barber_id: params.barber,
     }),
     getComandaStats(),
     getOpenCashSession(),
-    canCreate ? getComandaProfessionals() : Promise.resolve([]),
+    canCreatePromise.then((allowed) => allowed ? getComandaProfessionals() : []),
+    canCreatePromise,
   ]);
 
   const formatCurrency = (value: number) =>
