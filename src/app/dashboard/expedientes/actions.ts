@@ -19,6 +19,22 @@ async function getOrg() {
   return result.org;
 }
 
+async function getScheduleEmployee(
+  supabase: ReturnType<typeof requireAdminClient>,
+  organizationId: string,
+  membershipId: string,
+) {
+  const { data, error } = await supabase.from("memberships")
+    .select("id, profiles(full_name)")
+    .eq("id", membershipId)
+    .eq("organization_id", organizationId)
+    .eq("status", "active")
+    .eq("role", "EMPLOYEE")
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
 // -----------------------------------------------------------------------------
 // GET — Listar expedientes de um profissional
 // -----------------------------------------------------------------------------
@@ -29,15 +45,9 @@ export async function getBarberSchedules(membershipId: string): Promise<BarberSc
   const org = await getOrg();
   if (!org) throw new Error("Organização ou configuração indisponível");
 
-  // Buscar nome do membro
-  const { data: memberData } = await supabase
-    .from("memberships")
-    .select("profiles(full_name)")
-    .eq("id", membershipId)
-    .eq("organization_id", org.id)
-    .single();
-
-  const memberName = firstRelation(memberData?.profiles)?.full_name ?? "Profissional";
+  const employee = await getScheduleEmployee(supabase, org.id, membershipId);
+  if (!employee) return [];
+  const memberName = firstRelation(employee.profiles)?.full_name ?? "Profissional";
 
   const { data } = await queryAll(
     supabase
@@ -79,6 +89,7 @@ export async function getAvailableBarbers(): Promise<
       )
       .eq("organization_id", org.id)
       .eq("status", "active")
+      .eq("role", "EMPLOYEE")
       .order("created_at", { ascending: true })
       .order("id"),
   );
@@ -100,6 +111,9 @@ export async function upsertBarberSchedule(input: UpsertBarberScheduleInput): Pr
   const org = await getOrg();
   if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
+  if (!await getScheduleEmployee(supabase, org.id, parsed.membership_id)) {
+    throw new Error("Selecione um funcionário ativo para configurar o expediente.");
+  }
 
   const { error } = await supabase.from("barber_schedules").upsert(
     {
@@ -148,6 +162,9 @@ export async function bulkUpsertBarberSchedules(
   const org = await getOrg();
   if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
+  if (!await getScheduleEmployee(supabase, org.id, parsed.membership_id)) {
+    throw new Error("Selecione um funcionário ativo para configurar o expediente.");
+  }
 
   // Filtrar apenas dias de trabalho válidos (end_time > start_time já validado pelo Zod)
   // Dias com is_working_day=false NÃO devem ser upsertados — são deletados separadamente
@@ -194,6 +211,9 @@ export async function deleteBarberSchedule(membershipId: string, dayOfWeek: numb
   const org = await getOrg();
   if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
+  if (!await getScheduleEmployee(supabase, org.id, membershipId)) {
+    throw new Error("Selecione um funcionário ativo para configurar o expediente.");
+  }
 
   const { error } = await supabase
     .from("barber_schedules")

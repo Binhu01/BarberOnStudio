@@ -18,6 +18,7 @@ export default async function ExpedientesPage({
   ]);
 
   const selectedBarber = barbers.find((b) => b.membership_id === selectedBarberId);
+  const configuredDays = schedules.filter((schedule) => schedule.is_working_day).length;
 
   return (
     <div className="space-y-6">
@@ -55,7 +56,7 @@ export default async function ExpedientesPage({
             <div>
               <p className="text-sm text-barber-muted">Configurado</p>
               <p className="text-xl font-bold text-barber-white">
-                {selectedBarberId ? "Sim" : "—"}
+                {selectedBarber ? (configuredDays > 0 ? "Sim" : "Não") : "—"}
               </p>
             </div>
           </div>
@@ -69,7 +70,7 @@ export default async function ExpedientesPage({
             <div>
               <p className="text-sm text-barber-muted">Dias Configurados</p>
               <p className="text-xl font-bold text-barber-white">
-                {schedules.filter((s) => s.is_working_day).length}/7
+                {configuredDays}/7
               </p>
             </div>
           </div>
@@ -107,7 +108,7 @@ export default async function ExpedientesPage({
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate">{barber.name}</p>
-                    <p className="text-xs opacity-60">{barber.role}</p>
+                    <p className="text-xs opacity-60">Funcionário</p>
                   </div>
                 </a>
               ))}
@@ -117,7 +118,7 @@ export default async function ExpedientesPage({
 
         {/* Main: Schedule Editor */}
         <div>
-          {!selectedBarberId ? (
+          {!selectedBarber ? (
             <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-barber-border bg-barber-graphite/50">
               <div className="text-center">
                 <Clock className="mx-auto mb-3 h-10 w-10 text-barber-muted opacity-50" />
@@ -128,8 +129,8 @@ export default async function ExpedientesPage({
             </div>
           ) : (
             <ScheduleManager
-              membershipId={selectedBarberId}
-              barberName={selectedBarber?.name ?? "Profissional"}
+              membershipId={selectedBarber.membership_id}
+              barberName={selectedBarber.name}
               initialSchedules={schedules}
             />
           )}

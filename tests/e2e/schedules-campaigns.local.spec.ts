@@ -33,8 +33,13 @@ test("bloqueios: rejeitar período invertido, criar e remover indisponibilidade"
 
 test("expedientes: editar semana, validar horários, marcar folga e persistir recarregamento", async ({ page, audit }) => {
   await audit.login();
+  const ownerMembership = await audit.query(`SELECT id FROM memberships WHERE organization_id=${q(audit.org)} AND user_id=${q(audit.owner)} AND role='OWNER'`);
+  const saveSchedule = page.getByRole("button", { name: "Salvar Expediente", exact: true });
+  await page.goto(`/dashboard/expedientes?barber=${ownerMembership}`);
+  await expect(page.getByRole("link", { name: /Administrador Local/ })).toHaveCount(0);
+  await expect(saveSchedule).toHaveCount(0);
   await page.goto(`/dashboard/expedientes?barber=${audit.barber}`);
-  await expect(page.getByRole("button", { name: "Salvar Expediente", exact: true })).toBeVisible();
+  await expect(saveSchedule).toBeVisible();
   const monday = page.getByLabel("Segunda-feira", { exact: true }).locator("../../..");
   await monday.locator('input[type="time"]').nth(0).fill("18:30");
   await page.getByRole("button", { name: "Salvar Expediente", exact: true }).click();
