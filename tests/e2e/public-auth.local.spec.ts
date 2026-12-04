@@ -97,8 +97,11 @@ test("agendamento público: conclui reserva pelo endereço da barbearia e persis
   await expect(slots.first()).toBeVisible();
   await slots.first().click();
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await page.getByPlaceholder("Seu nome", { exact: true }).fill("Cliente público " + audit.marker);
-  const booking = `organization_id=${q(audit.org)} AND customer_name=${q("Cliente público " + audit.marker)}`;
+  const customerName = "Cliente público " + audit.marker;
+  const customerEmail = `reserva-${audit.marker}@example.invalid`;
+  await page.getByPlaceholder("Seu nome", { exact: true }).fill(customerName);
+  await page.getByPlaceholder("seu@email.com").fill(customerEmail);
+  const booking = `organization_id=${q(audit.org)} AND customer_name=${q(customerName)}`;
   const phone = page.getByRole("textbox", { name: "Telefone / WhatsApp *", exact: true });
   const submit = page.getByRole("button", { name: /Confirmar Agendamento/i });
   await phone.fill("99999-9999");
@@ -115,14 +118,21 @@ test("agendamento público: conclui reserva pelo endereço da barbearia e persis
   expect(await audit.query(`SELECT customer_phone FROM public_bookings WHERE ${booking}`)).toBe("82999990002");
   const agendaId = await audit.query(`SELECT calendar_event_id FROM public_bookings WHERE ${booking}`);
   await audit.login();
-  await page.goto(`/dashboard/agenda/${agendaId}`);
+  await page.goto("/dashboard/agenda");
+  const appointment = page.locator(`a[href="/dashboard/agenda/${agendaId}"]`);
+  await expect(appointment.getByText(customerName, { exact: true })).toBeVisible();
+  await appointment.click();
+  const contact = page.getByRole("heading", { name: "Cliente", exact: true }).locator("..");
+  await expect(contact.getByText(customerName, { exact: true })).toBeVisible();
+  await expect(contact.getByText("82999990002", { exact: true })).toBeVisible();
+  await expect(contact.getByText(customerEmail, { exact: true })).toBeVisible();
   const revoke = page.getByRole("button", { name: "Desativar avisos desta reserva" });
   await expect(revoke).toBeVisible();
   await revoke.click();
   await expect.poll(() => audit.query(`SELECT whatsapp_notifications_opt_in FROM public_bookings WHERE ${booking}`)).toBe("f");
 });
 
-test("landing: conclui reserva pelo modal e registra o horário na agenda da barbearia", async ({ page, audit }) => {
+test("landing: conclui reserva pelo modal e registra o horário na agenda da barbearia", async ({ page, audit, baseURL }) => {
   const org = await audit.query("SELECT id FROM organizations WHERE slug='barber-on-local'");
   expect(org).toMatch(/^[a-f0-9-]{36}$/);
   const name = "Reserva landing QA " + audit.marker;
@@ -153,9 +163,19 @@ test("landing: conclui reserva pelo modal e registra o horário na agenda da bar
     await customer.fill(name);
     await submit.click();
     await expect(page.getByRole("heading", { name: "Agendamento Confirmado!" })).toBeVisible();
-    expect(await audit.query(`SELECT b.status||':'||e.origin||':'||e.total_price||':'||b.whatsapp_notifications_opt_in||':'||b.customer_phone FROM
+    expect(await audit.query(`SELECT b.status||':'||e.origin||':'||e.total_price||':'||b.whatsapp_notifications_opt_in||':'||b.customer_phone||':'||(e.customer_id IS NULL) FROM
       (SELECT * FROM public_bookings WHERE ${match}) b
-      JOIN calendar_events e ON e.id=b.calendar_event_id AND e.organization_id=b.organization_id`)).toBe("confirmed:landing_page:35.00:false:82999990264");
+      JOIN calendar_events e ON e.id=b.calendar_event_id AND e.organization_id=b.organization_id`)).toBe("confirmed:landing_page:35.00:false:82999990264:true");
+    const agendaId = await audit.query(`SELECT calendar_event_id FROM public_bookings WHERE ${match}`);
+    await audit.login();
+    await page.goto(`/dashboard/agenda/${agendaId}`);
+    await expect(page.getByText("82999990264", { exact: true })).toHaveCount(0);
+    await page.context().addCookies([{ name: "barber_active_org", value: org, url: baseURL!, sameSite: "Lax" }]);
+    await page.goto(`/dashboard/agenda/${agendaId}`);
+    const contact = page.getByRole("heading", { name: "Cliente", exact: true }).locator("..");
+    await expect(contact.getByText(name, { exact: true })).toBeVisible();
+    await expect(contact.getByText("82999990264", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Desativar avisos desta reserva" })).toHaveCount(0);
   } finally {
     await audit.query(`WITH removed AS (DELETE FROM public_bookings WHERE ${match} RETURNING calendar_event_id)
       DELETE FROM calendar_events WHERE organization_id=${q(org)} AND id IN (SELECT calendar_event_id FROM removed)`);

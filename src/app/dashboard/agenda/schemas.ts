@@ -67,6 +67,7 @@ export interface AppointmentWithDetails {
   customer_name: string | null;
   customer_phone: string | null;
   customer_email: string | null;
+  publicWhatsappOptIn: boolean;
   creator_name: string | null;
 }
 

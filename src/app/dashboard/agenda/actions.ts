@@ -75,20 +75,14 @@ export async function getAppointments(params?: {
 // ---------------------------------------------------------------------------
 // GET — Agendamento individual com detalhes
 // ---------------------------------------------------------------------------
-export async function getAppointmentById(eventId: string): Promise<(AppointmentWithDetails & { publicWhatsappOptIn?: boolean }) | null> {
+export async function getAppointmentById(eventId: string): Promise<AppointmentWithDetails | null> {
   await requireActionPermission("appointments.view");
   const db = requireAdminClient(),
     org = await getOrg();
   if (!org) throw new Error("Organização não encontrada");
   const { data, error } = await appointmentQuery(db, org.id).eq("id", eventId).maybeSingle();
   if (error) throw error;
-  if (!data) return null;
-  const appointment = toAppointment(data);
-  if (appointment.origin !== "landing_page") return appointment;
-  const booking = await db.from("public_bookings").select("whatsapp_notifications_opt_in")
-    .eq("organization_id", org.id).eq("calendar_event_id", eventId).eq("whatsapp_notifications_opt_in", true).limit(1).maybeSingle();
-  if (booking.error) throw booking.error;
-  return { ...appointment, publicWhatsappOptIn: booking.data?.whatsapp_notifications_opt_in === true };
+  return data ? toAppointment(data) : null;
 }
 
 export async function revokePublicBookingWhatsapp(eventId: string) {
@@ -266,13 +260,18 @@ function appointmentQuery(db: ReturnType<typeof requireAdminClient>, orgId: stri
     barber:memberships!calendar_events_assigned_barber_id_fkey(profiles:user_id(full_name,avatar_url)),
     service:barber_services!calendar_events_barber_service_id_fkey(name,duration_minutes),
     customer:customers!calendar_events_customer_id_fkey(name,full_name,phone,email),
+    public_booking:public_bookings!public_bookings_calendar_event_id_fkey(customer_name,customer_phone,customer_email,whatsapp_notifications_opt_in),
     creator:profiles!calendar_events_created_by_fkey(full_name)
   `,
     )
     .eq("organization_id", orgId)
     .eq("barber.organization_id", orgId)
     .eq("service.organization_id", orgId)
-    .eq("customer.organization_id", orgId);
+    .eq("customer.organization_id", orgId)
+    .eq("public_booking.organization_id", orgId)
+    .order("created_at", { referencedTable: "public_booking", ascending: false })
+    .order("id", { referencedTable: "public_booking", ascending: false })
+    .limit(1, { referencedTable: "public_booking" });
 }
 function toAppointment(
   row: QueryData<ReturnType<typeof appointmentQuery>>[number],
@@ -280,6 +279,7 @@ function toAppointment(
   const barber = firstRelation(firstRelation(row.barber)?.profiles),
     service = firstRelation(row.service),
     customer = firstRelation(row.customer);
+  const publicBooking = row.origin === "landing_page" ? firstRelation(row.public_booking) : null;
   return {
     event_id: row.id,
     title: row.title,
@@ -298,9 +298,10 @@ function toAppointment(
     barber_avatar: barber?.avatar_url ?? null,
     service_name: service?.name ?? null,
     service_duration: service?.duration_minutes ?? null,
-    customer_name: customer?.name ?? customer?.full_name ?? null,
-    customer_phone: customer?.phone ?? null,
-    customer_email: customer?.email ?? null,
+    customer_name: customer ? (customer.name ?? customer.full_name) : (publicBooking?.customer_name ?? null),
+    customer_phone: customer ? customer.phone : (publicBooking?.customer_phone ?? null),
+    customer_email: customer ? customer.email : (publicBooking?.customer_email ?? null),
+    publicWhatsappOptIn: publicBooking?.whatsapp_notifications_opt_in === true,
     creator_name: firstRelation(row.creator)?.full_name ?? null,
   };
 }

@@ -5,10 +5,11 @@ import { requireAdminClient } from "@/lib/supabase/admin";
 import { getUserIdFromHeader } from "@/lib/auth-user";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { User, Mail, Shield, LogOut } from "lucide-react";
 
 export default async function PerfilPage() {
-  const supabase = requireAdminClient();
+  await connection();
   let userId: string;
   try {
     userId = await getUserIdFromHeader();
@@ -16,6 +17,7 @@ export default async function PerfilPage() {
     redirect("/login");
   }
 
+  const supabase = requireAdminClient();
   const activeData = await getOrgFromHeader();
 
   // Get profile data
