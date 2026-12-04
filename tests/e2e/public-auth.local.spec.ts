@@ -99,9 +99,20 @@ test("agendamento público: conclui reserva pelo endereço da barbearia e persis
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await page.getByPlaceholder("Seu nome", { exact: true }).fill("Cliente público " + audit.marker);
   await page.getByPlaceholder("(11) 99999-9999", { exact: true }).fill("82999990002");
+  const consent = page.getByRole("checkbox", { name: /Aceito receber a confirmação/ });
+  await expect(consent).not.toBeChecked();
+  await consent.check();
   await page.getByRole("button", { name: /Confirmar Agendamento/i }).click();
   await expect(page.getByText(/Agendamento (realizado|confirmado|solicitado)/i).first()).toBeVisible();
-  expect(await audit.query(`SELECT count(*) FROM public_bookings WHERE organization_id=${q(audit.org)} AND customer_name=${q("Cliente público " + audit.marker)}`)).toBe("1");
+  const booking = `organization_id=${q(audit.org)} AND customer_name=${q("Cliente público " + audit.marker)}`;
+  expect(await audit.query(`SELECT whatsapp_notifications_opt_in FROM public_bookings WHERE ${booking}`)).toBe("t");
+  const agendaId = await audit.query(`SELECT calendar_event_id FROM public_bookings WHERE ${booking}`);
+  await audit.login();
+  await page.goto(`/dashboard/agenda/${agendaId}`);
+  const revoke = page.getByRole("button", { name: "Desativar avisos desta reserva" });
+  await expect(revoke).toBeVisible();
+  await revoke.click();
+  await expect.poll(() => audit.query(`SELECT whatsapp_notifications_opt_in FROM public_bookings WHERE ${booking}`)).toBe("f");
 });
 
 test("landing: conclui reserva pelo modal e registra o horário na agenda da barbearia", async ({ page, audit }) => {
@@ -124,9 +135,9 @@ test("landing: conclui reserva pelo modal e registra o horário na agenda da bar
     await dialog.getByPlaceholder("(82) 99999-9999").fill("82999990264");
     await dialog.getByRole("button", { name: "Agendar", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Agendamento Confirmado!" })).toBeVisible();
-    expect(await audit.query(`SELECT b.status||':'||e.origin||':'||e.total_price FROM
+    expect(await audit.query(`SELECT b.status||':'||e.origin||':'||e.total_price||':'||b.whatsapp_notifications_opt_in FROM
       (SELECT * FROM public_bookings WHERE ${match}) b
-      JOIN calendar_events e ON e.id=b.calendar_event_id AND e.organization_id=b.organization_id`)).toBe("confirmed:landing_page:35.00");
+      JOIN calendar_events e ON e.id=b.calendar_event_id AND e.organization_id=b.organization_id`)).toBe("confirmed:landing_page:35.00:false");
   } finally {
     await audit.query(`WITH removed AS (DELETE FROM public_bookings WHERE ${match} RETURNING calendar_event_id)
       DELETE FROM calendar_events WHERE organization_id=${q(org)} AND id IN (SELECT calendar_event_id FROM removed)`);
@@ -139,5 +150,33 @@ test("páginas públicas: slug inexistente, privacidade, termos e planos", async
   for (const route of ["/privacidade", "/termos", "/planos"]) {
     expect((await page.goto(route))?.status()).toBe(200);
     await expect(page.locator("h1")).toBeVisible();
+  }
+  await expect(page.getByRole("heading", { name: "Pro", exact: true })).toBeVisible();
+});
+
+test("monitoramento local verifica banco e autenticação com sessão anônima", async ({ page, audit }) => {
+  expect(audit.org).toBeTruthy();
+  const response = await page.request.get("/api/health");
+  expect(response.status()).toBe(200);
+  const { checks } = await response.json();
+  for (const service of [checks.database, checks.auth]) {
+    expect(["up", "slow"]).toContain(service.status);
+    expect(service).not.toHaveProperty("error");
+  }
+});
+
+test("catálogo público mostra a versão publicada de planos globais", async ({ page, audit }) => {
+  const visible = `Plano publicado ${audit.marker}`, hidden = `Plano privado ${audit.marker}`;
+  const current = await audit.query(`INSERT INTO subscription_plans(name,slug) VALUES(${q(visible)},${q("public-" + audit.marker)}) RETURNING id`);
+  try {
+    const privatePlan = await audit.query(`INSERT INTO subscription_plans(organization_id,name,slug,price) VALUES(${q(audit.org)},${q(hidden)},${q("private-" + audit.marker)},10) RETURNING id`);
+    await audit.query(`INSERT INTO subscription_plan_versions(plan_id,version,monthly_price,annual_price,published_at) VALUES(${q(current)},1,21.50,258,now()),(${q(current)},2,654.32,7851.84,now()+interval '1 day'),(${q(privatePlan)},1,199,2388,now())`);
+    expect((await page.goto("/planos"))?.status()).toBe(200);
+    await expect(page.getByRole("heading", { name: visible, exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: hidden, exact: true })).toHaveCount(0);
+    await expect(page.getByText(/21,50/).first()).toBeVisible();
+    await expect(page.getByText(/654,32/)).toHaveCount(0);
+  } finally {
+    await audit.query(`DELETE FROM subscription_plans WHERE id=${q(current)}`);
   }
 });

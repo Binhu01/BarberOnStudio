@@ -98,7 +98,7 @@ export default async function ProdutosPage({ searchParams }: PageProps) {
 
         <div className="rounded-xl border border-barber-border bg-barber-graphite p-5">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-barber-success/10 text-barber-success">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-barber-light/10 text-barber-light">
               <Package className="h-5 w-5" />
             </div>
             <div>

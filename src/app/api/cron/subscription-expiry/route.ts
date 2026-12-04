@@ -185,7 +185,7 @@ async function handleExpiryCheck(request: Request) {
       }
 
       // =========================================================================
-      // 2. NOTIFICAÇÃO AO CLIENTE (via notification_logs — WhatsApp/email)
+      // 2. E-mail para clientes sem telefone. O WhatsApp usa a fila transacional.
       // =========================================================================
 
       // Verificar se já existe notification_log de expiry para esta assinatura hoje
@@ -194,6 +194,7 @@ async function handleExpiryCheck(request: Request) {
         .select("id")
         .eq("organization_id", sub.organization_id)
         .eq("event_type", "subscription_expiring")
+        .eq("channel", "email")
         .eq("event_reference_id", sub.id)
         .gte(
           "created_at",
@@ -201,13 +202,14 @@ async function handleExpiryCheck(request: Request) {
         )
         .maybeSingle();
 
-      if (!existingCustomerLog && (customerPhone || customerEmail)) {
+      if (!existingCustomerLog && !customerPhone && customerEmail) {
         // Buscar template subscription_expiry da organização
         const { data: template } = await supabase
           .from("notification_templates")
           .select("id, body")
           .eq("organization_id", sub.organization_id)
           .eq("category", "subscription_expiry")
+          .eq("channel", "email")
           .eq("is_active", true)
           .maybeSingle();
 
@@ -223,22 +225,16 @@ async function handleExpiryCheck(request: Request) {
           messageBody = `Olá ${customerName}! 👋\n\nSeu plano ${planName} está próximo do vencimento.\n💰 Valor: R$ ${Number(planPrice).toFixed(2)}\n📅 Vencimento: ${dueDateFormatted}\n\nRenove para continuar aproveitando seus benefícios! 💈`;
         }
 
-        // Determinar canal preferencial: whatsapp > email
-        const channel = customerPhone ? "whatsapp" : "email";
-        const recipientPhone = customerPhone ?? null;
-        const recipientEmail = customerEmail ?? null;
-
         // Criar entrada em notification_logs (status: queued — aguardando envio)
         const { error: logError } = await supabase
           .from("notification_logs")
           .insert({
             organization_id: sub.organization_id,
             template_id: template?.id ?? null,
-            channel,
+            channel: "email",
             recipient_type: "customer",
             recipient_id: sub.customer_profile_id,
-            recipient_phone: recipientPhone,
-            recipient_email: recipientEmail,
+            recipient_email: customerEmail,
             event_type: "subscription_expiring",
             event_reference_id: sub.id,
             status: "queued",
@@ -264,6 +260,7 @@ async function handleExpiryCheck(request: Request) {
             .select("id, organization_id, channel, recipient_phone, recipient_email, metadata, retry_count, max_retries")
             .eq("event_reference_id", sub.id)
             .eq("event_type", "subscription_expiring")
+            .eq("channel", "email")
             .order("created_at", { ascending: false })
             .limit(1)
             .maybeSingle();

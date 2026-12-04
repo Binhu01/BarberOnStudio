@@ -55,6 +55,16 @@ it('rejects assigning a known provider payment to another organization', async (
   await apply(org, 'owned-event', 'owned-payment', '2033-01-01T12:00:00Z');
   await expect(apply(other, 'foreign-event', 'owned-payment', '2033-01-01T12:00:00Z')).rejects.toThrow('original');
 });
+it('preserves an administrative license when Mercado Pago reports an earlier payment or subscription', async () => {
+  const org = await organization();
+  const legacySubscription = 'old-provider-local';
+  await db.query("UPDATE subscriptions SET billing_provider='manual',status='active',current_period_start=now(),current_period_end=now()+interval '1 month',external_subscription_id=$2 WHERE organization_id=$1",[org,legacySubscription]);
+  const before = await state(org);
+  await apply(org, 'old-refund-notification', 'old-provider-payment', '2033-01-01T12:00:00Z', 'refunded');
+  await db.query("SELECT apply_saas_preapproval_event('old-preapproval-notification',$1,'cancelled')", [legacySubscription]);
+  expect(await state(org)).toEqual(before);
+  expect((await one<{count:number}>("SELECT count(*)::int AS count FROM subscription_payment_events WHERE organization_id=$1",[org])).count).toBe(0);
+});
 it('creates the organization and OWNER together and rolls back duplicate slugs', async () => {
   const slug = crypto.randomUUID();
   const { id } = await one<{ id: string }>('SELECT create_organization_with_owner($1,$2,$2) AS id', [actor, slug]);

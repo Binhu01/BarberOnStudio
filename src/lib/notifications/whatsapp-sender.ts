@@ -6,6 +6,8 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { getErrorMessage } from '@/lib/error-message';
 import { requireExternalServices } from '@/lib/security/local-test-mode';
 import { decryptSecret } from '@/lib/security/secrets';
+import { z } from "zod";
+import { WHATSAPP_GRAPH_API } from "./whatsapp-graph";
 // =============================================================================
 // Barber-On Studio — WhatsApp Business Cloud API Sender
 // =============================================================================
@@ -14,34 +16,53 @@ import { decryptSecret } from '@/lib/security/secrets';
 // Atualiza notification_logs com status de envio.
 // =============================================================================
 
-const WHATSAPP_API_VERSION = "v21.0";
-const WHATSAPP_BASE_URL = `https://graph.facebook.com/${WHATSAPP_API_VERSION}`;
-
 export interface WhatsappSendResult {
   success: boolean;
   messageId?: string;
   error?: string;
+  retryable?: boolean;
 }
 
-/**
- * Envia uma mensagem de texto via WhatsApp Business Cloud API.
- */
+const noticePayload = z.object({
+  name: z.string().regex(/^[a-z0-9_]{1,128}$/),
+  phone: z.string().regex(/^55[1-9][0-9]{9,10}$/),
+  parameters: z.tuple([z.string(), z.string(), z.string()]),
+});
+const transactionalEvents = new Set([
+  "appointment_created", "appointment_confirmed", "booking_confirmed", "booking_confirmation",
+  "appointment_reminder", "appointment_reminder_1h", "appointment_reminder_24h",
+  "subscription_expiring", "subscription_expiring_3d", "subscription_expiring_7d",
+]);
+
 export async function sendWhatsappMessage(
   accessToken: string,
   phoneNumberId: string,
   to: string,
-  body: string
+  message: string | { name: string; parameters: readonly string[] }
 ): Promise<WhatsappSendResult> {
-  // Normalizar número: remover caracteres não numéricos, garantir código do país
-  const cleanPhone = to.replace(/\D/g, "");
-  const phoneWithCountry = cleanPhone.startsWith("55")
-    ? cleanPhone
-    : `55${cleanPhone}`;
-
   try {
     requireExternalServices();
+    const cleanPhone = to.replace(/\D/g, "");
+    const phoneWithCountry = /^[1-9][0-9]{9,10}$/.test(cleanPhone) ? `55${cleanPhone}` : cleanPhone;
+    if (!/^55[1-9][0-9]{9,10}$/.test(phoneWithCountry)) {
+      return { success: false, error: "Número brasileiro inválido" };
+    }
+    const payload = typeof message === "string"
+      ? { type: "text", text: { body: message } }
+      : {
+          type: "template",
+          template: {
+            name: message.name,
+            language: { code: "pt_BR" },
+            components: [{ type: "body", parameters: message.parameters.map(text => ({
+              type: "text",
+              text: text.replace(/\s+/g, " ").trim().slice(0, 200),
+            })) }],
+          },
+        };
+
     const response = await fetch(
-      `${WHATSAPP_BASE_URL}/${phoneNumberId}/messages`,
+      `${WHATSAPP_GRAPH_API}/${phoneNumberId}/messages`,
       {
         method: "POST",
         signal: AbortSignal.timeout(15000),
@@ -53,8 +74,7 @@ export async function sendWhatsappMessage(
           messaging_product: "whatsapp",
           recipient_type: "individual",
           to: phoneWithCountry,
-          type: "text",
-          text: { body },
+          ...payload,
         }),
       }
     );
@@ -64,13 +84,15 @@ export async function sendWhatsappMessage(
       const errorMsg =
         errorData?.error?.message ??
         `HTTP ${response.status}: ${response.statusText}`;
-      return { success: false, error: errorMsg };
+      return { success: false, error: errorMsg, retryable: response.status === 429 };
     }
 
     const data = await response.json();
     const messageId = data?.messages?.[0]?.id;
 
-    return { success: true, messageId };
+    return typeof messageId === "string" && messageId
+      ? { success: true, messageId }
+      : { success: false, error: "A Meta retornou uma resposta sem identificador da mensagem" };
   } catch (error) {
     return {
       success: false,
@@ -81,8 +103,6 @@ export async function sendWhatsappMessage(
 
 /**
  * Processa uma entrada da fila notification_logs: envia a mensagem e atualiza o status.
- * Usa `any` para o cliente Supabase para evitar incompatibilidades de generics
- * entre diferentes versões/instâncias do @supabase/supabase-js.
  */
 export async function processNotificationLog(
 
@@ -94,6 +114,8 @@ export async function processNotificationLog(
     recipient_phone: string | null;
     recipient_email: string | null;
     metadata: Record<string, unknown> | null;
+    event_type?: string;
+    whatsapp_notice_key?: string | null;
     retry_count: number;
     max_retries: number;
   }
@@ -119,6 +141,7 @@ export async function processNotificationLog(
   if(!claimed) return {success:false,error:'Notification already claimed or not ready'};
 
   if (logEntry.channel === "whatsapp") {
+    let automatedMessage: z.infer<typeof noticePayload> | undefined;
     // Cron has no user session: bind the feature check to the persisted job's tenant.
     let enabled = false;
     try {
@@ -149,6 +172,27 @@ export async function processNotificationLog(
         updated_at: new Date().toISOString(),
       }).eq("id", logId).eq("organization_id", logEntry.organization_id);
       return { success: false, error: "WhatsApp feature unavailable" };
+    }
+
+    if (logEntry.whatsapp_notice_key) {
+      const { data, error } = await supabase.rpc("get_whatsapp_notice_payload", { p_id: logId });
+      const parsed = noticePayload.safeParse(data);
+      if (error) {
+        await supabase.from("notification_logs").update({
+          status: "failed", error_message: "Não foi possível verificar o aviso",
+          retry_count: logEntry.retry_count + 1, failed_at: new Date().toISOString(),
+        }).eq("id", logId);
+        return { success: false, error: "Não foi possível verificar o aviso" };
+      }
+      if (parsed.success) automatedMessage = parsed.data;
+    }
+
+    const needsTemplate = !!logEntry.whatsapp_notice_key ||
+      (logEntry.event_type !== undefined && transactionalEvents.has(logEntry.event_type));
+    if (needsTemplate && !automatedMessage) {
+      const error = "Aviso cancelado: sem elegibilidade, autorização vigente ou modelo configurado";
+      await supabase.from("notification_logs").update({ status: "cancelled", error_message: error }).eq("id", logId);
+      return { success: false, error };
     }
     if (!logEntry.recipient_phone) {
       await supabase
@@ -202,8 +246,8 @@ export async function processNotificationLog(
     const result = await sendWhatsappMessage(
       accessToken,
       phoneNumberId,
-      logEntry.recipient_phone,
-      messageBody
+      automatedMessage?.phone ?? logEntry.recipient_phone,
+      automatedMessage ?? messageBody
     );
 
     if (result.success) {
@@ -211,6 +255,7 @@ export async function processNotificationLog(
         .from("notification_logs")
         .update({
           status: "sent",
+          error_message: null,
           provider_message_id: result.messageId ?? null,
           sent_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
@@ -223,7 +268,8 @@ export async function processNotificationLog(
         .update({
           status: "failed",
           error_message: result.error ?? "Unknown send error",
-          retry_count: logEntry.retry_count + 1,
+          retry_count: needsTemplate && !result.retryable ? logEntry.max_retries : logEntry.retry_count + 1,
+          ...(needsTemplate && result.retryable && { scheduled_at: new Date(Date.now() + 60_000).toISOString() }),
           failed_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         })

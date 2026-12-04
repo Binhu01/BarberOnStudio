@@ -394,13 +394,15 @@ export async function retryFailedNotification(logId: string): Promise<void> {
   const { error } = await supabase
     .from("notification_logs")
     .update({
-      status: "pending",
+      status: "queued",
       error_message: null,
       retry_count: 0,
       updated_at: new Date().toISOString(),
     })
     .eq("id", logId)
-    .eq("organization_id", org.id);
+    .eq("organization_id", org.id)
+    .eq("status", "failed")
+    .is("whatsapp_notice_key", null);
 
   if (error) throw error;
 }
@@ -504,6 +506,9 @@ export async function getWhatsappConfig(): Promise<{
   auto_reply_enabled: boolean;
   reminder_hours_before: number;
   expiry_reminder_days: number;
+  confirmation_template: string | null;
+  reminder_template: string | null;
+  expiry_template: string | null;
 } | null> {
   await requireActionPermission("automations.view");
   await requireFeatureAccess("integrations.whatsapp");
@@ -515,7 +520,7 @@ export async function getWhatsappConfig(): Promise<{
   const { data, error } = await supabase
     .from("whatsapp_config")
     .select(
-      "phone_number_id, waba_id, is_active, auto_reply_enabled, reminder_hours_before, expiry_reminder_days",
+      "phone_number_id, waba_id, is_active, auto_reply_enabled, reminder_hours_before, expiry_reminder_days, confirmation_template, reminder_template, expiry_template",
     )
     .eq("organization_id", org.id)
     .maybeSingle();
@@ -532,8 +537,11 @@ export async function getWhatsappConfig(): Promise<{
     waba_id: data.waba_id,
     is_active: data.is_active,
     auto_reply_enabled: data.auto_reply_enabled,
-    reminder_hours_before: Number(data.reminder_hours_before ?? 24),
+    reminder_hours_before: Number(data.reminder_hours_before ?? 1),
     expiry_reminder_days: Number(data.expiry_reminder_days ?? 3),
+    confirmation_template: data.confirmation_template,
+    reminder_template: data.reminder_template,
+    expiry_template: data.expiry_template,
   };
 }
 
@@ -559,7 +567,7 @@ export async function upsertWhatsappConfig(input: {
     access_token_encrypted: encryptSecret(input.access_token),
     is_active: input.is_active ?? false,
     auto_reply_enabled: input.auto_reply_enabled ?? false,
-    reminder_hours_before: input.reminder_hours_before ?? 24,
+    reminder_hours_before: input.reminder_hours_before ?? 1,
     expiry_reminder_days: input.expiry_reminder_days ?? 3,
   });
 

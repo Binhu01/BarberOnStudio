@@ -325,6 +325,7 @@ export async function completeComanda(input: CompleteComandaInput): Promise<void
   const payments = parsed.payments ?? (total === 0 ? [] : [
     { payment_method: parsed.payment_method, amount: total, change_amount: 0 },
   ]);
+  if (payments.length > 0) await requireActionPermission("payments.register_inbound");
   const { error } = await tenantRpc("complete_comanda", {
     p_org_id: org.id,
     p_user_id: userId,

@@ -1,5 +1,6 @@
 "use server";
 import { queryAll } from "@/lib/query-all";
+import { containsTextFilter } from "@/lib/postgrest-search";
 import { requirePermission as requireActionPermission, requireOrganizationPermission } from "@/lib/permissions";
 
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
@@ -77,9 +78,7 @@ export async function getLeads(params: {
 
   // Search across name, company_name, email
   if (params.search) {
-    query = query.or(
-      `name.ilike.%${params.search}%,company_name.ilike.%${params.search}%,email.ilike.%${params.search}%`,
-    );
+    query = query.or(containsTextFilter(params.search, ["name", "company_name", "email"]));
   }
 
   if (params.stageId) {

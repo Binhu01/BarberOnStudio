@@ -21,6 +21,7 @@ import type {
   AppointmentStatusHistoryEntry,
 } from "./schemas";
 import { z } from "zod";
+import { revalidatePath } from "next/cache";
 
 const appointmentStatsSchema = z.object({
   today: z.number().int().nonnegative(), this_week: z.number().int().nonnegative(),
@@ -74,14 +75,34 @@ export async function getAppointments(params?: {
 // ---------------------------------------------------------------------------
 // GET — Agendamento individual com detalhes
 // ---------------------------------------------------------------------------
-export async function getAppointmentById(eventId: string): Promise<AppointmentWithDetails | null> {
+export async function getAppointmentById(eventId: string): Promise<(AppointmentWithDetails & { publicWhatsappOptIn?: boolean }) | null> {
   await requireActionPermission("appointments.view");
   const db = requireAdminClient(),
     org = await getOrg();
   if (!org) throw new Error("Organização não encontrada");
   const { data, error } = await appointmentQuery(db, org.id).eq("id", eventId).maybeSingle();
   if (error) throw error;
-  return data ? toAppointment(data) : null;
+  if (!data) return null;
+  const appointment = toAppointment(data);
+  if (appointment.origin !== "landing_page") return appointment;
+  const booking = await db.from("public_bookings").select("whatsapp_notifications_opt_in")
+    .eq("organization_id", org.id).eq("calendar_event_id", eventId).eq("whatsapp_notifications_opt_in", true).limit(1).maybeSingle();
+  if (booking.error) throw booking.error;
+  return { ...appointment, publicWhatsappOptIn: booking.data?.whatsapp_notifications_opt_in === true };
+}
+
+export async function revokePublicBookingWhatsapp(eventId: string) {
+  await requireActionPermission("appointments.manage");
+  const org = await getOrg();
+  if (!org) return { error: "Organização não encontrada." };
+  const id = z.uuid().safeParse(eventId);
+  if (!id.success) return { error: "Agendamento inválido." };
+  const { error } = await requireAdminClient().from("public_bookings")
+    .update({ whatsapp_notifications_opt_in: false })
+    .eq("organization_id", org.id).eq("calendar_event_id", id.data)
+    .eq("whatsapp_notifications_opt_in", true);
+  if (error) return { error: "Não foi possível desativar os avisos deste agendamento." };
+  revalidatePath(`/dashboard/agenda/${id.data}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -103,7 +124,7 @@ export async function createAppointment(
     p_service_id: parsed.barber_service_id ?? null,
     p_start_time: parsed.start_at,
     p_end_time: parsed.end_at,
-    p_total_price: parsed.total_price ?? 0,
+    p_total_price: parsed.barber_service_id ? 0 : (parsed.total_price ?? 0),
     p_notes: parsed.notes ?? null,
     p_created_by: userId,
     p_status: "scheduled",

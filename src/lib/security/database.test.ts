@@ -75,16 +75,88 @@ describe('Database security and transactional regressions',()=>{
   expect(Number(await scalar('SELECT amount_received FROM receivables WHERE order_id=$1',[order]))).toBe(0);
  });
  it('updates a SaaS payment and its event atomically and only once',async()=>{
+  const billingOrg=await scalar("SELECT create_organization_with_owner($1,'Local billing tenant','local-billing-tenant')",[other]);
   const plan=await scalar("INSERT INTO subscription_plans(name,slug) VALUES('Local billing','local-billing') RETURNING id");
   const version=await scalar("INSERT INTO subscription_plan_versions(plan_id,version,monthly_price,annual_price,currency) VALUES($1,1,100,1000,'BRL') RETURNING id",[plan]);
-  await db.query("INSERT INTO subscriptions(organization_id,plan_version_id,status) VALUES($1,$2,'incomplete') ON CONFLICT(organization_id) DO UPDATE SET plan_version_id=excluded.plan_version_id,status='incomplete'",[foreignOrg,version]);
-  await expect(db.query("SELECT apply_saas_payment_event('bad-local',$1,'saas-pay',1,'BRL','approved',now())",[foreignOrg])).rejects.toThrow('corresponde');
-  await db.query("SELECT apply_saas_payment_event('local-approved',$1,'saas-pay',100,'BRL','approved',now())",[foreignOrg]);
-  await db.query("SELECT apply_saas_payment_event('local-approved',$1,'saas-pay',100,'BRL','approved',now())",[foreignOrg]);
-  expect(await scalar('SELECT status FROM subscriptions WHERE organization_id=$1',[foreignOrg])).toBe('active');
+  await db.query("INSERT INTO subscriptions(organization_id,plan_version_id,status) VALUES($1,$2,'incomplete')",[billingOrg,version]);
+  await expect(db.query("SELECT apply_saas_payment_event('bad-local',$1,'saas-pay',1,'BRL','approved',now())",[billingOrg])).rejects.toThrow('corresponde');
+  await db.query("SELECT apply_saas_payment_event('local-approved',$1,'saas-pay',100,'BRL','approved',now())",[billingOrg]);
+  await db.query("SELECT apply_saas_payment_event('local-approved',$1,'saas-pay',100,'BRL','approved',now())",[billingOrg]);
+  expect(await scalar('SELECT status FROM subscriptions WHERE organization_id=$1',[billingOrg])).toBe('active');
   expect(Number(await scalar("SELECT count(*) FROM subscription_payment_events WHERE event_id='local-approved'"))).toBe(1);
  });
  it('claims a queued notification only once',async()=>{const id=await scalar("INSERT INTO notification_logs(organization_id,channel,recipient_type,event_type,status) VALUES($1,'in_app','admin','audit','queued') RETURNING id",[org]);expect(await scalar('SELECT claim_notification($1)',[id])).toBe(true);expect(await scalar('SELECT claim_notification($1)',[id])).toBe(false);});
+ it('queues the three WhatsApp notices once, respects deadlines and rechecks eligibility before sending', async () => {
+  await db.exec('BEGIN');
+  try {
+   await db.query(`INSERT INTO whatsapp_config(organization_id,phone_number_id,waba_id,access_token_encrypted,is_active,
+     confirmation_template,reminder_template,expiry_template) VALUES($1,'123','456','fixture',true,'confirmacao','lembrete','vencimento')`,[org]);
+   const customer = await scalar("INSERT INTO customers(organization_id,name,phone,whatsapp_notifications_opt_in) VALUES($1,'Cliente local','55999990001',true) RETURNING id",[org]);
+   const withoutConsent = await scalar("INSERT INTO customers(organization_id,name,phone) VALUES($1,'Cliente sem autorização','11999990002') RETURNING id",[org]);
+   const booking = await scalar(`SELECT create_public_booking_with_whatsapp_consent($1,$2,$3,((current_date+10)+time '09:00') AT TIME ZONE 'America/Sao_Paulo',
+     'Reserva local','11999990001',NULL,NULL,true)`,[org,service,barber]) as { booking_id: string };
+   const publicEvent = await scalar('SELECT calendar_event_id FROM public_bookings WHERE id=$1',[booking.booking_id]);
+   await db.query(`UPDATE barbershop_settings SET default_timezone=CASE WHEN extract(hour FROM now() AT TIME ZONE 'UTC')<8
+     THEN 'Etc/GMT-12' ELSE 'UTC' END WHERE organization_id=$1`,[org]);
+   const appointment = await scalar(`INSERT INTO calendar_events(organization_id,title,start_at,end_at,status,customer_id,created_by)
+     VALUES($1,'Atendimento local',now()+interval '59 minutes',now()+interval '89 minutes','scheduled',$2,$3) RETURNING id`,[org,customer,owner]);
+   await db.query(`INSERT INTO calendar_events(organization_id,title,start_at,end_at,status,customer_id,created_by)
+     VALUES($1,'Sem autorização',now()+interval '59 minutes',now()+interval '89 minutes','scheduled',$2,$4),
+     ($1,'Lembrete vencido',now()+interval '30 minutes',now()+interval '60 minutes','scheduled',$3,$4),
+     ($1,'Lembrete futuro',now()+interval '65 minutes',now()+interval '95 minutes','scheduled',$3,$4)`,[org,withoutConsent,customer,owner]);
+   const plan = await scalar("INSERT INTO subscription_plans(organization_id,name,slug,price) VALUES($1,'Plano local WhatsApp','local-whatsapp',40) RETURNING id",[org]);
+   const subscription = await scalar(`INSERT INTO client_subscriptions(organization_id,customer_profile_id,subscription_plan_id,current_period_start,current_period_end,status)
+     SELECT $1,$2,$3,(now() AT TIME ZONE default_timezone)::date-25,(now() AT TIME ZONE default_timezone)::date+3,'active'
+     FROM barbershop_settings WHERE organization_id=$1 RETURNING id`,[org,customer,plan]);
+   expect(await scalar("SELECT enqueue_whatsapp_transactional_notices()")).toBe(3);
+   expect(await scalar("SELECT enqueue_whatsapp_transactional_notices()")).toBe(0);
+   const { rows } = await db.query<{id:string;event_reference_id:string;event_type:string;recipient_phone:string}>(
+     "SELECT id,event_reference_id,event_type,recipient_phone FROM notification_logs WHERE whatsapp_notice_key IS NOT NULL ORDER BY event_type");
+   expect(rows.map(row=>[row.event_type,row.event_reference_id])).toEqual([
+    ["appointment_confirmed",publicEvent],["appointment_reminder",appointment],["subscription_expiring",subscription],
+   ]);
+   expect(rows[1].recipient_phone).toBe("5555999990001");
+   for (const [row,template] of rows.map((row,index)=>[row,["confirmacao","lembrete","vencimento"][index]] as const)) {
+    expect(await scalar("SELECT claim_notification($1)",[row.id])).toBe(true);
+    expect(await scalar("SELECT claim_notification($1)",[row.id])).toBe(false);
+    expect(await scalar("SELECT get_whatsapp_notice_payload($1)",[row.id])).toMatchObject({name:template,parameters:expect.any(Array)});
+   }
+   await db.query("UPDATE calendar_events SET status='cancelled' WHERE id=$1",[publicEvent]);
+   await db.query("UPDATE customers SET whatsapp='11944440000' WHERE id=$1",[customer]);
+   for (const row of rows) expect(await scalar("SELECT get_whatsapp_notice_payload($1)",[row.id])).toBeNull();
+   expect(await scalar("SELECT whatsapp_notifications_opt_in FROM customers WHERE id=$1",[customer])).toBe(false);
+  } finally {
+   await db.exec('ROLLBACK');
+  }
+ });
+ it('keeps notification dispatch server-only and validates active recipients', async () => {
+  for (const table of ['notifications', 'notification_templates', 'notification_logs', 'automation_rules', 'campaigns', 'campaign_recipients']) {
+   expect(await scalar("SELECT has_table_privilege('authenticated',$1,'SELECT,INSERT,UPDATE,DELETE')",[table])).toBe(false);
+  }
+  const id = await scalar("INSERT INTO notifications(organization_id,recipient_id,type,title) VALUES($1,$2,'system','Local test') RETURNING id",[org, owner]);
+  expect(id).toBeTruthy();
+  await expect(db.query("INSERT INTO notifications(organization_id,recipient_id,type,title) VALUES($1,$2,'system','Local test')",[org, other])).rejects.toThrow('Destinatário');
+ });
+ it('saves the catalog price for a new appointment and keeps its snapshot', async () => {
+  const id = await scalar(`SELECT create_appointment_with_conflict_check($1,'Catalog appointment',$2,NULL,$3,
+    ((current_date+7)+time '09:00') AT TIME ZONE 'America/Sao_Paulo',
+    ((current_date+7)+time '09:30') AT TIME ZONE 'America/Sao_Paulo',0,NULL,$4,'scheduled')`,[org,barber,service,owner]);
+  expect(Number(await scalar('SELECT total_price FROM calendar_events WHERE id=$1',[id]))).toBe(50);
+  await db.query('UPDATE calendar_events SET title=$1 WHERE id=$2',['Updated local appointment',id]);
+  expect(Number(await scalar('SELECT total_price FROM calendar_events WHERE id=$1',[id]))).toBe(50);
+  expect(await scalar("SELECT has_table_privilege('authenticated','calendar_events','INSERT,UPDATE,DELETE')")).toBe(false);
+ });
+ it('applies customer and catalog reads to the authorized organization', async () => {
+  const ownCustomer = await scalar("INSERT INTO customers(organization_id,name) VALUES($1,'Corte (A), 20%') RETURNING id",[org]);
+  await db.query("INSERT INTO customers(organization_id,name) VALUES($1,'Corte (A), 20%'),($2,'Corte (A), 200')",[foreignOrg,org]);
+  const hiddenPlan = await scalar("INSERT INTO subscription_plans(organization_id,name,slug,price) VALUES($1,'Private plan','private-plan',10) RETURNING id",[foreignOrg]);
+  const hiddenVersion = await scalar("INSERT INTO subscription_plan_versions(plan_id,version,monthly_price,annual_price,published_at) VALUES($1,1,10,100,now()) RETURNING id",[hiddenPlan]);
+  await asRole('authenticated',owner,async () => {
+   const customers = await db.query<{id:string}>("SELECT id FROM search_customer_records($1,$2,'(A), 20%')", [org,owner]);
+   expect(customers.rows).toEqual([{ id: ownCustomer }]);
+   expect(await scalar('SELECT count(*)::int FROM subscription_plan_versions WHERE id=$1',[hiddenVersion])).toBe(0);
+  });
+ });
 });
 
 it('preserves legacy subscriptions and separates a shared profile into tenant-owned customers',async()=>{

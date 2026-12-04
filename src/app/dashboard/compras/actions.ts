@@ -1,5 +1,6 @@
 "use server";
 import { queryAll } from "@/lib/query-all";
+import { containsTextFilter } from "@/lib/postgrest-search";
 import { databaseJson } from "@/lib/database-json";
 import { tenantRpc } from "@/lib/tenant-rpc";
 import { getOrgFromHeader } from "@/lib/organizations";
@@ -187,11 +188,7 @@ export async function getSuppliers(filters?: {
     .order("legal_name", { ascending: true });
 
   if (filters?.search) {
-    // Escape PostgREST special characters to prevent SQL injection via .or() filter
-    const escaped = filters.search.replace(/([%_,()])/g, "\\$1");
-    query = query.or(
-      `legal_name.ilike.%${escaped}%,document.ilike.%${escaped}%,email.ilike.%${escaped}%`,
-    );
+    query = query.or(containsTextFilter(filters.search, ["legal_name", "document", "email"]));
   }
   if (filters?.status) {
     query = query.filter("status", "eq", filters.status);

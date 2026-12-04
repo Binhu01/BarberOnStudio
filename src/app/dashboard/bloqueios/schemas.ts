@@ -54,6 +54,7 @@ export const createPublicBookingSchema = z.object({
   assigned_barber_id: z.string().uuid().nullable().optional(),
   customer_name: z.string().min(2, "Nome deve ter pelo menos 2 caracteres").max(100),
   customer_phone: z.string().min(10, "Telefone inválido").max(20),
+  whatsapp_opt_in: z.boolean().optional(),
   customer_email: z.string().email("E-mail inválido").nullable().optional(),
   scheduled_at: z.string().min(1, "Horário é obrigatório"),
   notes: z.string().max(500).nullable().optional(),

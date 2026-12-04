@@ -7,6 +7,7 @@ import { getActiveOrganization } from '@/lib/organizations';
 
 import { createClient } from "@/lib/supabase/server";
 import { requireOrganizationPermission } from "@/lib/permissions";
+import { z } from "zod";
 import type { ToolDefinition } from "@/types/ai";
 
 // ---------------------------------------------------------------------------
@@ -109,7 +110,7 @@ export const AI_TOOLS: ToolDefinition[] = [
  },
  required: [],
  },
- required_permissions: ["receivables.view", "payables.view"],
+ required_permissions: ["receivables.view", "payables.view", "transactions.view"],
  },
  {
  name: "get_pending_tasks",
@@ -137,7 +138,7 @@ export const AI_TOOLS: ToolDefinition[] = [
  },
  required: [],
  },
- required_permissions: ["orders.view"],
+ required_permissions: ["purchases.view"],
  },
  {
  name: "suggest_task_creation",
@@ -156,22 +157,36 @@ export const AI_TOOLS: ToolDefinition[] = [
  },
 ];
 
+const date = z.iso.date();
+const limitValue = z.number().int().min(1).max(50).optional();
+const dateRange = { from: date.optional(), to: date.optional() };
+const toolArguments: Record<string, z.ZodType<Record<string, unknown>>> = {
+ get_sales_summary: z.strictObject({ from: date, to: date }),
+ get_customers: z.strictObject({ search: z.string().trim().max(160).optional(), limit: limitValue }),
+ get_leads_summary: z.strictObject({ stage: z.string().trim().min(1).max(120).optional(), stale_days: z.number().int().min(1).max(366).optional(), limit: limitValue }),
+ get_stock_alerts: z.strictObject({ warehouse_id: z.uuid().optional() }),
+ get_financial_summary: z.strictObject(dateRange),
+ get_pending_tasks: z.strictObject({ assigned_to_me: z.boolean().optional(), overdue_only: z.boolean().optional(), limit: limitValue }),
+ get_purchase_orders_summary: z.strictObject({ ...dateRange, status: z.enum(["draft", "approved", "sent", "partially_received", "received", "cancelled"]).optional() }),
+ suggest_task_creation: z.strictObject({ title: z.string().trim().min(1).max(200), description: z.string().max(2000).optional(), priority: z.enum(["low", "medium", "high", "urgent"]).optional(), due_date: date.optional() }),
+};
+
 // ---------------------------------------------------------------------------
 // Tool execution dispatcher
 // ---------------------------------------------------------------------------
 
 export async function executeAiTool(
  toolName: string,
- args: Record<string, unknown>,
+ input: Record<string, unknown>,
 ): Promise<{ result: unknown; inputTokens?: number; outputTokens?: number }> {
- const ctx = await getCtx();
- const { supabase, user, orgId } = ctx;
-
  // Find tool definition
  const toolDef = AI_TOOLS.find((t) => t.name === toolName);
- if (!toolDef) {
- throw new Error(`Ferramenta não autorizada: ${toolName}`);
- }
+ if (!toolDef) throw new Error("Ferramenta não autorizada");
+ const parsed = toolArguments[toolDef.name].safeParse(input);
+ if (!parsed.success) throw new Error("Argumentos inválidos para a ferramenta");
+ const args = parsed.data;
+ const ctx = await getCtx();
+ const { supabase, user, orgId } = ctx;
 
  // Check all required permissions
  for (const perm of toolDef.required_permissions) {
@@ -209,17 +224,12 @@ export async function executeAiTool(
 
  case "get_customers": {
  const search = (args.search as string) ?? "";
- const limit = Math.min((args.limit as number) ?? 10, 50);
- let query = supabase
- .from("customers")
- .select("id, name, email, phone, customer_type, status")
- .eq("organization_id", orgId)
- .limit(limit);
- if (search) {
- const escaped = search.replace(/([%_,()])/g, "\\$1");
- query = query.or(`name.ilike.%${escaped}%,email.ilike.%${escaped}%`);
- }
- const { data, error } = await query;
+ const source = search
+   ? supabase.rpc("search_customer_records", { p_org_id: orgId, p_user_id: user.id, p_search: search })
+   : supabase.from("customers");
+ const { data, error } = await source.select("id, name, customer_type, status")
+   .eq("organization_id", orgId).is("archived_at", null).order("name").order("id")
+   .limit((args.limit as number) ?? 10);
  if (error) throw new Error(error.message);
  return { result: data ?? [] };
  }

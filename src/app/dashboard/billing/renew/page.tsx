@@ -4,7 +4,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, CreditCard, CheckCircle2, AlertTriangle } from "lucide-react";
 import { getUserIdFromHeader } from "@/lib/auth-user";
-import { getMySubscription, getActivePlans } from "../actions";
+import { getMySubscription } from "../actions";
+import { getPublicPlans } from "@/lib/billing/public-plans";
 
 const BRL = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -23,7 +24,7 @@ export default async function RenewSubscriptionPage() {
 
   const [subscription, plans] = await Promise.all([
     getMySubscription(),
-    getActivePlans(),
+    getPublicPlans(),
   ]);
 
   return (

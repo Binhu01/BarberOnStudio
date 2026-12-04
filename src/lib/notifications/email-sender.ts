@@ -33,15 +33,20 @@ export async function sendEmail(
  requireExternalServices();
  const resend = new Resend(apiKey);
 
- // Converter texto simples em HTML básico
  const htmlBody = body
- .replace(/\n/g, "<br>")
- .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+ .replace(/&/g, "&amp;")
+ .replace(/</g, "&lt;")
+ .replace(/>/g, "&gt;")
+ .replace(/"/g, "&quot;")
+ .replace(/'/g, "&#39;")
+ .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+ .replace(/\r?\n/g, "<br>");
 
  const { data, error } = await resend.emails.send({
  from: process.env.RESEND_FROM_EMAIL ?? `${fromName} <noreply@barberon.com.br>`,
  to: [to],
  subject,
+ text: body,
  html: `<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">${htmlBody}</div>`,
  });
 
@@ -126,13 +131,9 @@ export async function processEmailNotification(
  return { success: false, error: "Resend API key not configured" };
  }
 
- const messageBody =
- (logEntry.metadata as Record<string, unknown>)?.message_body as string ??
- "Você tem uma nova mensagem.";
-
- const subject =
- (logEntry.metadata as Record<string, unknown>)?.email_subject as string ??
- "Barber-On Studio — Notificação";
+ const { message_body: body, email_subject: title } = logEntry.metadata ?? {};
+ const messageBody = typeof body === "string" ? body : "Você tem uma nova mensagem.";
+ const subject = typeof title === "string" ? title : "Barber-On Studio — Notificação";
 
  const result = await sendEmail(apiKey, logEntry.recipient_email, subject, messageBody);
 

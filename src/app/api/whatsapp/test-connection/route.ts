@@ -3,6 +3,7 @@ import { requireFeatureAccess } from '@/lib/billing/feature-access';
 import { isLocalFunctionalTest } from '@/lib/security/local-test-mode';
 import { NextResponse } from "next/server";
 import { connection } from "next/server";
+import { WHATSAPP_GRAPH_API } from "@/lib/notifications/whatsapp-graph";
 
 
 
@@ -35,9 +36,10 @@ export async function POST(request: Request) {
 
     // Testar conexão buscando dados do número via Graph API
     const response = await fetch(
-      `https://graph.facebook.com/v21.0/${phone_number_id}?fields=display_phone_number,verified_name,quality_rating,is_official_business_account`,
+      `${WHATSAPP_GRAPH_API}/${phone_number_id}?fields=display_phone_number,verified_name,quality_rating,is_official_business_account`,
       {
         method: "GET",
+        signal: AbortSignal.timeout(10000),
         headers: {
           Authorization: `Bearer ${access_token}`,
         },

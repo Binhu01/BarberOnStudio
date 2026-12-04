@@ -20,6 +20,8 @@ import {
 interface ComandaDetailClientProps {
   comanda: Comanda;
   products: { id: string; name: string; price: number }[];
+  canEdit: boolean;
+  canRegisterPayment: boolean;
 }
 
 const PAYMENT_METHODS = [
@@ -30,7 +32,7 @@ const PAYMENT_METHODS = [
   { value: "other", label: "Outro" },
 ];
 
-export function ComandaDetailClient({ comanda, products }: ComandaDetailClientProps) {
+export function ComandaDetailClient({ comanda, products, canEdit, canRegisterPayment }: ComandaDetailClientProps) {
   const router = useRouter();
   const [isAddingItem, setIsAddingItem] = useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
@@ -48,6 +50,7 @@ export function ComandaDetailClient({ comanda, products }: ComandaDetailClientPr
   const [paymentMethod, setPaymentMethod] = useState("pix");
   const [discount, setDiscount] = useState("");
   const [completeNotes, setCompleteNotes] = useState("");
+  const payableCents = Math.round((Number(comanda.subtotal) - (Number(discount) || 0) + Number(comanda.tax)) * 100);
 
   const formatCurrency = (value: number) =>
     new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
@@ -380,19 +383,21 @@ export function ComandaDetailClient({ comanda, products }: ComandaDetailClientPr
           </div>
 
           {/* Payment Form (only when open and has items) */}
-          {isOpen && items.length > 0 && (
+          {isOpen && canEdit && items.length > 0 && (
             <div className="rounded-xl border border-barber-gold/30 bg-barber-graphite p-5">
               <h2 className="mb-4 flex items-center gap-2 font-display text-lg font-bold text-barber-white">
                 <CreditCard className="h-5 w-5 text-barber-gold" />
-                Finalizar Pagamento
+                Fechar comanda
               </h2>
 
               <form onSubmit={handleComplete} className="space-y-3">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-barber-muted">
+                {canRegisterPayment && payableCents > 0 && <div className="space-y-1.5">
+                  <label htmlFor="comanda-payment-method" className="text-xs font-medium text-barber-muted">
                     Forma de Pagamento
                   </label>
                   <select
+                    id="comanda-payment-method"
+                    aria-describedby="comanda-payment-help"
                     value={paymentMethod}
                     onChange={(e) => setPaymentMethod(e.target.value)}
                     className="w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white focus:border-barber-gold focus:outline-none"
@@ -403,7 +408,11 @@ export function ComandaDetailClient({ comanda, products }: ComandaDetailClientPr
                       </option>
                     ))}
                   </select>
-                </div>
+                  <p id="comanda-payment-help" className="text-xs text-barber-muted">Confirme o recebimento antes de registrar o pagamento manualmente.</p>
+                </div>}
+                {!canRegisterPayment && payableCents !== 0 && (
+                  <p className="text-xs text-barber-muted">O fechamento com pagamento exige permissão para registrar recebimentos.</p>
+                )}
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-barber-muted">Desconto (R$)</label>
@@ -431,7 +440,7 @@ export function ComandaDetailClient({ comanda, products }: ComandaDetailClientPr
 
                 <button
                   type="submit"
-                  disabled={isCompleting}
+                  disabled={isCompleting || (!canRegisterPayment && payableCents !== 0)}
                   className="flex w-full items-center justify-center gap-2 rounded-lg bg-barber-success px-4 py-2.5 text-sm font-semibold text-barber-dark transition-colors hover:bg-barber-success/90 disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />

@@ -21,6 +21,9 @@ interface WhatsappSetupWizardProps {
     is_active: boolean;
     reminder_hours_before: number;
     expiry_reminder_days: number;
+    confirmation_template: string | null;
+    reminder_template: string | null;
+    expiry_template: string | null;
   } | null;
 }
 
@@ -41,12 +44,23 @@ export function WhatsappSetupWizard({ initialConfig }: WhatsappSetupWizardProps)
   const [phoneNumberId, setPhoneNumberId] = useState(initialConfig?.phone_number_id ?? "");
   const [wabaId, setWabaId] = useState(initialConfig?.waba_id ?? "");
   const [accessToken, setAccessToken] = useState("");
-  const [reminderHours, setReminderHours] = useState(initialConfig?.reminder_hours_before ?? 24);
+  const [reminderHours, setReminderHours] = useState(initialConfig?.reminder_hours_before ?? 1);
   const [expiryDays, setExpiryDays] = useState(initialConfig?.expiry_reminder_days ?? 3);
+  const [confirmationTemplate, setConfirmationTemplate] = useState(initialConfig?.confirmation_template ?? "");
+  const [reminderTemplate, setReminderTemplate] = useState(initialConfig?.reminder_template ?? "");
+  const [expiryTemplate, setExpiryTemplate] = useState(initialConfig?.expiry_template ?? "");
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [hasSavedCredentials, setHasSavedCredentials] = useState(!!initialConfig?.is_active);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const templates = { confirmation: confirmationTemplate.trim(), reminder: reminderTemplate.trim(), expiry: expiryTemplate.trim() };
+  const templateNames = Object.values(templates);
+  const validTemplates = templateNames.every(name => /^[a-z0-9_]{1,128}$/.test(name)) && new Set(templateNames).size === 3;
+  const validTimings = Number.isInteger(reminderHours) && reminderHours >= 1 && reminderHours <= 168
+    && Number.isInteger(expiryDays) && expiryDays >= 0 && expiryDays <= 30;
+  const editingSaved = hasSavedCredentials && !accessToken;
+  const canSave = validTemplates && validTimings && /^\d+$/.test(wabaId) && (editingSaved || testResult?.success === true);
 
   async function handleTestConnection() {
     if (!phoneNumberId || !accessToken) return;
@@ -77,6 +91,7 @@ export function WhatsappSetupWizard({ initialConfig }: WhatsappSetupWizardProps)
   }
 
   async function handleSave() {
+    if (!canSave) return;
     setSaving(true);
     setSaveError(null);
 
@@ -87,10 +102,11 @@ export function WhatsappSetupWizard({ initialConfig }: WhatsappSetupWizardProps)
         body: JSON.stringify({
           phone_number_id: phoneNumberId,
           waba_id: wabaId,
-          access_token: accessToken,
+          access_token: accessToken || undefined,
           is_active: true,
           reminder_hours_before: reminderHours,
           expiry_reminder_days: expiryDays,
+          templates,
         }),
       });
 
@@ -100,6 +116,8 @@ export function WhatsappSetupWizard({ initialConfig }: WhatsappSetupWizardProps)
       }
 
       setStep("done");
+      setAccessToken("");
+      setHasSavedCredentials(true);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "Erro ao salvar");
     } finally {
@@ -183,7 +201,7 @@ export function WhatsappSetupWizard({ initialConfig }: WhatsappSetupWizardProps)
               </div>
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-barber-white">
-                  WABA ID
+                  WABA ID *
                 </label>
                 <input
                   type="text"
@@ -212,8 +230,8 @@ export function WhatsappSetupWizard({ initialConfig }: WhatsappSetupWizardProps)
 
             <div className="flex justify-end pt-2">
               <button
-                onClick={() => setStep("test")}
-                disabled={!phoneNumberId || !accessToken}
+                onClick={() => { setTestResult(null); setStep("test"); }}
+                disabled={!/^\d+$/.test(phoneNumberId) || !/^\d+$/.test(wabaId) || !accessToken}
                 className="inline-flex items-center gap-2 rounded-lg bg-barber-gold px-5 py-2.5 text-sm font-medium text-barber-white transition-colors hover:bg-barber-copper disabled:opacity-50"
               >
                 Próximo
@@ -231,7 +249,7 @@ export function WhatsappSetupWizard({ initialConfig }: WhatsappSetupWizardProps)
                 Testar Conexão
               </h2>
               <p className="mt-1 text-sm text-barber-muted">
-                Verificando credenciais na API da Meta...
+                Consulte os dados do número na Meta. Nenhuma mensagem é enviada neste teste.
               </p>
             </div>
 
@@ -336,10 +354,11 @@ export function WhatsappSetupWizard({ initialConfig }: WhatsappSetupWizardProps)
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-barber-white">
+                <label htmlFor="whatsapp-reminder-hours" className="mb-1.5 block text-xs font-medium text-barber-white">
                   Lembretes de agendamento (horas antes)
                 </label>
                 <input
+                  id="whatsapp-reminder-hours"
                   type="number"
                   value={reminderHours}
                   onChange={(e) => setReminderHours(Number(e.target.value))}
@@ -352,14 +371,15 @@ export function WhatsappSetupWizard({ initialConfig }: WhatsappSetupWizardProps)
                 </p>
               </div>
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-barber-white">
+                <label htmlFor="whatsapp-expiry-days" className="mb-1.5 block text-xs font-medium text-barber-white">
                   Aviso de vencimento de assinatura (dias antes)
                 </label>
                 <input
+                  id="whatsapp-expiry-days"
                   type="number"
                   value={expiryDays}
                   onChange={(e) => setExpiryDays(Number(e.target.value))}
-                  min={1}
+                  min={0}
                   max={30}
                   className="w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2.5 text-sm text-barber-white focus:border-barber-gold focus:outline-none focus:ring-1 focus:ring-barber-gold"
                 />
@@ -369,6 +389,25 @@ export function WhatsappSetupWizard({ initialConfig }: WhatsappSetupWizardProps)
               </div>
             </div>
 
+            <fieldset className="space-y-3">
+              <legend className="mb-2 text-sm font-semibold text-barber-white">Modelos aprovados no WhatsApp Manager</legend>
+              <p className="text-sm text-barber-muted">
+                Informe três modelos de utilidade em português do Brasil, com três variáveis no corpo.
+                Para agendamentos, use nome do cliente, serviço e data com horário. Para vencimentos, use nome do cliente, plano e data.
+              </p>
+              {[
+                { id: "confirmation", label: "Confirmação de agendamento", value: confirmationTemplate, set: setConfirmationTemplate },
+                { id: "reminder", label: "Lembrete de agendamento", value: reminderTemplate, set: setReminderTemplate },
+                { id: "expiry", label: "Aviso de vencimento", value: expiryTemplate, set: setExpiryTemplate },
+              ].map(({ id, label, value, set }) => (
+                <label key={id} className="block text-sm text-barber-light">
+                  {label}
+                  <input value={value} onChange={event => set(event.target.value)} maxLength={128}
+                    placeholder="nome_do_modelo" className="mt-1 w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white" />
+                </label>
+              ))}
+            </fieldset>
+
             {saveError && (
               <div className="rounded-lg border border-barber-error/30 bg-barber-error/10 p-3">
                 <p className="text-xs text-barber-error">{saveError}</p>
@@ -377,7 +416,7 @@ export function WhatsappSetupWizard({ initialConfig }: WhatsappSetupWizardProps)
 
             <div className="flex justify-between pt-2">
               <button
-                onClick={() => setStep("test")}
+                onClick={() => setStep(editingSaved ? "done" : "test")}
                 className="inline-flex items-center gap-2 rounded-lg border border-barber-border px-4 py-2 text-sm font-medium text-barber-white transition-colors hover:bg-barber-dark/50"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -385,7 +424,7 @@ export function WhatsappSetupWizard({ initialConfig }: WhatsappSetupWizardProps)
               </button>
               <button
                 onClick={handleSave}
-                disabled={saving}
+                disabled={saving || !canSave}
                 className="inline-flex items-center gap-2 rounded-lg bg-barber-gold px-5 py-2.5 text-sm font-medium text-barber-white transition-colors hover:bg-barber-copper disabled:opacity-50"
               >
                 {saving ? (
@@ -413,46 +452,47 @@ export function WhatsappSetupWizard({ initialConfig }: WhatsappSetupWizardProps)
               </div>
               <div>
                 <h2 className="font-display text-xl font-bold text-barber-white">
-                  WhatsApp Configurado!
+                  {validTemplates ? "Configuração salva" : "Credenciais salvas"}
                 </h2>
                 <p className="mt-2 text-sm text-barber-muted">
-                  As notificações automáticas estão ativas. Seus clientes receberão
-                  lembretes de agendamento e avisos de vencimento de assinatura.
+                  {validTemplates
+                    ? "Valide a entrega em um número de teste depois que o agendador estiver ativo."
+                    : "Cadastre os três modelos da Meta para configurar os avisos automáticos."}
                 </p>
               </div>
             </div>
 
             <div className="rounded-lg border border-barber-border bg-barber-dark p-4">
               <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-barber-muted">
-                O que acontece agora
+                Avisos configuráveis
               </h3>
               <ul className="space-y-2 text-sm text-barber-light">
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-barber-success" />
-                  Lembretes de agendamento enviados automaticamente
+                  Confirmação de agendamento
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-barber-success" />
-                  Avisos de vencimento de assinatura para clientes
+                  Lembrete {reminderHours} h antes do atendimento
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-barber-success" />
-                  Campanhas em massa disponíveis
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-barber-success" />
-                  Histórico completo de mensagens enviadas
+                  Vencimento de plano {expiryDays === 0 ? "no dia" : `${expiryDays} dia(s) antes`}
                 </li>
               </ul>
             </div>
 
-            <div className="flex justify-center gap-3 pt-2">
+            <div className="flex flex-wrap justify-center gap-3 pt-2">
               <Link
                 href="/dashboard/whatsapp"
                 className="inline-flex items-center gap-2 rounded-lg border border-barber-border px-4 py-2 text-sm font-medium text-barber-white transition-colors hover:bg-barber-dark/50"
               >
                 Ir para Central
               </Link>
+              <button onClick={() => { setStep("credentials"); setTestResult(null); }}
+                className="rounded-lg border border-barber-border px-4 py-2 text-sm font-medium text-barber-white">
+                Trocar credenciais
+              </button>
               <button
                 onClick={() => {
                   setStep("settings");

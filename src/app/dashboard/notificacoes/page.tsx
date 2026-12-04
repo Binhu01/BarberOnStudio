@@ -23,6 +23,14 @@ const TYPE_COLORS: Record<string, string> = {
   system: "bg-barber-muted/10 text-barber-muted",
 };
 
+function dashboardLink(value: string | null) {
+  if (!value?.startsWith("/")) return null;
+  const origin = "https://barberon.invalid";
+  const url = URL.parse(value, origin);
+  if (!url || url.origin !== origin || (url.pathname !== "/dashboard" && !url.pathname.startsWith("/dashboard/"))) return null;
+  return url.pathname + url.search + url.hash;
+}
+
 export default async function NotificacoesPage() {
   // Opt out of static prerendering — required when cacheComponents: true
 
@@ -65,6 +73,7 @@ export default async function NotificacoesPage() {
         <div className="space-y-2">
           {data.notifications.map((notification) => {
             const typeColor = TYPE_COLORS[notification.type] ?? TYPE_COLORS.system;
+            const href = dashboardLink(notification.link);
 
             return (
               <div
@@ -109,9 +118,9 @@ export default async function NotificacoesPage() {
                         await markNotificationRead(notification.id);
                       }} />
                     )}
-                    {notification.link && (
+                    {href && (
                       <Link
-                        href={notification.link}
+                        href={href}
                         className="text-xs font-medium text-barber-muted hover:text-barber-gold"
                       >
                         Ver detalhes →

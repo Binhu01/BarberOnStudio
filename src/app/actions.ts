@@ -338,17 +338,18 @@ export async function createPublicBookingFromLanding(input: {
   timeSlot: string;
   customerName: string;
   customerPhone: string;
+  whatsappOptIn?: boolean;
   customerEmail?: string;
   notes?: string;
 }) {
   if (isLocalPublicPreview()) throw new Error('As reservas estão desativadas nesta prévia local.');
-  const parsed=z.object({serviceId:z.uuid(),barberId:z.uuid().nullable().optional(),date:z.iso.date(),timeSlot:z.iso.datetime({offset:true}),customerName:z.string().trim().min(2).max(100),customerPhone:z.string().min(10).max(30),customerEmail:z.email().optional(),notes:z.string().max(1000).optional()}).parse(input);
+  const parsed=z.object({serviceId:z.uuid(),barberId:z.uuid().nullable().optional(),date:z.iso.date(),timeSlot:z.iso.datetime({offset:true}),customerName:z.string().trim().min(2).max(100),customerPhone:z.string().min(10).max(30),whatsappOptIn:z.boolean().optional(),customerEmail:z.email().optional(),notes:z.string().max(1000).optional()}).parse(input);
   const db=getSupabase();
   const {data:org,error:orgError}=await db.from('organizations').select('id').eq('slug',process.env.NEXT_PUBLIC_BARBER_SLUG??'barber-on-studio').single();
   if(orgError||!org) throw new Error('Barbearia não encontrada');
   let memberId: string|null=null;
   if(parsed.barberId){const {data:member,error}=await db.from('memberships').select('id').eq('organization_id',org.id).eq('user_id',parsed.barberId).eq('status','active').single();if(error||!member)throw new Error('Profissional inválido');memberId=member.id;}
-  const {data,error}=await db.rpc('create_public_booking_atomic',{p_org_id:org.id,p_service_id:parsed.serviceId,p_barber_id:memberId,p_scheduled_at:parsed.timeSlot,p_name:parsed.customerName,p_phone:parsed.customerPhone.replace(/\D/g,''),p_email:parsed.customerEmail??null,p_notes:parsed.notes??null});
+  const {data,error}=await db.rpc('create_public_booking_with_whatsapp_consent',{p_org_id:org.id,p_service_id:parsed.serviceId,p_barber_id:memberId,p_scheduled_at:parsed.timeSlot,p_name:parsed.customerName,p_phone:parsed.customerPhone.replace(/\D/g,''),p_email:parsed.customerEmail??null,p_notes:parsed.notes??null,p_whatsapp_opt_in:parsed.whatsappOptIn===true});
   if(error) throw new Error(error.message);
   const booking = publicBookingResult.parse(data);
   return {bookingId:booking.booking_id,serviceName:booking.service_name,price:booking.price,scheduledAt:booking.scheduled_at,durationMinutes:booking.duration_minutes};

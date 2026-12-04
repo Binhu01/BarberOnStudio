@@ -34,6 +34,8 @@ export function EventForm({ members, services = [], customers = [] }: EventFormP
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [serviceId, setServiceId] = useState("");
+  const selectedService = services.find((service) => service.id === serviceId);
 
   async function handleSubmit(formData: FormData) {
     setSubmitting(true);
@@ -143,6 +145,8 @@ export function EventForm({ members, services = [], customers = [] }: EventFormP
             <select
               id="barber_service_id"
               name="barber_service_id"
+              value={serviceId}
+              onChange={(event) => setServiceId(event.target.value)}
               className="mt-1 w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white focus:border-barber-gold focus:outline-none focus:ring-1 focus:ring-barber-gold"
             >
               <option value="">Nenhum serviço</option>
@@ -201,7 +205,11 @@ export function EventForm({ members, services = [], customers = [] }: EventFormP
             <label htmlFor="total_price" className="block text-sm font-medium text-barber-white">
               Valor (R$)
             </label>
-            <input
+            {selectedService ? (
+              <output id="total_price" className="mt-1 block rounded-lg border border-barber-border px-3 py-2 text-sm text-barber-white">
+                {Number(selectedService.price).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+              </output>
+            ) : <input
               id="total_price"
               name="total_price"
               type="number"
@@ -209,7 +217,7 @@ export function EventForm({ members, services = [], customers = [] }: EventFormP
               min="0"
               className="mt-1 w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white placeholder:text-barber-muted/50 focus:border-barber-gold focus:outline-none focus:ring-1 focus:ring-barber-gold"
               placeholder="0,00"
-            />
+            />}
           </div>
 
           {/* Description */}

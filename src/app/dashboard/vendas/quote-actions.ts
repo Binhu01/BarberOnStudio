@@ -4,6 +4,7 @@ import { requirePermission as requireActionPermission } from "@/lib/permissions"
 
 import { tenantRpc } from "@/lib/tenant-rpc";
 import { databaseJson } from "@/lib/database-json";
+import { containsTextPattern } from "@/lib/postgrest-search";
 
 import { createClient } from "@/lib/supabase/server";
 import { requireAdminClient } from "@/lib/supabase/admin";
@@ -54,7 +55,7 @@ export async function getQuotes(params?: {
 
   if (params?.status && params.status !== "all")
     query = query.filter("status", "eq", params.status);
-  if (params?.search) query = query.or(`document_number.ilike.%${params.search}%`);
+  if (params?.search) query = query.ilike("document_number", containsTextPattern(params.search));
 
   const { data, error, count } = await query;
   if (error) throw error;

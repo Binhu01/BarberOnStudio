@@ -250,3 +250,132 @@ recuperação administrativa nem publicar automaticamente.
 
 - Novo backup público de corte salvo fora do OneDrive às 08:32, com hashes conferidos, e restaurado em `barber_cutover_20261203`. O pacote foi ensaiado novamente nessa cópia com rollback e com commit local. O histórico remoto conferiu exatamente com as 58 versões esperadas, e os hashes dos dez arquivos pendentes coincidem com os ensaiados.
 - O check da revisão final voltou a passar (294 testes). A tabela por rota e o plano de impacto e recuperação foram disponibilizados antes da publicação. O próximo passo é versionar a revisão validada, aplicar apenas o pacote conferido, configurar os destinos públicos de recuperação e agendamento, conceder a conta administrativa autorizada e validar a correspondência GitHub/Vercel.
+
+## Publicação aguardando autorização específica do banco
+
+- Commit `b3914e13235f4e4bf01747a502a95a25bb6c718f` criado e confirmado na branch remota `codex/finalization-recovery-2026-12-02`. O índice passou na verificação de conteúdo sensível antes do commit. Os quatro arquivos avulsos preexistentes continuam fora da publicação.
+- A revisão automática bloqueou a tentativa de aplicar as dez migrações ao Supabase principal por exigir autorização expressa para esse pacote em produção. O comando de escrita não foi executado. Foi solicitada autorização específica para as versões 202612020011–202612020019 e 202612030001.
+- A promoção da `main` e o deployment dependem do banco compatível. Também aguardam o ponto de corte as configurações de recuperação/landing e a concessão da primeira conta administrativa.
+
+### Reconferência do ponto de corte em 03/12/2026
+
+- A última etapa efetivamente concluída foi o envio de `b3914e1` à branch de revisão. Consulta nova ao GitHub confirmou a branch nesse commit e a `main` em `c002c31`. O domínio de produção também confirmou `c002c31` no deployment READY `dpl_4aHhJXEmeLguenSQijjk3c36pcai`.
+- Leitura do Supabase principal confirmou 58 migrações até `202612020010`, todas as tabelas públicas com RLS, zero administradores ativos da plataforma e zero organizações de demonstração. A Minha Barbearia tem licença ativa até 02/01/2027, dois proprietários ativos e 14 agendamentos.
+- Conferidos novamente os hashes dos dez arquivos de migração e dos dois arquivos do backup de corte. O ensaio registrado terminou com 58 versões após rollback e 68 após o commit local. Nenhuma migração foi repetida nesta reconferência.
+- Próximo passo depende da autorização de escrita solicitada para o pacote exato. Com a confirmação, verificar se o backup e o estado de produção ainda estão atuais antes de aplicar o pacote. Depois conferir a organização original, completar o provisionamento e as configurações e publicar a revisão compatível.
+
+### Revisão local solicitada antes da publicação
+
+- O usuário pediu para verificar o projeto antes de qualquer novo commit, push ou publicação no Vercel. A publicação e as alterações de configuração, licença e esquema de produção ficam suspensas durante esta revisão. O commit anterior `b3914e1` já estava na branch de revisão quando o pedido chegou. A `main` e o domínio de produção permanecem em `c002c31`.
+- A revisão usa o banco funcional local, com dados fictícios e chamadas externas bloqueadas. As migrações já conferidas nesse banco devem ser preservadas.
+- A compilação foi aberta em `http://127.0.0.1:3000` com as 68 versões já instaladas no Docker local. Três testes de conferência passaram, com Landing Page em 1440 e 390 px e login, persistência e logout no Chrome. O servidor ficou disponível para revisão. As credenciais fictícias continuam no arquivo local ignorado `.test-artifacts/local-stack/credentials.json`.
+
+### Correções da nova auditoria em 03/12/2026
+
+- O usuário confirmou que a consulta de tabelas públicas sem RLS retornou zero linhas e aprovou a rodada de correções. A análise das políticas continua necessária com RLS habilitada.
+- A versão `202612030002` vincula a concessão e a listagem de acesso administrativo ao e-mail do Auth, limita o catálogo, protege notificações e reserva a fila de envios para o servidor. A busca de clientes usa argumentos SQL separados.
+- A versão `202612030003` calcula o preço de serviços na agenda pelo catálogo, exige permissão de recebimento para pagamentos manuais, separa eventos do Mercado Pago de licenças administrativas e valida a elegibilidade de bônus de campanha. Apenas essas duas versões foram instaladas no banco local, que passou de 68 para 70 versões.
+- As telas da agenda e da comanda foram ajustadas para explicar a origem do valor e o registro manual. O e-mail escapa conteúdo de texto e a IA devolve resultados em blocos próprios do provedor, com validação de argumentos e dados limitados à sessão.
+- A versão `202612030004` fecha o acesso direto a regras, campanhas e destinatários que alimentam a fila de notificações. Foi a única migração aplicada na segunda verificação do banco local, que passou a 71 versões.
+- A compilação local e `npm run check` passaram com 301 testes em 51 arquivos. A rota pública `/planos` consulta o catálogo a cada acesso, com uma consulta ao Supabase local, para refletir imediatamente mudanças de publicação. A sessão no Chrome usa dados fictícios e bloqueia dependências externas.
+- A primeira sessão de navegador aprovou 33 de 36 cenários. Três cenários financeiros procuravam o rótulo existente “Forma de Pagamento”. O rótulo foi restaurado e recebeu uma explicação sobre confirmar o recebimento antes do registro manual.
+- O monitor local retornava HTTP 503 porque consultava uma tabela protegida com a sessão anônima. A verificação agora consulta o banco por meio do servidor e verifica o serviço de login, com resposta pública limitada ao estado e à latência. A nova compilação está disponível no endereço local para a segunda sessão no Chrome.
+- A revisão das consultas restantes padronizou a representação de termos com pontuação em leads, produtos, fornecedores, contas a pagar e tarefas. A checagem interna de duplicidade no CRM usa a mesma codificação. A mudança preserva os filtros de organização e conta com a [gramática oficial do PostgREST](https://docs.postgrest.org/en/stable/references/api/url_grammar.html).
+- A segunda sessão no Chrome aprovou os 37 cenários funcionais. Depois da revisão dos filtros, a nova compilação e `npm run check` passaram novamente com 301 testes. No Chrome, a compilação final aprovou mais uma rodada de nove cenários comerciais, incluindo busca com vírgulas, aspas e parênteses, e quatro perfis de carregamento inicial. Nas 12 amostras locais do dashboard, o maior LCP foi 1.072 ms, o maior CLS foi aproximadamente 0,0095 e o maior INP sintético observado foi 32 ms.
+- O banco local registra 71 versões até `202612030004` e zero tabelas públicas com RLS desativada. O monitor da compilação final respondeu HTTP 200 com banco e autenticação disponíveis. A revisão permanece disponível em `http://127.0.0.1:3000/dashboard`. Git permanece em `b3914e1`, com as correções na cópia local e sem publicação.
+- Antes da publicação autorizada, verificar a compatibilidade do esquema atual e das alterações administrativas em produção, revisar itens antigos ainda pendentes na fila, conferir limites e expiração do Supabase Auth e validar a revogação ou a rotação das credenciais históricas e dos segredos presentes no ZIP original. O ensaio local usa integrações externas bloqueadas.
+
+### Retomada das verificações de entrega em 03/12/2026
+
+- O GitHub confirmou a `main` em `c002c31` e a branch de revisão em `b3914e1`. O Vercel confirmou o mesmo identificador de deployment anteriormente verificado, em estado READY para produção.
+- Uma transação somente leitura no Supabase principal confirmou a lista exata das 58 migrações de referência, zero tabelas públicas sem RLS, zero demonstrações, dois proprietários ativos, 14 agendamentos e licença ativa até 02/01/2027. Na consulta, havia zero registros na fila pendente ou disponíveis para reenvio e zero superadministradores ativos.
+- Os hashes dos dois arquivos do backup privado e das dez migrações já ensaiadas coincidiram com os manifestos existentes. Uma cópia isolada do ensaio de 68 versões recebeu apenas as três versões novas. O rollback manteve 68 e a aplicação local produziu 71, com as versões exatas. A licença, os vínculos, os agendamentos, clientes, pedidos, pagamentos e notificações comparados mantiveram os mesmos hashes. A cópia de ensaio e a evidência privada ficam fora da publicação. O backup cobre esquema e dados públicos. Auth e Storage ficam fora da cópia.
+- A configuração hospedada do Auth confirmou e-mail obrigatório, expiração de 3.600 segundos, oito dígitos para OTP e limite de verificação configurado em 30. A lista de retornos adicionais está vazia. A compilação local aprovou quatro testes no Chrome, incluindo recuperação pelo Mailpit, convite, vínculo suspenso e troca de empresa.
+- A chave `service_role` do `.env.local` no ZIP inicial pertence ao projeto principal e coincide com a chave legada retornada no inventário de gerenciamento do Supabase. A coincidência foi confirmada sem usar a chave exposta para acessar a aplicação. O Vercel lista variáveis de Resend e cron, cujos valores aparecem mascarados no export do ZIP. Os tokens OIDC do ZIP estavam vencidos. O QA antigo não apareceu na conta consultada. A listagem por si só não distingue exclusão do projeto de falta de acesso.
+- O Vercel confirmou o SHA `c002c31` para o deployment READY da `main`. `NEXT_PUBLIC_BARBER_SLUG` continua ausente em Production. A sequência revisada de rotação, configuração do Auth, reconciliação e publicação está em `docs/PUBLICACAO_FINALIZACAO_2026-12-03.md`. As 13 versões pendentes foram ensaiadas na cópia ao longo das duas rodadas. A publicação continua aguardando a revisão do usuário e autorização para as alterações hospedadas.
+
+### Acabamento da barra de rolagem na prévia
+
+- O menu lateral ganhou trilho escuro e controle arredondado em tom dourado. A alteração usa as cores existentes do dashboard. A compilação e a prévia locais foram atualizadas. No Chrome a 390 px, a barra ocupou 10 px, a rolagem com a roda funcionou, a tela coube na largura disponível e o modo de alto contraste manteve a barra nativa.
+
+### Paleta do dashboard da barbearia
+
+- O dashboard local agora usa azul nos controles principais e na navegação ativa, prata nos rótulos e na barra lateral, e fundo preto com cartões em grafite azulado. A paleta também alcança os diálogos do dashboard. As cores de alerta mantêm sua função. A alteração é limitada à área ilustrada pelo usuário e à prévia correspondente.
+- A compilação local passou. No Chrome, a tela de Produtos foi conferida em larguras de 1.280 e 390 px, com menu rolável e contraste de 5,92:1 no botão “Novo Produto”. A prévia foi atualizada sem commit, push ou publicação.
+
+### Avisos transacionais por WhatsApp
+
+- A confirmação de agendamento, o lembrete por horário e o aviso de vencimento por ciclo passaram a usar modelos da Meta e autorização explícita. A configuração orienta o cadastro dos modelos e a equipe pode revogar avisos de reservas públicas. A migração `202612030005` amplia o pacote local de revisão.
+- A fila revalida autorização e agendamento antes de enviar. O Supabase Cron precisa ser ativado no ambiente hospedado, com o segredo rotacionado, e a entrega precisa ser confirmada com um número de teste. O roteiro está em `docs/WHATSAPP_AVISOS.md`.
+- O banco funcional local chegou a 72 versões. Na cópia de ensaio, o rollback manteve as 71 versões anteriores, as rotinas ficaram restritas ao servidor e nenhuma configuração antiga foi ativada automaticamente.
+- A verificação completa passou com 304 testes, e 13 cenários passaram no Chrome, incluindo o cadastro dos três modelos e a revogação em uma reserva pública. A compilação final e o teste direcionado do histórico também passaram. A prévia local foi atualizada com a Meta simulada. A rodada ficou sem commit, push, implantação ou envio real.
+
+### Retomada das três pendências de publicação
+
+- O GitHub confirmou a `main` em `c002c31` e a branch de revisão em `b3914e1`. O Supabase principal confirmou as 58 versões da linha de base, nenhuma tabela pública sem RLS e a barbearia original com dois proprietários ativos, 14 agendamentos e licença ativa até 02/01/2027.
+- O backup atualizado do esquema e dos dados públicos foi guardado com ACL restrita e hashes SHA-256 verificados. A restauração em outro Postgres local passou. O pacote único das 14 migrações manteve 58 versões após rollback e chegou a 72 após aplicação na cópia. A conferência preservou a licença, proprietários, agendamentos, clientes, reservas públicas e notificações existentes da barbearia original.
+- O Supabase Auth agora tem a URL exata de retorno de recuperação de senha. A comparação posterior confirmou a configuração aplicada e a URL principal preservada. A validação do e-mail e da página em produção depende da publicação do código.
+- A conta autorizada para o primeiro superadmin tem e-mail confirmado e perfil no Supabase. O roteiro atualizado para as 72 versões provisionou uma conta fictícia com auditoria e reverteu a operação em ensaio. A concessão real fica para o corte.
+- O Supabase lista chaves publishable e secret e as duas chaves legadas. O painel do Vercel pediu login. A rotação dos segredos, a configuração do slug e a publicação continuam pendentes. Nenhuma migração foi aplicada em produção nesta retomada e o Git local segue sem commit novo ou push.
+
+### Configuração do Vercel após o login
+
+- A sessão autenticada confirmou que `barber-on-studio` está vinculado a `Binhu01/BarberOnStudio` e que a produção continua em `c002c31`. Os arquivos públicos da página de login confirmaram o mesmo projeto Supabase do ensaio.
+- O Vercel confirmou `NEXT_PUBLIC_BARBER_SLUG=minha-barbearia` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` em Production. As duas variáveis estão disponíveis para a próxima compilação. Nenhuma implantação foi acionada.
+- A chave `service_role` legada e as entradas de Resend e `CRON_SECRET` ainda aparecem no projeto. O Resend pediu login para continuar a troca da chave de e-mail. A revogação será feita após instalar e validar as substitutas, com conferência dos ambientes e dos consumidores legados.
+
+### Diagnóstico de e-mail após o login no Resend
+
+- A conta do Resend abriu com uma chave `RESEND_API_KEY` de acesso total marcada como sem atividade e zero domínios verificados. A correspondência entre essa chave e a variável protegida no Vercel não pôde ser confirmada. A revisão do ZIP mostrou a mesma marca de mascaramento nos campos de Resend, cron e URL do Supabase do export. A evidência de exposição confirmada se refere à `service_role` do `.env.local`.
+- O painel do Supabase Auth mostrou SMTP personalizado desativado. A recuperação de senha chama o Supabase Auth diretamente. A rotina de notificações, por sua vez, usa a integração Resend da organização ou a chave do Vercel e adota `noreply@barberon.com.br` quando o remetente não é configurado. O domínio tem DNS delegado à Cloudflare. A administração do domínio permanece sem confirmação.
+- O envio para clientes depende de confirmar o domínio de envio, verificá-lo no Resend e então instalar uma chave com permissão de envio. O SMTP do Supabase precisa ser configurado para os e-mails de autenticação. Nenhuma chave foi gerada, revogada ou usada para enviar mensagens nesta conferência.
+
+### Domínio de envio e preparação da rotação
+
+- O painel Domains do Vercel confirmou somente `barber-on-studio.vercel.app` neste projeto. Esse endereço pode continuar como URL do site. A verificação do remetente no Resend requer um domínio de envio com DNS administrado pelo responsável. O SMTP padrão continua em uso até a escolha e verificação desse domínio.
+- A consulta somente leitura encontrou três agendamentos internos ativos no Supabase, nenhum ligado ao cron da aplicação ou com marcador de chave administrativa, nenhuma integração Resend ativa e fila sem itens a processar. O Vault está habilitado e `pg_net` ainda precisa ser habilitado para o agendador hospedado do WhatsApp. O endpoint público de assinatura publicou uma chave assimétrica EC.
+- A sessão local de API do Vercel retornou 403 na consulta de conta e projeto. A sessão do navegador funcionou. Foram deixados prontos o formulário da chave exclusiva `barberon_vercel_production` no Supabase e o formulário Secret `SUPABASE_SECRET_KEY` em Production no Vercel para preenchimento manual. A chave legada continua ativa. A revogação depende da validação da substituta após a publicação autorizada.
+
+### Conferência do redeploy com a nova chave
+
+- O Supabase confirmou a chave exclusiva `barberon_vercel_production`. O Vercel mostrou `SUPABASE_SECRET_KEY` do tipo Secret em Production e o redeploy feito pelo usuário como Ready, com o domínio de produção e o commit `c002c31`.
+- A página inicial, o login e a agenda pública da barbearia original responderam HTTP 200. A agenda exibiu o seletor de serviços a partir de leituras com o cliente administrativo. O código implantado dá preferência a `SUPABASE_SECRET_KEY`. A chave publicável nova apareceu nos arquivos públicos do login. Nenhuma credencial foi exibida e nenhuma reserva ou mensagem foi criada.
+- O monitor `/api/health` retornou HTTP 503 porque a versão publicada usa o cliente anônimo para consultar `organizations` e recebeu permissão negada. A correção já validada localmente faz a sondagem administrativa no servidor. Preview ainda tem somente as variáveis legadas do Supabase e precisa ser conferido antes de desligá-las. O redeploy não levou as correções locais nem as migrações ao ar.
+
+### Conferência das prévias hospedadas e da revisão local
+
+- A implantação Preview mais recente no painel é da branch `qa/barber-on-e2e`, com commit `edc0de1`. O Vercel mostrou Standard Protection com autenticação ativa. Uma visita anônima à prévia recebeu redirecionamento para o login do Vercel. A sessão do painel abriu a tela de login da aplicação. O inventário do Supabase mostrou o BarberOn principal e nenhum projeto BarberOn QA acessível. O banco usado por cada prévia antiga não foi comprovado.
+- A consulta somente leitura no Supabase confirmou que as 58 versões são idênticas ao histórico-base do manifesto. Os 14 arquivos pendentes mantêm os hashes do ensaio. A licença segue ativa, com dois proprietários ativos, 14 agendamentos, nenhuma tabela pública sem RLS, fila vazia e nenhum superadmin ativo. O GitHub segue com `c002c31` na `main` e `b3914e1` na branch de revisão. A prévia local respondeu com banco e Auth disponíveis.
+- Falta decidir se a prévia antiga de QA pode sair de uso ou se deve ser migrada para um banco isolado. A chave legada continua ativa. A autorização anterior para revisão local segue em vigor para commit, push e deploy do código novo.
+
+### Encerramento do ambiente BarberOn-QA
+
+- O usuário confirmou que excluiu o projeto Supabase BarberOn-QA por não precisar mais dele. A revisão continua no ambiente funcional local com dados fictícios. A existência de deployments antigos no Vercel não indica que o projeto QA ainda exista.
+- O painel do Supabase principal mostra ECC P-256 como chave de assinatura atual e HS256 como chave anterior, substituída há 20 dias conforme a interface. O painel ainda oferece desativar as chaves de API legadas em conjunto. A desativação precisa levar em conta eventuais clientes móveis já distribuídos ou integrações externas que ainda usem essas credenciais. Após desativar as chaves legadas, o próximo passo da rotação é revogar a assinatura HS256 anterior e repetir as verificações do site. Nenhuma credencial ou implantação foi alterada nesta conferência.
+
+### Validação do login antes da desativação das chaves legadas
+
+- O usuário confirmou que a barbearia usa somente o site do Vercel e apresentou a tela autenticada da organização Minha Barbearia com o papel Proprietário após testar o login. A consulta agregada dos logs das últimas 24 horas encontrou 360 eventos da API e nenhum indicador típico de cliente móvel. Os logs não registram o cabeçalho `apikey` e não identificam a credencial usada em cada evento.
+- A desativação das chaves `anon` e `service_role` no projeto principal permanece como intervenção manual. Depois dela, repetir o login e a leitura do site e da agenda. A assinatura JWT antiga é revogada em uma ação separada.
+
+### Validação após desativar as chaves de API legadas
+
+- O usuário desativou as chaves legadas `anon` e `service_role` pelo painel do Supabase principal. A captura do painel confirmou a operação. No domínio de produção, página inicial, login e agenda pública da organização original responderam HTTP 200. A agenda exibiu o seletor de serviços e o login ainda usa a chave publicável moderna. Nenhuma reserva foi criada durante a verificação.
+- O monitor `/api/health` continuou retornando HTTP 503 pela mesma falta de permissão na sondagem anônima do commit `c002c31`. Falta repetir o login autenticado com as chaves de API desativadas e revogar a assinatura anterior HS256 no Supabase. A assinatura atual ECC P-256 deve permanecer em uso.
+- O usuário confirmou que o painel voltou a abrir normalmente depois da desativação. A revogação da assinatura anterior continua pendente.
+
+### Rotação das chaves legadas concluída
+
+- O usuário revogou a assinatura anterior no Supabase principal. Após recarregar o painel, `HS256 (Shared Secret)` apareceu em `Revoked keys` e `ECC (P-256)` em `Current`. O endpoint público de chaves de autenticação respondeu HTTP 200 com ES256.
+- Depois da revogação, a página inicial, a tela de login e a agenda pública voltaram HTTP 200. A página inicial apontou para a organização original e a agenda mostrou o seletor de serviços. O login autenticado foi confirmado pelo usuário após desativar as chaves de API e antes da revogação. A rodada posterior à revogação verificou somente páginas públicas.
+- O endpoint `/api/health` manteve o HTTP 503 já conhecido da sondagem anônima de `organizations`. O código corrigido continua na prévia local. As 14 migrações, o primeiro superadmin, o domínio de envio do Resend, a troca de credenciais do cron e a publicação permanecem no plano de entrega.
+
+### Versão local preparada para a entrega
+
+- `npm run check` aprovou a geração de tipos, TypeScript web e mobile, lint e 304 testes. O Chrome aprovou 14 cenários de licenciamento administrativo, landing page, cadastro, login, agenda pública e integrações simuladas. O monitor da prévia local também passou.
+- A lista privada da entrega inclui as alterações da aplicação e as 14 migrações com os hashes do ensaio. Os arquivos avulsos e os artefatos privados ficaram fora da lista. A triagem de padrões de credenciais nos arquivos selecionados não retornou correspondências.
+- O banco principal continua com as 58 versões esperadas, licença ativa, dois proprietários e 14 agendamentos da organização original. A fila estava vazia. O usuário foi consultado sobre o domínio de envio e a aprovação de publicação após a revisão local. A produção foi consultada em leitura e o índice do Git ficou intacto.
+
+### Envio autorizado da branch de revisão
+
+- O usuário autorizou commit e push para o GitHub e solicitou verificar o Resend em seguida. O destino é a branch `codex/finalization-recovery-2026-12-02` de `Binhu01/BarberOnStudio`, cuja implantação automática está desabilitada. A preparação preserva a `main`, o deployment atual e as 58 migrações instaladas em produção.

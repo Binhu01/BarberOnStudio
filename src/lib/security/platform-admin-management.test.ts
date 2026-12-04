@@ -44,3 +44,12 @@ it('deduplicates identical changes and rejects reuse with different roles',async
   expect(await scalar('SELECT count(*) FROM platform_admin_operations')).toBe(1);
   await reject(()=>change(chief,target,'super_admin',true,request),/outros dados/);
 });
+it('uses the confirmed Auth address for administrative grants and display', async () => {
+  await db.query("UPDATE profiles SET email='obsolete@local.invalid' WHERE id=$1", [target]);
+  const request = crypto.randomUUID();
+  await db.query("SELECT set_platform_admin_access_by_email($1,' PLATFORM-2@LOCAL.INVALID ','support',true,'Acesso administrativo autorizado',$2)", [chief, request]);
+  expect(await scalar("SELECT target_user_id FROM platform_admin_operations WHERE request_id=$1", [request])).toBe(target);
+  expect(await scalar("SELECT email FROM list_platform_admin_accesses($1) WHERE internal_role='support'", [chief])).toBe('platform-2@local.invalid');
+  expect(await scalar("SELECT has_column_privilege('authenticated','profiles','email','UPDATE')")).toBe(false);
+  expect(await scalar("SELECT has_column_privilege('authenticated','profiles','full_name','UPDATE')")).toBe(true);
+});

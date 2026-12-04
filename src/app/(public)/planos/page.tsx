@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import { Check, X, Sparkles, ArrowRight } from "lucide-react";
-import { getActivePlans, getPlanEntitlements } from "@/app/dashboard/billing/actions";
+import { getPublicPlans } from "@/lib/billing/public-plans";
 
 
 export const metadata: Metadata = {
@@ -42,17 +43,8 @@ function formatLimit(value: number | null, unit: string | null): string {
 }
 
 export default async function PlanosPage() {
-  const plans = await getActivePlans();
-
-  // Fetch entitlements for each plan's current version
-  const plansWithEntitlements = await Promise.all(
-    plans.map(async (plan) => {
-      const entitlements = plan.current_version
-        ? await getPlanEntitlements(plan.current_version.id)
-        : [];
-      return { ...plan, entitlements };
-    }),
-  );
+  await connection();
+  const plansWithEntitlements = await getPublicPlans();
 
   // Collect all feature keys across plans for comparison
   const allFeatureKeys = Array.from(

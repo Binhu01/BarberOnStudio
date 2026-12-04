@@ -6,8 +6,18 @@ import { getNotificationLogs } from "../actions";
 const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; icon: typeof CheckCircle2 }> = {
   sent: { label: "Enviado", color: "text-barber-gold", bg: "bg-barber-gold/10", icon: MessageCircle },
   delivered: { label: "Entregue", color: "text-barber-success", bg: "bg-barber-success/10", icon: CheckCircle2 },
+  read: { label: "Lido", color: "text-barber-success", bg: "bg-barber-success/10", icon: CheckCircle2 },
   failed: { label: "Falha", color: "text-barber-error", bg: "bg-barber-error/10", icon: XCircle },
+  cancelled: { label: "Cancelado", color: "text-barber-muted", bg: "bg-barber-dark/50", icon: XCircle },
+  sending: { label: "Enviando", color: "text-barber-gold", bg: "bg-barber-gold/10", icon: Clock },
+  queued: { label: "Na fila", color: "text-barber-warning", bg: "bg-barber-warning/10", icon: Clock },
   pending: { label: "Pendente", color: "text-barber-warning", bg: "bg-barber-warning/10", icon: Clock },
+};
+
+const EVENT_LABELS: Record<string, string> = {
+  appointment_confirmed: "Confirmação de agendamento",
+  appointment_reminder: "Lembrete de atendimento",
+  subscription_expiring: "Aviso de vencimento de plano",
 };
 
 const CHANNEL_LABELS: Record<string, string> = {
@@ -29,7 +39,7 @@ export default async function WhatsappHistoricoPage() {
         <div>
           <h1 className="font-display text-2xl font-bold text-barber-white">Histórico de Mensagens</h1>
           <p className="mt-1 text-sm text-barber-muted">
-            Registro completo de todas as notificações enviadas
+            Acompanhe as notificações na fila e o resultado dos envios
           </p>
         </div>
       </div>
@@ -85,7 +95,7 @@ export default async function WhatsappHistoricoPage() {
                     <td className="px-4 py-3 text-barber-white">
                       {log.recipient_phone ?? log.recipient_email ?? "—"}
                     </td>
-                    <td className="px-4 py-3 text-barber-muted">{log.event_type}</td>
+                    <td className="px-4 py-3 text-barber-muted">{EVENT_LABELS[log.event_type] ?? log.event_type}</td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${statusCfg.bg} ${statusCfg.color}`}>
                         <StatusIcon className="h-3 w-3" />

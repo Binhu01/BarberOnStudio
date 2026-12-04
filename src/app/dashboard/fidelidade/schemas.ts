@@ -49,11 +49,11 @@ export const addPointsSchema = z.object({
   card_id: z.string().uuid(),
   points: z.number().int().positive("Pontos devem ser positivos").max(1_000_000),
   description: z.string().max(500).optional(),
-  reference_type: z.enum(["manual", "bonus", "campaign"]).optional().default("manual"),
+  reference_type: z.enum(["manual", "campaign"]).optional().default("manual"),
   reference_id: z.string().uuid().optional(),
 }).superRefine((input, context) => {
   if ((input.reference_type === "manual") !== (input.reference_id === undefined)) {
-    context.addIssue({ code: "custom", path: ["reference_id"], message: "Bônus e campanhas exigem uma referência; ajustes manuais não usam referência" });
+    context.addIssue({ code: "custom", path: ["reference_id"], message: "Informe a campanha para conceder seu bônus. Ajustes manuais dispensam referência." });
   }
 });
 

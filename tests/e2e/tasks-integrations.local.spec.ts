@@ -64,6 +64,7 @@ test("WhatsApp e IA informam indisponibilidade externa; configurações de IA su
   await audit.login();
   await page.goto("/dashboard/whatsapp/configuracoes");
   await page.getByPlaceholder("Ex: 1234567890", { exact: true }).fill("1234567890");
+  await page.getByPlaceholder("Ex: 987654321", { exact: true }).fill("987654321");
   await page.getByPlaceholder("Token permanente da API", { exact: true }).fill("local-test-only-token");
   await page.getByRole("button", { name: "Próximo", exact: true }).click();
   await page.getByRole("button", { name: "Testar Conexão", exact: true }).click();
@@ -78,4 +79,40 @@ test("WhatsApp e IA informam indisponibilidade externa; configurações de IA su
   await page.getByRole("button", { name: "Salvar configurações", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Operação concluída");
   expect(await audit.query(`SELECT daily_limit||':'||max_tokens_per_request FROM ai_settings WHERE organization_id=${q(audit.org)}`)).toBe("7:2048");
+});
+
+test("WhatsApp salva os três modelos e permite editar prazos com o token já salvo", async ({ page, audit }) => {
+  await audit.login();
+  await page.route("**/api/whatsapp/test-connection", route => route.fulfill({
+    json: { success: true, phone_number: "+55 11 99999-9001", display_name: "Meta simulada" },
+  }));
+  await page.goto("/dashboard/whatsapp/configuracoes");
+  await page.getByPlaceholder("Ex: 1234567890", { exact: true }).fill("1234567890");
+  await page.getByPlaceholder("Ex: 987654321", { exact: true }).fill("987654321");
+  await page.getByPlaceholder("Token permanente da API", { exact: true }).fill("local-test-only-token");
+  await page.getByRole("button", { name: "Próximo", exact: true }).click();
+  await page.getByRole("button", { name: "Testar Conexão", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Configurações de Envio" })).toBeVisible();
+  await expect(page.getByLabel("Lembretes de agendamento (horas antes)")).toHaveValue("1");
+  await expect(page.getByLabel("Aviso de vencimento de assinatura (dias antes)")).toHaveValue("3");
+  await expect(page.getByRole("button", { name: "Ativar WhatsApp" })).toBeDisabled();
+  await page.getByLabel("Confirmação de agendamento", { exact: true }).fill("reserva_confirmada");
+  await page.getByLabel("Lembrete de agendamento", { exact: true }).fill("reserva_lembrete");
+  await page.getByLabel("Aviso de vencimento", { exact: true }).fill("plano_vencendo");
+  await page.getByRole("button", { name: "Ativar WhatsApp" }).click();
+  await expect(page.getByRole("heading", { name: "Configuração salva" })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Editar Configurações" }).click();
+  await page.getByLabel("Aviso de vencimento de assinatura (dias antes)").fill("4");
+  await page.getByRole("button", { name: "Ativar WhatsApp" }).click();
+  await expect(page.getByRole("heading", { name: "Configuração salva" })).toBeVisible();
+  expect(await audit.query(`SELECT reminder_hours_before || ':' || expiry_reminder_days || ':' || expiry_template
+    FROM whatsapp_config WHERE organization_id=${q(audit.org)} AND transactional_enabled_at IS NOT NULL
+      AND access_token_encrypted <> 'local-test-only-token'`)).toBe("1:4:plano_vencendo");
+
+  await audit.query(`INSERT INTO notification_logs (organization_id, channel, recipient_type, event_type, status)
+    VALUES (${q(audit.org)}, 'whatsapp', 'customer', 'appointment_reminder', 'cancelled')`);
+  await page.goto("/dashboard/whatsapp/historico");
+  const notice = page.getByRole("row").filter({ hasText: "Lembrete de atendimento" });
+  await expect(notice).toContainText("Cancelado");
 });

@@ -4,15 +4,15 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  /* Barber-On Studio — Dashboard Theme (gold/copper) */
-  --color-barber-dark: #1A1A1A;
-  --color-barber-graphite: #2D2D2D;
-  --color-barber-gold: #C9A96E;
-  --color-barber-copper: #B87333;
-  --color-barber-white: #FFFFFF;
-  --color-barber-light: #F5F5F5;
-  --color-barber-muted: #9CA3AF;
-  --color-barber-border: #3D3D3D;
+  /* Existing utilities map to the active Barber-On palette. */
+  --color-barber-dark: var(--barber-surface, #1A1A1A);
+  --color-barber-graphite: var(--barber-panel, #2D2D2D);
+  --color-barber-gold: var(--barber-highlight, #C9A96E);
+  --color-barber-copper: var(--barber-highlight-hover, #B87333);
+  --color-barber-white: var(--barber-heading, #FFFFFF);
+  --color-barber-light: var(--barber-silver, #F5F5F5);
+  --color-barber-muted: var(--barber-muted, #9CA3AF);
+  --color-barber-border: var(--barber-border, #3D3D3D);
   --color-barber-success: #22C55E;
   --color-barber-warning: #F59E0B;
   --color-barber-error: #EF4444;
@@ -92,6 +92,39 @@
   }
 }
 
+@media (forced-colors: none) {
+  #dashboard-sidebar > nav {
+    --scroll-thumb: color-mix(in srgb, var(--sidebar-foreground) 58%, var(--sidebar));
+  }
+
+  @supports selector(::-webkit-scrollbar) {
+    #dashboard-sidebar > nav::-webkit-scrollbar {
+      width: 10px;
+    }
+
+    #dashboard-sidebar > nav::-webkit-scrollbar-track {
+      background: var(--sidebar);
+    }
+
+    #dashboard-sidebar > nav::-webkit-scrollbar-thumb {
+      border: 2px solid var(--sidebar);
+      border-radius: 999px;
+      background: var(--scroll-thumb);
+    }
+
+    #dashboard-sidebar > nav::-webkit-scrollbar-thumb:hover {
+      background: var(--sidebar-primary);
+    }
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    #dashboard-sidebar > nav {
+      scrollbar-color: var(--scroll-thumb) var(--sidebar);
+      scrollbar-width: thin;
+    }
+  }
+}
+
 :root {
   /* Barber-On Studio — Dark-first theme */
   --background: #1A1A1A;
@@ -160,4 +193,60 @@
   --sidebar-accent-foreground: #C9A96E;
   --sidebar-border: #3D3D3D;
   --sidebar-ring: #C9A96E;
+}
+
+/* Set the theme at the document level so dashboard dialogs share the palette. */
+:root:has(:where([data-dashboard-theme], #dashboard-sidebar)) {
+  color-scheme: dark;
+  --barber-surface: #0C0E14;
+  --barber-panel: #171C26;
+  --barber-border: #334054;
+  --barber-heading: #F4F7FD;
+  --barber-silver: #D7DFEC;
+  --barber-muted: #A8B6CB;
+  --barber-highlight: #83B6FF;
+  --barber-highlight-hover: #BDD8FF;
+  --dashboard-action: #225FC9;
+  --dashboard-action-hover: #1A52B5;
+  --dashboard-action-foreground: #FFFFFF;
+
+  --background: var(--barber-surface);
+  --foreground: var(--barber-silver);
+  --card: var(--barber-panel);
+  --card-foreground: var(--barber-heading);
+  --popover: var(--barber-panel);
+  --popover-foreground: var(--barber-heading);
+  --primary: var(--dashboard-action);
+  --primary-foreground: var(--dashboard-action-foreground);
+  --secondary: #243146;
+  --secondary-foreground: var(--barber-silver);
+  --muted: #243146;
+  --muted-foreground: var(--barber-muted);
+  --accent: #203352;
+  --accent-foreground: var(--barber-heading);
+  --border: var(--barber-border);
+  --input: var(--barber-border);
+  --ring: var(--barber-highlight);
+  --chart-1: var(--barber-highlight);
+  --chart-2: var(--barber-silver);
+  --sidebar: var(--barber-surface);
+  --sidebar-foreground: var(--barber-silver);
+  --sidebar-primary: var(--barber-highlight);
+  --sidebar-primary-foreground: var(--barber-surface);
+  --sidebar-accent: var(--barber-panel);
+  --sidebar-accent-foreground: var(--barber-highlight);
+  --sidebar-border: var(--barber-border);
+  --sidebar-ring: var(--barber-highlight);
+}
+
+/* Solid actions use a deeper blue than links, icons and translucent badges. */
+:root:has(:where([data-dashboard-theme], #dashboard-sidebar)) .bg-barber-gold {
+  background-color: var(--dashboard-action);
+  color: var(--dashboard-action-foreground);
+}
+
+@media (hover: hover) {
+  :root:has(:where([data-dashboard-theme], #dashboard-sidebar)) .bg-barber-gold:is(.hover\:bg-barber-copper, .hover\:bg-barber-gold\/90):hover {
+    background-color: var(--dashboard-action-hover);
+  }
 }

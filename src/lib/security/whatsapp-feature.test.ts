@@ -24,9 +24,11 @@ const job = {
 let updates: Record<string, unknown>[];
 let configReads: number;
 const provider = vi.fn();
+let notice: { name: string; phone: string; parameters: string[] } | null;
 const dbFetch = vi.fn(async (request: RequestInfo | URL, init?: RequestInit) => {
   const url = String(request);
   if (url.includes("/rpc/claim_notification")) return Response.json(true);
+  if (url.includes("/rpc/get_whatsapp_notice_payload")) return Response.json(notice);
   if (url.includes("/notification_logs") && init?.method === "PATCH") {
     updates.push(JSON.parse(String(init.body)));
     return new Response(null, { status: 204 });
@@ -47,6 +49,7 @@ beforeEach(() => {
   state.rpc.mockReset();
   state.rpc.mockImplementation(async () => ({ data: state.enabled, error: state.error ? new Error("Unavailable") : null }));
   updates = []; configReads = 0;
+  notice = null;
   provider.mockReset(); provider.mockResolvedValue(Response.json({ messages: [{ id: "message" }] }));
 });
 
@@ -80,4 +83,32 @@ it("sends an authorized queued message after checking the job's subscribed featu
     expect(provider).toHaveBeenCalledTimes(1);
     expect(updates).toContainEqual(expect.objectContaining({ status: "sent", provider_message_id: "message" }));
   } finally { fetch.mockRestore(); vi.unstubAllEnvs(); }
+});
+
+it("sends a transactional template with positional parameters and records Meta's acceptance", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(provider);
+  vi.stubEnv("INTEGRATION_ENCRYPTION_KEY", Buffer.alloc(32, 9).toString("base64"));
+  notice = { name: "reserva_confirmada", phone: "5511999999999", parameters: ["Cliente", "Corte", "03/12 às 15:00"] };
+  try {
+    expect(await processNotificationLog(database(), { ...job, event_type: "appointment_confirmed", whatsapp_notice_key: "confirm:test" })).toEqual({ success: true });
+    const [url, request] = provider.mock.calls[0];
+    expect(url).toBe("https://graph.facebook.com/v25.0/123/messages");
+    expect(JSON.parse(request.body)).toEqual({
+      messaging_product: "whatsapp", recipient_type: "individual", to: notice.phone, type: "template",
+      template: { name: notice.name, language: { code: "pt_BR" },
+        components: [{ type: "body", parameters: notice.parameters.map(text => ({ type: "text", text })) }] },
+    });
+    expect(updates).toContainEqual(expect.objectContaining({status:"sent",provider_message_id:"message"}));
+  } finally { fetch.mockRestore(); vi.unstubAllEnvs(); }
+});
+
+it("cancels a revoked or legacy transactional notice without free-text fallback", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(provider);
+  try {
+    expect((await processNotificationLog(database(), { ...job, event_type: "appointment_confirmed", whatsapp_notice_key: "confirm:test" })).success).toBe(false);
+    expect((await processNotificationLog(database(), { ...job, event_type: "subscription_expiring" })).success).toBe(false);
+    expect(provider).not.toHaveBeenCalled();
+    expect(configReads).toBe(0);
+    expect(updates).toEqual([expect.objectContaining({status:"cancelled"}),expect.objectContaining({status:"cancelled"})]);
+  } finally { fetch.mockRestore(); }
 });

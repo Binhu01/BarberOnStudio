@@ -11,8 +11,6 @@ import { getOrgFromHeader } from "@/lib/organizations";
 import { getUserIdFromHeader } from "@/lib/auth-user";
 import { requirePlatformAdmin, type PlatformRole } from "@/lib/platform-admin";
 import type {
-  PlanWithCurrentVersion,
-  PlanEntitlement,
   Subscription,
   SubscriptionWithPlan,
   SubscriptionEvent,
@@ -20,6 +18,7 @@ import type {
   UsageSummary,
   SupportTicket,
   AdminDashboardStats,
+  PlanWithCurrentVersion,
   CreatePlanInput,
   UpdatePlanInput,
   CreatePlanVersionInput,
@@ -49,57 +48,6 @@ async function getPlatformAdminCtx(roles?: readonly PlatformRole[]) {
   return { supabase,userId,adminRole };
 }
 
-// ============================================================================
-// PUBLIC: Catálogo de Planos
-// ============================================================================
-
-export async function getActivePlans(): Promise<PlanWithCurrentVersion[]> {
-  const supabase = createAdminClient();
-  if (!supabase) return [];
-
-  const { data: plans } = await queryAll(
-    supabase
-      .from("subscription_plans")
-      .select("*")
-      .is("organization_id", null)
-      .eq("is_active", true)
-      .order("display_order", { ascending: true })
-      .order("id"),
-  );
-
-  const result: PlanWithCurrentVersion[] = [];
-  for (const plan of plans ?? []) {
-    const { data: version } = await supabase
-      .from("subscription_plan_versions")
-      .select("*")
-      .eq("plan_id", plan.id)
-      .not("published_at", "is", null)
-      .is("valid_until", null)
-      .order("version", { ascending: false })
-      .limit(1)
-      .single();
-
-    result.push({ ...plan, current_version: version ?? null });
-  }
-
-  return result;
-}
-
-export async function getPlanEntitlements(planVersionId: string): Promise<PlanEntitlement[]> {
-  const supabase = createAdminClient();
-  if (!supabase) return [];
-
-  const { data } = await queryAll(
-    supabase
-      .from("plan_entitlements")
-      .select("*")
-      .eq("plan_version_id", planVersionId)
-      .order("feature_key")
-      .order("id"),
-  );
-
-  return (data ?? []) as PlanEntitlement[];
-}
 
 // ============================================================================
 // EMPRESA: Minha Assinatura

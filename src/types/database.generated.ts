@@ -1250,6 +1250,7 @@ export type Database = { public: {
         "created_at": string;
         "updated_at": string;
         "full_name": string | null;
+        "whatsapp_notifications_opt_in": boolean;
       };
       Insert: {
         "id"?: string;
@@ -1269,6 +1270,7 @@ export type Database = { public: {
         "created_at"?: string;
         "updated_at"?: string;
         "full_name"?: never;
+        "whatsapp_notifications_opt_in"?: boolean;
       };
       Update: {
         "id"?: string;
@@ -1288,6 +1290,7 @@ export type Database = { public: {
         "created_at"?: string;
         "updated_at"?: string;
         "full_name"?: never;
+        "whatsapp_notifications_opt_in"?: boolean;
       };
       Relationships: [
         { foreignKeyName: "customers_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] }
@@ -2514,6 +2517,7 @@ export type Database = { public: {
         "updated_at": string;
         "campaign_id": string | null;
         "automation_rule_id": string | null;
+        "whatsapp_notice_key": string | null;
       };
       Insert: {
         "id"?: string;
@@ -2541,6 +2545,7 @@ export type Database = { public: {
         "updated_at"?: string;
         "campaign_id"?: string | null;
         "automation_rule_id"?: string | null;
+        "whatsapp_notice_key"?: string | null;
       };
       Update: {
         "id"?: string;
@@ -2568,6 +2573,7 @@ export type Database = { public: {
         "updated_at"?: string;
         "campaign_id"?: string | null;
         "automation_rule_id"?: string | null;
+        "whatsapp_notice_key"?: string | null;
       };
       Relationships: [
         { foreignKeyName: "notification_logs_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] },
@@ -3720,6 +3726,7 @@ export type Database = { public: {
         "updated_at": string;
         "calendar_event_id": string | null;
         "token_expires_at": string | null;
+        "whatsapp_notifications_opt_in": boolean;
       };
       Insert: {
         "id"?: string;
@@ -3740,6 +3747,7 @@ export type Database = { public: {
         "updated_at"?: string;
         "calendar_event_id"?: string | null;
         "token_expires_at"?: string | null;
+        "whatsapp_notifications_opt_in"?: boolean;
       };
       Update: {
         "id"?: string;
@@ -3760,6 +3768,7 @@ export type Database = { public: {
         "updated_at"?: string;
         "calendar_event_id"?: string | null;
         "token_expires_at"?: string | null;
+        "whatsapp_notifications_opt_in"?: boolean;
       };
       Relationships: [
         { foreignKeyName: "public_bookings_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] },
@@ -4127,6 +4136,7 @@ export type Database = { public: {
         "created_by": string | null;
         "created_at": string;
         "updated_at": string;
+        "reward_points": number | null;
       };
       Insert: {
         "id"?: string;
@@ -4148,6 +4158,7 @@ export type Database = { public: {
         "created_by"?: string | null;
         "created_at"?: string;
         "updated_at"?: string;
+        "reward_points"?: number | null;
       };
       Update: {
         "id"?: string;
@@ -4169,6 +4180,7 @@ export type Database = { public: {
         "created_by"?: string | null;
         "created_at"?: string;
         "updated_at"?: string;
+        "reward_points"?: number | null;
       };
       Relationships: [
         { foreignKeyName: "reactivation_campaigns_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] },
@@ -5591,6 +5603,10 @@ export type Database = { public: {
         "last_webhook_received_at": string | null;
         "created_at": string;
         "updated_at": string;
+        "confirmation_template": string | null;
+        "reminder_template": string | null;
+        "expiry_template": string | null;
+        "transactional_enabled_at": string | null;
       };
       Insert: {
         "id"?: string;
@@ -5607,6 +5623,10 @@ export type Database = { public: {
         "last_webhook_received_at"?: string | null;
         "created_at"?: string;
         "updated_at"?: string;
+        "confirmation_template"?: string | null;
+        "reminder_template"?: string | null;
+        "expiry_template"?: string | null;
+        "transactional_enabled_at"?: string | null;
       };
       Update: {
         "id"?: string;
@@ -5623,6 +5643,10 @@ export type Database = { public: {
         "last_webhook_received_at"?: string | null;
         "created_at"?: string;
         "updated_at"?: string;
+        "confirmation_template"?: string | null;
+        "reminder_template"?: string | null;
+        "expiry_template"?: string | null;
+        "transactional_enabled_at"?: string | null;
       };
       Relationships: [
         { foreignKeyName: "whatsapp_config_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: true; referencedRelation: "organizations"; referencedColumns: ["id"] }
@@ -5943,6 +5967,22 @@ export type Database = { public: {
 
       ];
     };
+    "whatsapp_transactional_notices": {
+      Row: {
+        "organization_id": string | null;
+        "event_reference_id": string | null;
+        "phone": string | null;
+        "event_type": string | null;
+        "notice_key": string | null;
+        "template_name": string | null;
+        "due_at": string | null;
+        "expires_at": string | null;
+        "parameters": Json | null;
+      };
+      Relationships: [
+
+      ];
+    };
   };
   Functions: {
     "accept_invitation": { Args: { "p_token": string | null; "p_user_id": string | null }; Returns: string };
@@ -5985,15 +6025,18 @@ export type Database = { public: {
     "create_notification": { Args: { "p_org_id": string | null; "p_recipient_id": string | null; "p_type": string | null; "p_title": string | null; "p_body"?: string | null; "p_link"?: string | null; "p_metadata"?: Json | null }; Returns: string };
     "create_organization_with_owner": { Args: { "p_user_id": string | null; "p_name": string | null; "p_slug": string | null }; Returns: string };
     "create_public_booking_atomic": { Args: { "p_org_id": string | null; "p_service_id": string | null; "p_barber_id": string | null; "p_scheduled_at": string | null; "p_name": string | null; "p_phone": string | null; "p_email"?: string | null; "p_notes"?: string | null }; Returns: Json };
+    "create_public_booking_with_whatsapp_consent": { Args: { "p_org_id": string | null; "p_service_id": string | null; "p_barber_id": string | null; "p_scheduled_at": string | null; "p_name": string | null; "p_phone": string | null; "p_email": string | null; "p_notes": string | null; "p_whatsapp_opt_in": boolean | null }; Returns: Json };
     "create_public_calendar_event": { Args: { "p_organization_id": string | null; "p_title": string | null; "p_description": string | null; "p_start_at": string | null; "p_end_at": string | null; "p_barber_service_id": string | null; "p_assigned_barber_id": string | null; "p_total_price": number | null; "p_status": string | null; "p_notes": string | null; "p_created_by": string | null }; Returns: string };
     "create_purchase_receipt_atomic": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_request_id": string | null; "p_order_id": string | null; "p_warehouse_id": string | null; "p_received_at": string | null; "p_items": Json | null; "p_notes"?: string | null }; Returns: Json };
     "current_subscription_plan": { Args: { "p_org_id": string | null }; Returns: string };
     "effective_organization_entitlement": { Args: { "p_org_id": string | null; "p_feature_key": string | null }; Returns: ({ "is_enabled": boolean; "limit_value": number; "limit_unit": string })[] };
+    "enforce_notification_recipient": { Args: Record<PropertyKey, never>; Returns: unknown };
     "enforce_operating_license": { Args: Record<PropertyKey, never>; Returns: unknown };
     "enforce_organization_references": { Args: Record<PropertyKey, never>; Returns: unknown };
     "enforce_premium_feature": { Args: Record<PropertyKey, never>; Returns: unknown };
     "enforce_sales_line": { Args: Record<PropertyKey, never>; Returns: unknown };
     "enforce_subscription_record_limit": { Args: Record<PropertyKey, never>; Returns: unknown };
+    "enqueue_whatsapp_transactional_notices": { Args: Record<PropertyKey, never>; Returns: number };
     "execute_financial_operation": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_operation_id": string | null; "p_operation": string | null; "p_payload": Json | null }; Returns: string };
     "generate_monthly_closing": { Args: { "p_org_id": string | null; "p_year": number | null; "p_month": number | null }; Returns: string };
     "generate_receivable_from_completed_order": { Args: { "p_order_id": string | null }; Returns: string };
@@ -6024,6 +6067,7 @@ export type Database = { public: {
     "get_report_monthly_cashflow": { Args: { "p_org_id": string | null; "p_months"?: number | null }; Returns: ({ "month_start": string; "total_income": number; "total_expense": number; "net_flow": number })[] };
     "get_subscription_summary": { Args: { "p_org_id": string | null }; Returns: ({ "total_active": number; "total_paused": number; "total_cancelled": number; "monthly_revenue": number; "upcoming_renewals_7d": number; "avg_services_used": number })[] };
     "get_unread_notification_count": { Args: { "p_user_id": string | null }; Returns: number };
+    "get_whatsapp_notice_payload": { Args: { "p_id": string | null }; Returns: Json };
     "gin_extract_query_trgm": { Args: { "arg1": string | null; "arg2": unknown | null; "arg3": number | null; "arg4": unknown | null; "arg5": unknown | null; "arg6": unknown | null; "arg7": unknown | null }; Returns: unknown };
     "gin_extract_value_trgm": { Args: { "arg1": string | null; "arg2": unknown | null }; Returns: unknown };
     "gin_trgm_consistent": { Args: { "arg1": unknown | null; "arg2": number | null; "arg3": string | null; "arg4": number | null; "arg5": unknown | null; "arg6": unknown | null; "arg7": unknown | null; "arg8": unknown | null }; Returns: boolean };
@@ -6046,6 +6090,7 @@ export type Database = { public: {
     "is_member_of": { Args: { "p_org_id": string | null }; Returns: boolean };
     "is_platform_admin": { Args: { "p_user_id": string | null }; Returns: boolean };
     "link_appointment_to_order": { Args: { "p_order_id": string | null; "p_appointment_id": string | null }; Returns: undefined };
+    "list_platform_admin_accesses": { Args: { "p_actor": string | null }; Returns: ({ "id": string; "full_name": string; "email": string; "internal_role": string; "is_active": boolean })[] };
     "list_platform_license_snapshots": { Args: { "p_actor": string | null }; Returns: ({ "id": string; "name": string; "slug": string; "subscription_id": string; "status": string; "billing_provider": string; "current_period_end": string; "license_is_permanent": boolean; "is_valid": boolean })[] };
     "log_audit": { Args: { "p_org_id": string | null; "p_actor": string | null; "p_action": string | null; "p_module": string | null; "p_resource_type"?: string | null; "p_resource_id"?: string | null; "p_metadata"?: Json | null }; Returns: undefined };
     "log_platform_audit": { Args: { "p_actor": string | null; "p_action": string | null; "p_resource_type": string | null; "p_resource_id"?: string | null; "p_metadata"?: Json | null }; Returns: undefined };
@@ -6062,6 +6107,7 @@ export type Database = { public: {
     "populate_reactivation_campaign": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_reactivation_campaign_id": string | null }; Returns: number };
     "process_subscription_renewals": { Args: { "p_org_id"?: string | null }; Returns: ({ "renewed_count": number; "expired_count": number })[] };
     "process_subscription_renewals_enhanced": { Args: { "p_org_id"?: string | null }; Returns: ({ "renewed_count": number; "expired_count": number; "receivables_created": number })[] };
+    "protect_customer_whatsapp_consent": { Args: Record<PropertyKey, never>; Returns: unknown };
     "public_booking_is_available": { Args: { "p_org_id": string | null }; Returns: boolean };
     "query_receivables_aging": { Args: { "p_org_id": string | null }; Returns: ({ "aging_bucket": string; "outstanding_amount": number; "receivable_count": number })[] };
     "queue_automation_notification": { Args: { "p_org_id": string | null; "p_event_type": string | null; "p_recipient_id": string | null; "p_recipient_phone": string | null; "p_recipient_email": string | null; "p_reference_id"?: string | null; "p_metadata"?: Json | null }; Returns: number };
@@ -6082,6 +6128,7 @@ export type Database = { public: {
     "reverse_payment": { Args: { "p_org_id": string | null; "p_payment_id": string | null; "p_reason": string | null; "p_user_id": string | null }; Returns: string };
     "save_custom_role_permissions": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_role_id": string | null; "p_name": string | null; "p_description": string | null; "p_keys": (string)[] | null }; Returns: string };
     "save_sales_document": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_kind": string | null; "p_document_id": string | null; "p_document": Json | null }; Returns: string };
+    "search_customer_records": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_search": string | null }; Returns: (Database["public"]["Tables"]["customers"]["Row"])[] };
     "search_team_members": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_search"?: string | null; "p_role"?: string | null; "p_status"?: string | null; "p_department_id"?: string | null; "p_page"?: number | null; "p_per_page"?: number | null }; Returns: Json };
     "seed_default_financial_data": { Args: Record<PropertyKey, never>; Returns: unknown };
     "seed_default_pipeline": { Args: Record<PropertyKey, never>; Returns: unknown };
@@ -6092,7 +6139,9 @@ export type Database = { public: {
     "set_limit": { Args: { "arg1": number | null }; Returns: number };
     "set_member_permission_overrides": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_membership_id": string | null; "p_overrides": Json | null }; Returns: undefined };
     "set_platform_admin_access": { Args: { "p_actor": string | null; "p_target": string | null; "p_role": string | null; "p_active": boolean | null; "p_reason": string | null; "p_request_id": string | null }; Returns: undefined };
+    "set_platform_admin_access_by_email": { Args: { "p_actor": string | null; "p_confirmed_email": string | null; "p_role": string | null; "p_active": boolean | null; "p_reason": string | null; "p_request_id": string | null }; Returns: undefined };
     "set_recipient_organization": { Args: Record<PropertyKey, never>; Returns: unknown };
+    "set_whatsapp_transactional_start": { Args: Record<PropertyKey, never>; Returns: unknown };
     "show_limit": { Args: Record<PropertyKey, never>; Returns: number };
     "show_trgm": { Args: { "arg1": string | null }; Returns: (string)[] };
     "similarity": { Args: { "arg1": string | null; "arg2": string | null }; Returns: number };
@@ -6110,6 +6159,7 @@ export type Database = { public: {
     "update_notification_status": { Args: { "p_log_id": string | null; "p_status": string | null; "p_provider_message_id"?: string | null; "p_error_message"?: string | null }; Returns: undefined };
     "update_updated_at_column": { Args: Record<PropertyKey, never>; Returns: unknown };
     "validate_schedule_against_general": { Args: { "p_org_id": string | null; "p_membership_id": string | null; "p_day_of_week": number | null; "p_start_time": string | null; "p_end_time": string | null; "p_lunch_start"?: string | null; "p_lunch_end"?: string | null }; Returns: ({ "is_valid": boolean; "error_message": string })[] };
+    "whatsapp_brazil_phone": { Args: { "p_value": string | null }; Returns: string };
     "word_similarity": { Args: { "arg1": string | null; "arg2": string | null }; Returns: number };
     "word_similarity_commutator_op": { Args: { "arg1": string | null; "arg2": string | null }; Returns: boolean };
     "word_similarity_dist_commutator_op": { Args: { "arg1": string | null; "arg2": string | null }; Returns: number };

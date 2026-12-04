@@ -16,7 +16,11 @@ export default async function ComandaDetailPage({
   const comanda = await getComandaById(id);
 
   if (!comanda) notFound();
-  const products = await checkPermission("orders.edit") ? await getComandaProducts() : [];
+  const [canEdit, canRegisterPayment] = await Promise.all([
+    checkPermission("orders.edit"),
+    checkPermission("payments.register_inbound"),
+  ]);
+  const products = canEdit ? await getComandaProducts() : [];
 
   return (
     <div className="space-y-6">
@@ -29,7 +33,7 @@ export default async function ComandaDetailPage({
         Voltar para Comandas
       </Link>
 
-      <ComandaDetailClient comanda={comanda} products={products} />
+      <ComandaDetailClient comanda={comanda} products={products} canEdit={canEdit} canRegisterPayment={canRegisterPayment} />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 "use server";
 import { queryAll } from "@/lib/query-all";
+import { containsTextFilter } from "@/lib/postgrest-search";
 import { databaseJson } from "@/lib/database-json";
 import type { TableUpdate } from "@/types/database";
 
@@ -185,8 +186,7 @@ export async function getTasks(filters?: TaskFilters) {
   }
 
   if (filters?.search) {
-    const escaped = filters.search.replace(/([%_,()])/g, "\\$1");
-    query = query.or(`title.ilike.%${escaped}%,description.ilike.%${escaped}%`);
+    query = query.or(containsTextFilter(filters.search, ["title", "description"]));
   }
 
   const { data, error, count } = await query;
@@ -1053,25 +1053,20 @@ export async function respondToEvent(
 
 export async function getNotifications(page = 1, perPage = 20): Promise<NotificationCenterData> {
   await requireActionPermission("tasks.view");
-  const ctx = await getAdminCtx();
-  if (!ctx.supabase) return { notifications: [], unread_count: 0, has_more: false };
-  const { supabase, userId } = ctx;
+  const { supabase, userId, orgId } = await getCtx();
   const offset = (page - 1) * perPage;
 
   const { data, error, count } = await supabase
     .from("notifications")
     .select("*", { count: "exact" })
+    .eq("organization_id", orgId)
     .eq("recipient_id", userId)
     .order("created_at", { ascending: false })
     .range(offset, offset + perPage - 1);
 
   if (error) throw new Error(error.message);
 
-  const { count: unreadCount } = await supabase
-    .from("notifications")
-    .select("*", { count: "exact", head: true })
-    .eq("recipient_id", userId)
-    .eq("is_read", false);
+  const unreadCount = await countUnreadNotifications(supabase, orgId, userId);
 
   return {
     notifications: (data ?? []) as Notification[],
@@ -1082,26 +1077,29 @@ export async function getNotifications(page = 1, perPage = 20): Promise<Notifica
 
 export async function getUnreadNotificationCount(): Promise<number> {
   await requireActionPermission("tasks.view");
-  const ctx = await getAdminCtx();
-  if (!ctx.supabase) return 0;
-  const { userId } = ctx;
+  const { supabase, userId, orgId } = await getCtx();
+  return countUnreadNotifications(supabase, orgId, userId);
+}
 
-  const { data, error } = await tenantRpc("get_unread_notification_count", {
-    p_user_id: userId,
-  });
-
+async function countUnreadNotifications(supabase: ReturnType<typeof requireAdminClient>, orgId: string, userId: string) {
+  const { count, error } = await supabase.from("notifications")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", orgId)
+    .eq("recipient_id", userId)
+    .eq("is_read", false);
   if (error) throw new Error(error.message);
-  return data ?? 0;
+  return count ?? 0;
 }
 
 export async function markNotificationRead(notificationId: string) {
   await requireActionPermission("tasks.manage");
-  const { supabase, userId } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { error } = await supabase
     .from("notifications")
     .update({ is_read: true, read_at: new Date().toISOString() })
     .eq("id", notificationId)
+    .eq("organization_id", orgId)
     .eq("recipient_id", userId);
 
   if (error) throw new Error(error.message);
@@ -1110,11 +1108,13 @@ export async function markNotificationRead(notificationId: string) {
 
 export async function markAllNotificationsRead() {
   await requireActionPermission("tasks.manage");
-  const { userId } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
-  const { error } = await tenantRpc("mark_all_notifications_read", {
-    p_user_id: userId,
-  });
+  const { error } = await supabase.from("notifications")
+    .update({ is_read: true, read_at: new Date().toISOString() })
+    .eq("organization_id", orgId)
+    .eq("recipient_id", userId)
+    .eq("is_read", false);
 
   if (error) throw new Error(error.message);
   reval();
@@ -1122,12 +1122,13 @@ export async function markAllNotificationsRead() {
 
 export async function deleteNotification(notificationId: string) {
   await requireActionPermission("tasks.manage");
-  const { supabase, userId } = await getCtx();
+  const { supabase, userId, orgId } = await getCtx();
 
   const { error } = await supabase
     .from("notifications")
     .delete()
     .eq("id", notificationId)
+    .eq("organization_id", orgId)
     .eq("recipient_id", userId);
 
   if (error) throw new Error(error.message);

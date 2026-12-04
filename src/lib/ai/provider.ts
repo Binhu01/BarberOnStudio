@@ -72,8 +72,10 @@ export interface StreamCallbacks {
   onError: (error: string) => void;
 }
 
+export type ChatMessage = Anthropic.MessageParam;
+
 export async function streamChatCompletion(params: {
-  messages: Array<{ role: "user" | "assistant"; content: string | Anthropic.ContentBlockParam[] }>;
+  messages: ChatMessage[];
   tools: ToolDefinition[];
   maxTokens?: number;
   callbacks: StreamCallbacks;
@@ -87,7 +89,7 @@ export async function streamChatCompletion(params: {
       model,
       max_tokens: maxTokens,
       system: SYSTEM_PROMPT,
-      messages: params.messages as Anthropic.MessageParam[],
+      messages: params.messages,
       tools: toAnthropicTools(params.tools),
     });
 

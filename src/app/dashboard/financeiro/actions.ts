@@ -1,5 +1,6 @@
 "use server";
 import { queryAll } from "@/lib/query-all";
+import { containsTextFilter } from "@/lib/postgrest-search";
 import { businessDate, dateFilterStart, dateFilterEnd, addCalendarDays } from "@/lib/business-date";
 import { getOrganizationTimeZone } from "@/lib/organizations";
 import { requiredValue } from "@/lib/required-value";
@@ -444,9 +445,7 @@ export async function getPayables(filters?: {
   if (filters?.date_from) query = query.gte("due_date", filters.date_from);
   if (filters?.date_to) query = query.lte("due_date", filters.date_to);
   if (filters?.search)
-    query = query.or(
-      `counterparty_name.ilike.%${filters.search}%,description.ilike.%${filters.search}%`,
-    );
+    query = query.or(containsTextFilter(filters.search, ["counterparty_name", "description"]));
 
   const { data, error, count } = await query;
   if (error) throw error;

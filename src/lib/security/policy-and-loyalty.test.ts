@@ -97,7 +97,10 @@ it("limits campaign bonuses to one per customer even across different cards and 
   const customer = await scalar("INSERT INTO customers(organization_id,name) VALUES($1,'Campaign customer') RETURNING id", [org]) as string;
   const secondProgram = await scalar("INSERT INTO loyalty_programs(organization_id,name) VALUES($1,'Second program') RETURNING id", [org]) as string;
   const first = await newCard(org, program, customer), second = await newCard(org, secondProgram, customer);
-  const campaign = await scalar("INSERT INTO reactivation_campaigns(organization_id,name,message_template) VALUES($1,'Local campaign','Local message') RETURNING id", [org]) as string;
+  const campaign = await scalar("INSERT INTO reactivation_campaigns(organization_id,name,message_template,status,reward_points) VALUES($1,'Local campaign','Local message','completed',50) RETURNING id", [org]) as string;
+  await expect(mutate(first, "add", 50, crypto.randomUUID(), "campaign", campaign)).rejects.toThrow("não elegível");
+  await db.query("INSERT INTO reactivation_recipients(organization_id,campaign_id,customer_profile_id,status) VALUES($1,$2,$3,'sent')", [org, campaign, customer]);
+  await expect(mutate(first, "add", 51, crypto.randomUUID(), "campaign", campaign)).rejects.toThrow("não elegível");
   const outcomes = await Promise.allSettled([mutate(first, "add", 50, crypto.randomUUID(), "campaign", campaign), mutate(second, "add", 50, crypto.randomUUID(), "campaign", campaign)]);
   expect(outcomes.filter(result => result.status === "fulfilled")).toHaveLength(1);
   expect(outcomes.filter(result => result.status === "rejected")).toHaveLength(1);
@@ -136,6 +139,7 @@ it("requires stable request IDs and source references in action payloads", () =>
   expect(addPointsSchema.safeParse({ ...input, request_id: undefined }).success).toBe(false);
   expect(addPointsSchema.safeParse({ ...input, reference_type: "campaign" }).success).toBe(false);
   expect(addPointsSchema.safeParse({ ...input, reference_type: "campaign", reference_id: crypto.randomUUID() }).success).toBe(true);
+  expect(addPointsSchema.safeParse({ ...input, reference_type: "bonus", reference_id: crypto.randomUUID() }).success).toBe(false);
   expect(redeemPointsSchema.safeParse({ ...input, points: 1000001 }).success).toBe(false);
 });
 

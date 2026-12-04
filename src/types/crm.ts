@@ -12,6 +12,7 @@ export interface Customer {
   email: string | null;
   phone: string | null;
   whatsapp: string | null;
+  whatsapp_notifications_opt_in?: boolean;
   primary_contact_name: string | null;
   source: string | null;
   category: string | null;

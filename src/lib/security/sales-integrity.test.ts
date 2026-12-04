@@ -78,6 +78,8 @@ describe("Sale integrity at application and database boundaries", () => {
     await db.query("SELECT mutate_comanda_item($1,$2,'insert',$3,NULL,$4)", [org, employee, order, { ...line, product_id: product }]);
     expect(Number(await scalar("SELECT total FROM orders WHERE id=$1", [order]))).toBe(35);
     await expect(db.query("SELECT complete_comanda($1,$2,$3,1,$4,NULL)", [org, employee, order, [{ payment_method: "cash", amount: 34 }]])).rejects.toThrow("products.change_price");
+    await expect(db.query("SELECT complete_comanda($1,$2,$3,0,$4,NULL)", [org, employee, order, [{ payment_method: "pix", amount: 35 }]])).rejects.toThrow("payments.register_inbound");
+    expect(await scalar("SELECT count(*) FROM order_payments WHERE order_id=$1", [order])).toBe(0);
   });
   it("converts a quote once in the same transaction as its order and items", async () => {
     const quote = await scalar("SELECT save_sales_document($1,$2,'quote',NULL,$3)", [org, owner, { customer_id: customer, valid_until: "2030-01-01", items: [line] }]);

@@ -154,13 +154,14 @@ export async function createPublicBooking(
     assigned_barber_id?: string | null;
     customer_name: string;
     customer_phone: string;
+    whatsapp_opt_in?: boolean;
     customer_email?: string | null;
     scheduled_at: string;
     notes?: string | null;
   },
 ): Promise<{ booking_id: string; confirmation_token: string }> {
   const parsed = createPublicBookingSchema.parse(input);
-  const { data, error } = await getPublicClient().rpc("create_public_booking_atomic", {
+  const { data, error } = await getPublicClient().rpc("create_public_booking_with_whatsapp_consent", {
     p_org_id: orgId,
     p_service_id: parsed.barber_service_id,
     p_barber_id: parsed.assigned_barber_id ?? null,
@@ -169,6 +170,7 @@ export async function createPublicBooking(
     p_phone: parsed.customer_phone.replace(/\D/g, ""),
     p_email: parsed.customer_email ?? null,
     p_notes: parsed.notes ?? null,
+    p_whatsapp_opt_in: parsed.whatsapp_opt_in === true,
   });
   if (error) throw error;
   const booking = publicBookingResult.parse(data);

@@ -1,6 +1,7 @@
 
 import { connection } from "next/server";
-import { Clock, Plus, ToggleLeft, ToggleRight, Bell } from "lucide-react";
+import { Clock, ToggleLeft, ToggleRight, Bell } from "lucide-react";
+import Link from "next/link";
 import { getAutomationRules } from "../actions";
 
 const EVENT_LABELS: Record<string, string> = {
@@ -27,13 +28,19 @@ const CHANNEL_LABELS: Record<string, string> = {
   sms: "SMS",
   in_app: "In-app",
 };
+const managedWhatsappEvents = new Set([
+  "appointment_created", "appointment_confirmed", "appointment_reminder_24h", "appointment_reminder_1h",
+  "subscription_expiring_7d", "subscription_expiring_3d",
+]);
 
 export default async function WhatsappLembretesPage() {
   // Opt out of static prerendering — required when cacheComponents: true
 
   await connection();
 
-  const rules = await getAutomationRules().catch(() => []);
+  const rules = (await getAutomationRules().catch(() => [])).filter(
+    rule => rule.channel !== "whatsapp" || !managedWhatsappEvents.has(rule.event_type),
+  );
 
   return (
     <div className="space-y-6">
@@ -43,23 +50,19 @@ export default async function WhatsappLembretesPage() {
             Lembretes Automáticos
           </h1>
           <p className="mt-1 text-sm text-barber-muted">
-            Configure regras de notificação automática para agendamentos, assinaturas e mais
+            Configure no WhatsApp os modelos e os horários dos avisos de agendamento e vencimento.
           </p>
         </div>
-        <button className="inline-flex items-center gap-2 rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-barber-white transition-colors hover:bg-barber-copper">
-          <Plus className="h-4 w-4" />
-          Nova Regra
-        </button>
+        <Link href="/dashboard/whatsapp/configuracoes" className="inline-flex items-center rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-barber-white transition-colors hover:bg-barber-copper">
+          Configurar avisos
+        </Link>
       </div>
 
       {rules.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-barber-border bg-barber-graphite py-16 text-center shadow-sm">
           <Bell className="mb-3 h-10 w-10 text-barber-muted/40" />
           <p className="text-sm font-medium text-barber-white">
-            Nenhuma regra de lembrete configurada
-          </p>
-          <p className="mt-1 text-xs text-barber-muted">
-            Crie regras para enviar notificações automáticas aos clientes
+            Nenhuma regra adicional configurada
           </p>
         </div>
       ) : (

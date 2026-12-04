@@ -103,7 +103,7 @@ test("clientes: editar, pesquisar e preservar notas", async ({ page, audit }) =>
 
 test("leads: cadastrar, editar e converter em cliente", async ({ page, audit }) => {
   await audit.login();
-  const name = "Lead navegador " + audit.marker;
+  const name = `Lead navegador, "Corte" (${audit.marker})`;
   await page.goto("/dashboard/leads/novo");
   await page.getByLabel("Nome *", { exact: true }).fill(name);
   await page.getByLabel("Telefone", { exact: true }).fill("82999990003");
@@ -113,6 +113,13 @@ test("leads: cadastrar, editar e converter em cliente", async ({ page, audit }) 
   await expect(page).toHaveURL(/\/dashboard\/leads(?:\/[0-9a-f-]{36})?$/);
   const id = await audit.query(`SELECT id FROM leads WHERE organization_id=${q(audit.org)} AND name=${q(name)}`);
   expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  await page.goto("/dashboard/leads");
+  const search = page.getByPlaceholder("Buscar por nome, empresa ou e-mail...");
+  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await search.fill("Sem correspondência " + audit.marker);
+  await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+  await search.fill(name);
+  await expect(page.getByText(name, { exact: true })).toBeVisible();
   await page.goto(`/dashboard/leads/${id}/editar`);
   await expect(page.getByLabel("Nome *", { exact: true })).toHaveValue(name);
   await page.getByLabel("Nome *", { exact: true }).fill(name + " Editado");

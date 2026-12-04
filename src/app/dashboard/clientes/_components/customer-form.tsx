@@ -48,6 +48,7 @@ export default function CustomerForm({ initialData, onSubmit, submitLabel }: Cus
       email: initialData?.email ?? "",
       phone: initialData?.phone ?? "",
       whatsapp: initialData?.whatsapp ?? "",
+      whatsapp_notifications_opt_in: initialData?.whatsapp_notifications_opt_in ?? false,
       primary_contact_name: initialData?.primary_contact_name ?? "",
       source: initialData?.source ?? "",
       category: initialData?.category ?? "",
@@ -208,6 +209,11 @@ export default function CustomerForm({ initialData, onSubmit, submitLabel }: Cus
               className="mt-1 w-full rounded-lg border border-barber-border px-3 py-2 text-sm text-barber-dark placeholder:text-barber-text-secondary focus:border-barber-blue focus:outline-none focus:ring-1 focus:ring-barber-blue"
             />
           </div>
+
+          <label className="flex items-start gap-2.5 text-sm text-barber-light md:col-span-2">
+            <input type="checkbox" {...register("whatsapp_notifications_opt_in")} className="mt-0.5 h-4 w-4 accent-blue-600" />
+            <span>O cliente autorizou receber confirmações, lembretes e avisos de vencimento pelo WhatsApp. Ao trocar o número, salve e confirme a autorização novamente.</span>
+          </label>
 
           {/* Primary Contact Name */}
           <div>

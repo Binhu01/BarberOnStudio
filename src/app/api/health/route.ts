@@ -6,75 +6,49 @@
 // =============================================================================
 
 import { connection } from "next/server";
+import { requireAdminClient } from "@/lib/supabase/admin";
+import { getSupabasePublicKey } from "@/lib/supabase/public-key";
+
+type ServiceStatus = { status: "up" | "down" | "slow"; latency_ms: number };
 
 interface HealthCheckResult {
   status: "healthy" | "degraded" | "unhealthy";
   timestamp: string;
   uptime_seconds: number;
-  checks: Record<string, {
-    status: "up" | "down" | "slow";
-    latency_ms?: number;
-    error?: string;
-  }>;
+  checks: Record<string, ServiceStatus>;
   version?: string;
 }
 
 const startTime = Date.now();
 
-async function checkDatabase(): Promise<{ status: "up" | "down" | "slow"; latency_ms?: number; error?: string }> {
+async function checkService(probe: () => Promise<boolean>): Promise<ServiceStatus> {
   const start = Date.now();
+  let up = false;
   try {
-    // Import dinâmico para evitar dependência circular
-    const { createClient } = await import("@/lib/supabase/server");
-    const supabase = await createClient();
-
-    // Query simples para verificar conectividade
-    const { error } = await supabase.from("organizations").select("id").limit(1);
-    const latency = Date.now() - start;
-
-    if (error) {
-      return { status: "down", latency_ms: latency, error: error.message };
-    }
-
-    return {
-      status: latency > 1000 ? "slow" : "up",
-      latency_ms: latency
-    };
-  } catch (err) {
-    return {
-      status: "down",
-      latency_ms: Date.now() - start,
-      error: err instanceof Error ? err.message : String(err)
-    };
+    up = await probe();
+  } catch {
+    // The public response reports availability without internal error details.
   }
+  const latency = Date.now() - start;
+  return { status: !up ? "down" : latency > 1000 ? "slow" : "up", latency_ms: latency };
 }
 
-async function checkSupabaseAuth(): Promise<{ status: "up" | "down" | "slow"; latency_ms?: number; error?: string }> {
-  const start = Date.now();
-  try {
-    const { createClient } = await import("@/lib/supabase/server");
-    const supabase = await createClient();
+async function probeDatabase() {
+  const { error } = await requireAdminClient().from("organizations").select("id").limit(1)
+    .abortSignal(AbortSignal.timeout(3000));
+  return !error;
+}
 
-    // Verificar se o auth está respondendo (mesmo sem sessão)
-    const { error } = await supabase.auth.getSession();
-    const latency = Date.now() - start;
-
-    // getSession retorna null session quando não logado, mas não erro de conexão
-    if (error && !error.message.includes("session")) {
-      return { status: "down", latency_ms: latency, error: error.message };
-    }
-
-    return {
-      status: latency > 1000 ? "slow" : "up",
-      latency_ms: latency
-    };
-  } catch (err) {
-    return {
-      status: "down",
-      latency_ms: Date.now() - start,
-      error: err instanceof Error ? err.message : String(err)
-    };
-  }
+async function probeAuth() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!url) return false;
+  const response = await fetch(new URL("/auth/v1/health", url), {
+    headers: { apikey: getSupabasePublicKey() },
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(3000),
+  });
+  return response.ok;
 }
 
 export async function GET(request: Request): Promise<Response> {
@@ -91,8 +65,8 @@ export async function GET(request: Request): Promise<Response> {
 
   // Executar checks em paralelo
   const [dbCheck, authCheck] = await Promise.all([
-    checkDatabase(),
-    checkSupabaseAuth(),
+    checkService(probeDatabase),
+    checkService(probeAuth),
   ]);
 
   // Determinar status geral

@@ -28,9 +28,12 @@ import {
 import {
   getAppointmentById,
   getAppointmentStatusHistory,
+  revokePublicBookingWhatsapp,
   type AppointmentStatus,
 } from "../actions";
 import { AppointmentActions } from "../_components/appointment-actions";
+import { MutationForm } from "@/components/ui/mutation-form";
+import { checkPermission } from "@/lib/permissions";
 
 // ---------------------------------------------------------------------------
 // Status config
@@ -138,6 +141,7 @@ export default async function AppointmentDetailPage(props: { params: Promise<{ i
   const canCancelOrReschedule = ["scheduled", "confirmed", "arrived", "in_progress"].includes(
     appointment.status,
   );
+  const canRevokeWhatsapp = appointment.publicWhatsappOptIn && await checkPermission("appointments.manage");
 
   return (
     <div className="space-y-6">
@@ -311,6 +315,16 @@ export default async function AppointmentDetailPage(props: { params: Promise<{ i
           )}
         </div>
       </div>
+
+      {canRevokeWhatsapp && (
+        <div className="rounded-xl border border-barber-border bg-barber-graphite p-5">
+          <p className="mb-2 text-sm text-barber-muted">O cliente autorizou avisos por WhatsApp para esta reserva.</p>
+          <MutationForm submitLabel="Desativar avisos desta reserva" action={async () => {
+            "use server";
+            return revokePublicBookingWhatsapp(id);
+          }} />
+        </div>
+      )}
 
       {/* Quick Actions — Status Transition Buttons + Cancel/Reschedule */}
       {(nextStatuses.length > 0 || canCancelOrReschedule) && (

@@ -20,6 +20,7 @@ export const createCustomerSchema = z.object({
     .transform(value => value || null).optional().nullable(),
   phone: z.string().optional().nullable(),
   whatsapp: z.string().optional().nullable(),
+  whatsapp_notifications_opt_in: z.boolean().optional(),
   primary_contact_name: z.string().optional().nullable(),
   source: z.string().optional().nullable(),
   category: z.string().optional().nullable(),

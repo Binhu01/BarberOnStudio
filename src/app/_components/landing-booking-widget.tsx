@@ -78,6 +78,7 @@ export function LandingBookingWidget({
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
+  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
   const [isForOtherPerson, setIsForOtherPerson] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -185,6 +186,7 @@ export function LandingBookingWidget({
     setAvailableSlots([]);
     setCustomerName("");
     setCustomerPhone("");
+    setWhatsappOptIn(false);
     setIsForOtherPerson(false);
     setError(null);
     setBookingResult(null);
@@ -223,6 +225,7 @@ export function LandingBookingWidget({
         timeSlot: selectedTime,
         customerName,
         customerPhone,
+        whatsappOptIn,
         notes: isForOtherPerson ? "Agendamento para outra pessoa" : undefined,
       });
 
@@ -246,6 +249,7 @@ export function LandingBookingWidget({
     setAvailableSlots([]);
     setCustomerName("");
     setCustomerPhone("");
+    setWhatsappOptIn(false);
     setIsForOtherPerson(false);
     setError(null);
   }, []);
@@ -753,12 +757,16 @@ export function LandingBookingWidget({
                         <input
                           type="tel"
                           value={customerPhone}
-                          onChange={(e) => setCustomerPhone(e.target.value)}
+                          onChange={(e) => { setCustomerPhone(e.target.value); setWhatsappOptIn(false); }}
                           placeholder="(82) 99999-9999"
                           className="w-full rounded-lg border border-[#3E4042] bg-[#2E2F31] py-2.5 pl-10 pr-4 text-sm text-white placeholder:text-[#6B7280] focus:border-blue-600 focus:outline-none"
                         />
                       </div>
                     </div>
+                    <label className="flex items-start gap-2.5 text-sm text-white">
+                      <input type="checkbox" checked={whatsappOptIn} onChange={(e) => setWhatsappOptIn(e.target.checked)} className="mt-0.5 h-4 w-4 accent-blue-600" />
+                      <span>Aceito receber a confirmação e o lembrete desta reserva pelo WhatsApp no número informado.</span>
+                    </label>
                     <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-[#3E4042] bg-[#2E2F31] px-4 py-3 text-sm text-white transition-colors hover:border-[#525252]">
                       <input
                         type="checkbox"

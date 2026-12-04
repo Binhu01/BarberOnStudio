@@ -9,6 +9,9 @@ test('administrador concede, renova, suspende, recupera e audita licenças sem c
     page.setDefaultTimeout(10000);
     await page.setViewportSize({width:390,height:844});
     await audit.login();
+    await page.goto('/admin/acessos');
+    await expect(page.getByRole('heading',{name:'Acessos administrativos',exact:true})).toBeVisible();
+    await expect(page.getByText(audit.credentials[0].email,{exact:true}).first()).toBeVisible();
     await page.goto(`/admin/licencas/${audit.org}`);
     await expect(page.getByRole('heading',{name:`Auditoria de navegador ${audit.marker}`,exact:true})).toBeVisible();
     const operation=page.getByRole('combobox',{name:'Operação',exact:true});

@@ -1,5 +1,6 @@
 "use server";
 import { queryAll } from "@/lib/query-all";
+import { containsTextFilter } from "@/lib/postgrest-search";
 import { databaseJson } from "@/lib/database-json";
 import type { TableInsert, TableUpdate } from "@/types/database";
 
@@ -154,9 +155,7 @@ export async function getProducts(params?: {
     .range(from, to);
 
   if (params?.search) {
-    query = query.or(
-      `name.ilike.%${params.search}%,sku.ilike.%${params.search}%,barcode.ilike.%${params.search}%`,
-    );
+    query = query.or(containsTextFilter(params.search, ["name", "sku", "barcode"]));
   }
   if (params?.category_id && params.category_id !== "all") {
     query = query.eq("category_id", params.category_id);

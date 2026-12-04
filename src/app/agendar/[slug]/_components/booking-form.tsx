@@ -56,6 +56,7 @@ export function BookingForm({
   const [slots, setSlots] = useState<AvailableSlot[]>([]);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
+  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
   const [customerEmail, setCustomerEmail] = useState("");
   const [notes, setNotes] = useState("");
 
@@ -102,6 +103,7 @@ export function BookingForm({
         assigned_barber_id: selectedBarber?.membership_id ?? null,
         customer_name: customerName,
         customer_phone: customerPhone,
+        whatsapp_opt_in: whatsappOptIn,
         customer_email: customerEmail || null,
         scheduled_at: selectedSlot,
         notes: notes || null,
@@ -441,11 +443,16 @@ export function BookingForm({
               type="tel"
               required
               value={customerPhone}
-              onChange={(e) => setCustomerPhone(e.target.value)}
+              onChange={(e) => { setCustomerPhone(e.target.value); setWhatsappOptIn(false); }}
               placeholder="(11) 99999-9999"
               className="w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2.5 text-sm text-barber-white placeholder:text-barber-muted/50 focus:border-barber-gold focus:outline-none"
             />
           </div>
+
+          <label className="flex items-start gap-2.5 text-sm text-barber-light">
+            <input type="checkbox" checked={whatsappOptIn} onChange={(e) => setWhatsappOptIn(e.target.checked)} className="mt-0.5 h-4 w-4 accent-blue-600" />
+            <span>Aceito receber a confirmação e o lembrete desta reserva pelo WhatsApp no número informado.</span>
+          </label>
 
           <div className="space-y-1.5">
             <label className="flex items-center gap-1.5 text-sm font-medium text-barber-muted">

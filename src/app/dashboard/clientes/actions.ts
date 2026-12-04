@@ -31,16 +31,17 @@ export async function getCustomers(params: {
   const { search, type, category, status, page = 1, pageSize = 20 } = params;
   const offset = (page - 1) * pageSize;
 
-  let query = supabase
-    .from("customers")
-    .select("*", { count: "exact" })
-    .eq("organization_id", org.id)
-    .is("archived_at", null)
-    .order("name", { ascending: true });
-
-  if (search) {
-    query = query.or(`name.ilike.%${search}%,email.ilike.%${search}%,phone.ilike.%${search}%`);
-  }
+  const term = search?.trim();
+  let query = (term
+    ? supabase.rpc("search_customer_records", {
+        p_org_id: org.id,
+        p_user_id: org.membership.user_id,
+        p_search: term,
+      }, { count: "exact" })
+    : supabase.from("customers").select("*", { count: "exact" })
+        .eq("organization_id", org.id).is("archived_at", null))
+    .order("name", { ascending: true })
+    .order("id");
 
   if (type) {
     query = query.eq("customer_type", type as CustomerType);

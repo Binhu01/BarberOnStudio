@@ -3,7 +3,7 @@ import { checkPermission } from "@/lib/permissions";
 import { getActiveOrganization } from "@/lib/organizations";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { streamChatCompletion, isAiConfigured } from "@/lib/ai/provider";
+import { streamChatCompletion, isAiConfigured, type ChatMessage } from "@/lib/ai/provider";
 import { AI_TOOLS, executeAiTool } from "@/lib/ai/tools";
 import { reserveAiRequest } from "@/lib/ai/quota";
 
@@ -100,7 +100,7 @@ export async function POST(request: NextRequest) {
       .limit(50);
 
     if (historyError) throw new Error("Não foi possível carregar o histórico da conversa");
-    const history: Array<{ role: "user" | "assistant"; content: string }> = [...(messages ?? [])]
+    const history: ChatMessage[] = [...(messages ?? [])]
       .reverse()
       .filter((m: Record<string, unknown>) => m.role === "user" || m.role === "assistant")
       .map((m: Record<string, unknown>) => ({
@@ -125,6 +125,8 @@ export async function POST(request: NextRequest) {
         try {
           while (iterationCount < MAX_ITERATIONS) {
             iterationCount++;
+            let turnText = "";
+            let providerFailed = false;
             const pendingToolCalls: Array<{
               name: string;
               id: string;
@@ -137,6 +139,7 @@ export async function POST(request: NextRequest) {
               maxTokens: 4096,
               callbacks: {
                 onTextDelta: (text) => {
+                  turnText += text;
                   fullResponse += text;
                   sendEvent({ type: "text_delta", content: text });
                 },
@@ -145,28 +148,26 @@ export async function POST(request: NextRequest) {
                   sendEvent({ type: "tool_use", tool_name: toolName, tool_arguments: input });
                 },
                 onDone: () => {},
-                onError: (error) => {
-                  sendEvent({ type: "error", error });
-                  controller.close();
-                  return;
-                },
+                onError: () => { providerFailed = true; },
               },
             });
 
-            // No tool calls → done
+            if (providerFailed) throw new Error("Não foi possível obter a resposta da IA");
             if (pendingToolCalls.length === 0) break;
 
-            // Execute tools and feed results back
+            const toolBlocks = pendingToolCalls.map(({ id, name, input }) => ({
+              type: "tool_use" as const, id, name, input,
+            }));
+            history.push({
+              role: "assistant",
+              content: turnText ? [{ type: "text", text: turnText }, ...toolBlocks] : toolBlocks,
+            });
+            const results: Array<{ type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean }> = [];
             for (const tc of pendingToolCalls) {
               try {
                 const { result } = await executeAiTool(tc.name, tc.input);
                 sendEvent({ type: "tool_result", tool_name: tc.name, result });
-
-                history.push({ role: "assistant", content: `[Usou ferramenta: ${tc.name}]` });
-                history.push({
-                  role: "user",
-                  content: `[Resultado da ferramenta ${tc.name}]: ${JSON.stringify(result)}`,
-                });
+                results.push({ type: "tool_result", tool_use_id: tc.id, content: JSON.stringify(result) });
 
                 // Record tool usage
                 await supabase.rpc("record_ai_usage", {
@@ -176,15 +177,12 @@ export async function POST(request: NextRequest) {
                   p_model: process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-20250514",
                   p_operation_type: "tool_call",
                 });
-              } catch (err) {
-                const errorMsg = err instanceof Error ? err.message : "Erro ao executar ferramenta";
-                sendEvent({ type: "error", error: `Ferramenta ${tc.name}: ${errorMsg}` });
-                history.push({
-                  role: "assistant",
-                  content: `[Erro na ferramenta ${tc.name}: ${errorMsg}]`,
-                });
+              } catch {
+                const error = "A ferramenta não conseguiu concluir a consulta.";
+                results.push({ type: "tool_result", tool_use_id: tc.id, content: error, is_error: true });
               }
             }
+            history.push({ role: "user", content: results });
           }
 
           // Save assistant message

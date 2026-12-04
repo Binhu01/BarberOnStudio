@@ -12,9 +12,10 @@ const mock = vi.hoisted(() => ({
   order: vi.fn(),
   configured: vi.fn(),
   stream: vi.fn(),
+  tool: vi.fn(),
   reserve: vi.fn(),
   inserts: [] as Record<string, unknown>[],
-  history: [] as { role: string; content: string }[],
+  history: [] as { role: string; content: unknown }[],
 }));
 vi.mock("@/lib/permissions", () => ({
   checkPermission: async (key: string) => mock.allowed && (key !== "ai.manage" || mock.manage),
@@ -97,7 +98,7 @@ vi.mock("@/lib/ai/provider", () => ({
   isAiConfigured: mock.configured,
   streamChatCompletion: mock.stream,
 }));
-vi.mock("@/lib/ai/tools", () => ({ AI_TOOLS: [], executeAiTool: vi.fn() }));
+vi.mock("@/lib/ai/tools", () => ({ AI_TOOLS: [], executeAiTool: mock.tool }));
 vi.mock("@/lib/ai/quota", () => ({ reserveAiRequest: mock.reserve }));
 import { POST } from "@/app/api/intelligence/chat/route";
 beforeEach(() => {
@@ -110,6 +111,7 @@ beforeEach(() => {
   mock.eq.mockReset();
   mock.order.mockReset();
   mock.stream.mockReset();
+  mock.tool.mockReset();
   mock.reserve.mockReset().mockResolvedValue(true);
   mock.configured.mockReturnValue(true);
   mock.stream.mockImplementation(async ({ messages, callbacks }) => {
@@ -169,6 +171,20 @@ it("reports persistence failure instead of claiming that the answer completed", 
   const body = await response.text();
   expect(body).toContain("Não foi possível salvar");
   expect(body).not.toContain('"type":"done"');
+});
+it("pairs a tool call and its data using the provider protocol", async () => {
+  mock.found = true;
+  const result = [{ id: "local-client", name: "Cliente Local" }];
+  mock.tool.mockResolvedValue({ result });
+  mock.stream.mockImplementationOnce(async ({ callbacks }) => {
+    callbacks.onToolUse("get_customers", "toolu_local", { search: "Cliente Local" });
+  });
+  const response = await POST(request(input));
+  expect(await response.text()).toContain('"type":"done"');
+  expect(mock.history.slice(-2)).toEqual([
+    { role: "assistant", content: [{ type: "tool_use", id: "toolu_local", name: "get_customers", input: { search: "Cliente Local" } }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_local", content: JSON.stringify(result) }] },
+  ]);
 });
 it("rejects exhausted or replayed requests before contacting the provider", async () => {
   mock.found = true;

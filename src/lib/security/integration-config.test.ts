@@ -64,3 +64,11 @@ it('uses the explicit global configuration only when no tenant integration exist
   expect((await processEmailNotification(client(), entry)).success).toBe(true);
   expect(mock.key).toHaveBeenCalledWith('local-global-test');
 });
+it('keeps notification text literal in the rendered email', async () => {
+  const message = '**Lavagem & corte**\r\nUsar <kit> do cliente';
+  expect((await processEmailNotification(client(), { ...entry, metadata: { message_body: message } })).success).toBe(true);
+  expect(mock.send).toHaveBeenCalledWith(expect.objectContaining({
+    text: message,
+    html: expect.stringContaining('<strong>Lavagem &amp; corte</strong><br>Usar &lt;kit&gt; do cliente'),
+  }));
+});

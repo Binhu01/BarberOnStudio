@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
 import { getActiveOrganization } from '@/lib/organizations';
+import { quoteLogicalFilterValue } from "@/lib/postgrest-search";
 import type { Customer, CustomerType } from "@/types/crm";
 
 // ---------------------------------------------------------------------------
@@ -38,37 +39,20 @@ async function getActiveOrgId(userId: string): Promise<string> {
  * Check for existing customers in the organization that match the given
  * email or phone. Used to preview duplicates before confirming a conversion.
  */
-export async function checkDuplicateCustomer(
+async function checkDuplicateCustomer(
   orgId: string,
   email?: string | null,
   phone?: string | null,
 ): Promise<Customer[]> {
+  if (!email && !phone) return [];
   const supabase = await createClient();
-
-  const conditions: string[] = [];
-  const values: Record<string, string> = {};
-
-  if (email) {
-    conditions.push("email = :email");
-    values.email = email;
-  }
-  if (phone) {
-    conditions.push("phone = :phone");
-    values.phone = phone;
-  }
-
-  if (conditions.length === 0) {
-    return [];
-  }
-
-  // Build an OR query: match on email OR phone within the same org
   let query = supabase
     .from("customers")
     .select("*")
     .eq("organization_id", orgId);
 
   if (email && phone) {
-    query = query.or(`email.eq.${email},phone.eq.${phone}`);
+    query = query.or(`email.eq.${quoteLogicalFilterValue(email)},phone.eq.${quoteLogicalFilterValue(phone)}`);
   } else if (email) {
     query = query.eq("email", email);
   } else {

@@ -11,11 +11,11 @@ import { createModuleLogger } from "@/lib/observability/logger";
 const logger = createModuleLogger("cron:appointment-reminders");
 
 // =============================================================================
-// CRON JOB: Enfileirar lembretes de agendamento (WhatsApp + E-mail)
+// CRON JOB: Enfileirar lembretes de agendamento por e-mail.
 // Endpoint: /api/cron/appointment-reminders
 // Método: GET ou POST
 // Auth: Bearer token via CRON_SECRET env var
-// Agenda: A cada 15 minutos (ver vercel.json)
+// Agenda: diária (ver vercel.json)
 //
 // Lógica:
 // 1. Busca automation_rules ativas com event_type appointment_reminder_1h
@@ -58,55 +58,6 @@ const REMINDER_WINDOWS: ReminderWindow[] = [
   { eventType: "appointment_reminder_1h", hoursBefore: 1, windowMinutes: 1440 },
   { eventType: "appointment_reminder_24h", hoursBefore: 24, windowMinutes: 1440 },
 ];
-
-/**
- * Gera o corpo da mensagem de lembrete com dados do agendamento.
- */
-function buildReminderMessage(
-  appt: {
-    title: string;
-    start_at: string;
-    barber_name?: string | null;
-    service_name?: string | null;
-    customer_name?: string | null;
-  },
-  hoursBefore: number
-): string {
-  const date = new Date(appt.start_at);
-  const dateStr = date.toLocaleDateString("pt-BR", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  });
-  const timeStr = date.toLocaleTimeString("pt-BR", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-
-  const prefix =
-    hoursBefore <= 1
-      ? `⏰ *Lembrete:* Seu horário é daqui a pouco!`
-      : `📅 *Lembrete:* Você tem um agendamento amanhã!`;
-
-  const lines = [
-    prefix,
-    "",
-    `*${appt.title || "Agendamento"}*`,
-    `📆 ${dateStr}`,
-    `🕐 ${timeStr}`,
-  ];
-
-  if (appt.service_name) {
-    lines.push(`✂️ ${appt.service_name}`);
-  }
-  if (appt.barber_name) {
-    lines.push(`💈 Profissional: ${appt.barber_name}`);
-  }
-
-  lines.push("", "Aguardamos você! 💈");
-
-  return lines.join("\n");
-}
 
 /**
  * Gera o assunto e corpo do e-mail de lembrete.
@@ -206,6 +157,7 @@ async function handleReminders(request: Request) {
         .from("automation_rules")
         .select("organization_id, channel")
         .eq("event_type", window.eventType)
+        .eq("channel", "email")
         .eq("is_active", true);
 
       if (rulesError) {
@@ -245,6 +197,7 @@ async function handleReminders(request: Request) {
           )
           .eq("organization_id", orgId)
           .in("status", ["scheduled", "confirmed"])
+          .gt("start_at", now.toISOString())
           .gte("start_at", windowStart.toISOString())
           .lte("start_at", windowEnd.toISOString())
           .limit(100);
@@ -280,8 +233,9 @@ async function handleReminders(request: Request) {
           await Promise.all([
             customerIds.length > 0
               ? supabase
-                  .from("profiles")
-                  .select("id, full_name, phone, email")
+                  .from("customers")
+                  .select("id, full_name, email")
+                  .eq("organization_id", orgId)
                   .in("id", customerIds)
               : Promise.resolve({ data: [] }),
             barberIds.length > 0
@@ -336,7 +290,7 @@ async function handleReminders(request: Request) {
               .eq("organization_id", orgId)
               .eq("event_type", window.eventType)
               .eq("channel", channel)
-              .eq("related_event_id", appt.id)
+              .eq("event_reference_id", appt.id)
               .maybeSingle();
 
             if (existingLog) {
@@ -344,44 +298,12 @@ async function handleReminders(request: Request) {
               continue; // Já enfileirado anteriormente
             }
 
-            // Preparar dados da notificação
-            let recipientPhone: string | null = null;
-            let recipientEmail: string | null = null;
-            let metadata: Record<string, unknown> = {};
-
-            if (channel === "whatsapp") {
-              recipientPhone = customer?.phone ?? null;
-              if (!recipientPhone) {
-                totalSkipped++;
-                continue; // Sem telefone, não pode enviar WhatsApp
-              }
-              metadata = {
-                message_body: buildReminderMessage(
-                  enrichedAppt,
-                  window.hoursBefore
-                ),
-                event_type: window.eventType,
-                appointment_id: appt.id,
-              };
-            } else if (channel === "email") {
-              recipientEmail = customer?.email ?? null;
-              if (!recipientEmail) {
-                totalSkipped++;
-                continue; // Sem e-mail, não pode enviar
-              }
-              const emailContent = buildReminderEmail(
-                enrichedAppt,
-                window.hoursBefore
-              );
-              metadata = {
-                message_body: emailContent.body,
-                email_subject: emailContent.subject,
-                event_type: window.eventType,
-                appointment_id: appt.id,
-              };
-            } else {
-              continue; // Canal não suportado para lembretes
+            const recipientEmail = customer?.email;
+            if (!recipientEmail) {
+              totalSkipped++;
+              continue;
             }
+            const emailContent = buildReminderEmail(enrichedAppt, window.hoursBefore);
 
             // Inserir na fila notification_logs
             const { error: insertError } = await supabase
@@ -392,10 +314,9 @@ async function handleReminders(request: Request) {
                 event_type: window.eventType,
                 recipient_type: "customer",
                 recipient_id: appt.customer_id ?? null,
-                recipient_phone: recipientPhone,
                 recipient_email: recipientEmail,
-                related_event_id: appt.id,
-                metadata,
+                event_reference_id: appt.id,
+                metadata: { message_body: emailContent.body, email_subject: emailContent.subject },
                 status: "queued",
                 retry_count: 0,
                 max_retries: 3,

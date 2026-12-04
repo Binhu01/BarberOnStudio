@@ -224,13 +224,18 @@ npm run build
 
 ### Troca das credenciais expostas
 
-A exposição histórica identificada na auditoria pertence ao projeto de testes separado
+A chave privilegiada encontrada no histórico do Git pertence ao projeto de testes separado
 BarberOn-QA, `idymvdboboixjtywhdcd`, conforme os artefatos antigos. O `.env.local`
 conferido em 02/12/2026 aponta para `ghqgskyhfdlpqdclwhdq`, com outra chave;
 esse é também o projeto principal BarberOn acessível no painel autenticado.
 O estado de exclusão ou revogação das credenciais do QA não foi confirmado.
-Isso não identifica a configuração da versão publicada no Vercel: confirme os
-consumidores do projeto afetado antes de revogar.
+Em verificação separada do ZIP original, a chave `service_role` do `.env.local`
+coincidiu com a chave legada que o painel de gerenciamento do Supabase principal
+listou em 03/12/2026. A comparação não fez uma requisição com a chave exposta.
+O Vercel de produção ainda lista `SUPABASE_SERVICE_ROLE_KEY`. A troca da credencial
+exposta precisa abranger os consumidores em uso antes de desativar a chave legada.
+O ZIP também contém `RESEND_API_KEY` e `CRON_SECRET`. A rotação dessas duas
+credenciais hospedadas não foi comprovada.
 
 1. No projeto afetado, consulte **Settings > API Keys** e **Authentication > Users/Logs**.
    Se o projeto foi excluído ou a chave já foi revogada, confirme esse estado;
