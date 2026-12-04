@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { getAvailableSlots, createPublicBooking } from "@/app/dashboard/bloqueios/public-booking-actions";
+import { normalizePublicBookingPhone, PUBLIC_BOOKING_ERROR, PUBLIC_BOOKING_PHONE_ERROR } from "@/lib/public-booking-phone";
 import type { AvailableSlot } from "@/types/booking";
 import { Scissors, User, CalendarDays, Clock, Phone, Mail, CheckCircle2, ChevronRight, Loader2 } from "lucide-react";
 
@@ -94,6 +95,12 @@ export function BookingForm({
     e.preventDefault();
     if (!selectedService || !selectedSlot) return;
 
+    const phone = normalizePublicBookingPhone(customerPhone);
+    if (phone === null) {
+      setError(PUBLIC_BOOKING_PHONE_ERROR);
+      return;
+    }
+
     setIsLoading(true);
     setError(null);
 
@@ -102,17 +109,21 @@ export function BookingForm({
         barber_service_id: selectedService.id,
         assigned_barber_id: selectedBarber?.membership_id ?? null,
         customer_name: customerName,
-        customer_phone: customerPhone,
+        customer_phone: phone,
         whatsapp_opt_in: whatsappOptIn,
         customer_email: customerEmail || null,
         scheduled_at: selectedSlot,
         notes: notes || null,
       });
 
+      if ("error" in result) {
+        setError(result.error);
+        return;
+      }
       setConfirmationToken(result.confirmation_token);
       setStep("success");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao criar agendamento");
+    } catch {
+      setError(PUBLIC_BOOKING_ERROR);
     } finally {
       setIsLoading(false);
     }
@@ -208,7 +219,7 @@ export function BookingForm({
 
       {/* Error */}
       {error && (
-        <div className="rounded-lg border border-barber-error/30 bg-barber-error/10 px-4 py-3 text-sm text-barber-error">
+        <div role="alert" className="rounded-lg border border-barber-error/30 bg-barber-error/10 px-4 py-3 text-sm text-barber-error">
           {error}
         </div>
       )}
@@ -420,12 +431,14 @@ export function BookingForm({
           </h2>
 
           <div className="space-y-1.5">
-            <label className="flex items-center gap-1.5 text-sm font-medium text-barber-muted">
+            <label htmlFor="public-booking-name" className="flex items-center gap-1.5 text-sm font-medium text-barber-muted">
               <User className="h-3.5 w-3.5" />
               Nome completo *
             </label>
             <input
+              id="public-booking-name"
               type="text"
+              autoComplete="name"
               required
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
@@ -435,12 +448,14 @@ export function BookingForm({
           </div>
 
           <div className="space-y-1.5">
-            <label className="flex items-center gap-1.5 text-sm font-medium text-barber-muted">
+            <label htmlFor="public-booking-phone" className="flex items-center gap-1.5 text-sm font-medium text-barber-muted">
               <Phone className="h-3.5 w-3.5" />
               Telefone / WhatsApp *
             </label>
             <input
+              id="public-booking-phone"
               type="tel"
+              autoComplete="tel"
               required
               value={customerPhone}
               onChange={(e) => { setCustomerPhone(e.target.value); setWhatsappOptIn(false); }}

@@ -1,5 +1,5 @@
 "use client";
-import { getErrorMessage } from '@/lib/error-message';
+import { normalizePublicBookingPhone, PUBLIC_BOOKING_ERROR, PUBLIC_BOOKING_PHONE_ERROR } from '@/lib/public-booking-phone';
 
 
 import { useState, useEffect, useCallback, useRef } from "react";
@@ -209,8 +209,13 @@ export function LandingBookingWidget({
 
   // Submit handler
   const handleSubmit = async () => {
-    if (selectedServices.length === 0 || !selectedDate || !selectedTime || !customerName.trim() || !customerPhone.trim()) {
+    if (selectedServices.length === 0 || !selectedDate || !selectedTime || !customerName.trim()) {
       setError("Preencha todos os campos obrigatórios");
+      return;
+    }
+    const phone = normalizePublicBookingPhone(customerPhone);
+    if (phone === null) {
+      setError(PUBLIC_BOOKING_PHONE_ERROR);
       return;
     }
 
@@ -224,16 +229,20 @@ export function LandingBookingWidget({
         date: selectedDate,
         timeSlot: selectedTime,
         customerName,
-        customerPhone,
+        customerPhone: phone,
         whatsappOptIn,
         notes: isForOtherPerson ? "Agendamento para outra pessoa" : undefined,
       });
 
+      if (result.error !== undefined) {
+        setError(result.error);
+        return;
+      }
       setBookingResult(result);
       setIsOpen(false);
       // Show success inline in the section
-    } catch (err: unknown) {
-      setError(getErrorMessage(err) ?? "Erro ao criar agendamento. Tente novamente.");
+    } catch {
+      setError(PUBLIC_BOOKING_ERROR);
     } finally {
       setSubmitting(false);
     }
@@ -485,7 +494,7 @@ export function LandingBookingWidget({
 
             {/* Error banner */}
             {error && (
-              <div className="border-b border-red-500/30 bg-red-500/10 px-5 py-2.5 text-sm text-red-400">
+              <div role="alert" className="border-b border-red-500/30 bg-red-500/10 px-5 py-2.5 text-sm text-red-400">
                 {error}
               </div>
             )}
@@ -741,9 +750,11 @@ export function LandingBookingWidget({
                 <div className="space-y-4">
                   <div className="space-y-3">
                     <div>
-                      <label className="mb-1 block text-sm font-bold italic text-white">Seu Nome</label>
+                      <label htmlFor="landing-booking-name" className="mb-1 block text-sm font-bold italic text-white">Seu Nome</label>
                       <input
+                        id="landing-booking-name"
                         type="text"
+                        autoComplete="name"
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
                         placeholder="Digite seu nome completo"
@@ -751,11 +762,13 @@ export function LandingBookingWidget({
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-sm font-bold italic text-white">Telefone</label>
+                      <label htmlFor="landing-booking-phone" className="mb-1 block text-sm font-bold italic text-white">Telefone</label>
                       <div className="relative">
                         <Phone className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
                         <input
+                          id="landing-booking-phone"
                           type="tel"
+                          autoComplete="tel"
                           value={customerPhone}
                           onChange={(e) => { setCustomerPhone(e.target.value); setWhatsappOptIn(false); }}
                           placeholder="(82) 99999-9999"

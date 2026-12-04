@@ -98,14 +98,21 @@ test("agendamento público: conclui reserva pelo endereço da barbearia e persis
   await slots.first().click();
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await page.getByPlaceholder("Seu nome", { exact: true }).fill("Cliente público " + audit.marker);
-  await page.getByPlaceholder("(11) 99999-9999", { exact: true }).fill("82999990002");
+  const booking = `organization_id=${q(audit.org)} AND customer_name=${q("Cliente público " + audit.marker)}`;
+  const phone = page.getByRole("textbox", { name: "Telefone / WhatsApp *", exact: true });
+  const submit = page.getByRole("button", { name: /Confirmar Agendamento/i });
+  await phone.fill("99999-9999");
+  await submit.click();
+  await expect(page.getByText("Informe um telefone válido com DDD.")).toBeVisible();
+  expect(await audit.query(`SELECT count(*) FROM public_bookings WHERE ${booking}`)).toBe("0");
+  await phone.fill("(82) 99999-0002");
   const consent = page.getByRole("checkbox", { name: /Aceito receber a confirmação/ });
   await expect(consent).not.toBeChecked();
   await consent.check();
-  await page.getByRole("button", { name: /Confirmar Agendamento/i }).click();
+  await submit.click();
   await expect(page.getByText(/Agendamento (realizado|confirmado|solicitado)/i).first()).toBeVisible();
-  const booking = `organization_id=${q(audit.org)} AND customer_name=${q("Cliente público " + audit.marker)}`;
   expect(await audit.query(`SELECT whatsapp_notifications_opt_in FROM public_bookings WHERE ${booking}`)).toBe("t");
+  expect(await audit.query(`SELECT customer_phone FROM public_bookings WHERE ${booking}`)).toBe("82999990002");
   const agendaId = await audit.query(`SELECT calendar_event_id FROM public_bookings WHERE ${booking}`);
   await audit.login();
   await page.goto(`/dashboard/agenda/${agendaId}`);
@@ -131,13 +138,24 @@ test("landing: conclui reserva pelo modal e registra o horário na agenda da bar
     await dialog.getByRole("button", { name: /^\d{2}:\d{2}$/ }).first().click();
     await dialog.getByRole("button", { name: "Continuar", exact: true }).click();
     await dialog.getByRole("button", { name: "Continuar", exact: true }).click();
-    await dialog.getByPlaceholder("Digite seu nome completo").fill(name);
-    await dialog.getByPlaceholder("(82) 99999-9999").fill("82999990264");
-    await dialog.getByRole("button", { name: "Agendar", exact: true }).click();
+    const customer = dialog.getByRole("textbox", { name: "Seu Nome", exact: true });
+    const phone = dialog.getByRole("textbox", { name: "Telefone", exact: true });
+    const submit = dialog.getByRole("button", { name: "Agendar", exact: true });
+    await customer.fill(name);
+    await phone.fill("99999-9999");
+    await submit.click();
+    await expect(dialog.getByRole("alert")).toHaveText("Informe um telefone válido com DDD.");
+    expect(await audit.query(`SELECT count(*) FROM public_bookings WHERE ${match}`)).toBe("0");
+    await phone.fill("(82) 99999-0264");
+    await customer.fill("X");
+    await submit.click();
+    await expect(dialog.getByRole("alert")).toHaveText("Informe um nome com 2 a 100 caracteres.");
+    await customer.fill(name);
+    await submit.click();
     await expect(page.getByRole("heading", { name: "Agendamento Confirmado!" })).toBeVisible();
-    expect(await audit.query(`SELECT b.status||':'||e.origin||':'||e.total_price||':'||b.whatsapp_notifications_opt_in FROM
+    expect(await audit.query(`SELECT b.status||':'||e.origin||':'||e.total_price||':'||b.whatsapp_notifications_opt_in||':'||b.customer_phone FROM
       (SELECT * FROM public_bookings WHERE ${match}) b
-      JOIN calendar_events e ON e.id=b.calendar_event_id AND e.organization_id=b.organization_id`)).toBe("confirmed:landing_page:35.00:false");
+      JOIN calendar_events e ON e.id=b.calendar_event_id AND e.organization_id=b.organization_id`)).toBe("confirmed:landing_page:35.00:false:82999990264");
   } finally {
     await audit.query(`WITH removed AS (DELETE FROM public_bookings WHERE ${match} RETURNING calendar_event_id)
       DELETE FROM calendar_events WHERE organization_id=${q(org)} AND id IN (SELECT calendar_event_id FROM removed)`);

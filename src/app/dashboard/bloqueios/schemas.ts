@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { publicBookingName, publicBookingPhone } from "@/lib/public-booking-result";
 
 // -----------------------------------------------------------------------------
 // SCHEDULE BLOCKS
@@ -52,8 +53,8 @@ export const updateBarbershopSettingsSchema = z.object({
 export const createPublicBookingSchema = z.object({
   barber_service_id: z.string().uuid(),
   assigned_barber_id: z.string().uuid().nullable().optional(),
-  customer_name: z.string().min(2, "Nome deve ter pelo menos 2 caracteres").max(100),
-  customer_phone: z.string().min(10, "Telefone inválido").max(20),
+  customer_name: publicBookingName,
+  customer_phone: publicBookingPhone,
   whatsapp_opt_in: z.boolean().optional(),
   customer_email: z.string().email("E-mail inválido").nullable().optional(),
   scheduled_at: z.string().min(1, "Horário é obrigatório"),

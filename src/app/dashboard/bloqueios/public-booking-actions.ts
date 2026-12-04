@@ -1,6 +1,6 @@
 "use server";
 import { queryAll } from "@/lib/query-all";
-import { publicBookingResult } from "@/lib/public-booking-result";
+import { publicBookingDatabaseMessage, publicBookingResult, publicBookingValidationMessage } from "@/lib/public-booking-result";
 import { firstRelation } from "@/lib/relations";
 import { getPublishedBarbers } from "@/lib/public-barbers";
 
@@ -135,20 +135,22 @@ export async function createPublicBooking(
     scheduled_at: string;
     notes?: string | null;
   },
-): Promise<{ booking_id: string; confirmation_token: string }> {
-  const parsed = createPublicBookingSchema.parse(input);
+): Promise<{ booking_id: string; confirmation_token: string } | { error: string }> {
+  const validation = createPublicBookingSchema.safeParse(input);
+  if (!validation.success) return { error: publicBookingValidationMessage(validation.error) };
+  const parsed = validation.data;
   const { data, error } = await getPublicClient().rpc("create_public_booking_with_whatsapp_consent", {
     p_org_id: orgId,
     p_service_id: parsed.barber_service_id,
     p_barber_id: parsed.assigned_barber_id ?? null,
     p_scheduled_at: parsed.scheduled_at,
     p_name: parsed.customer_name,
-    p_phone: parsed.customer_phone.replace(/\D/g, ""),
+    p_phone: parsed.customer_phone,
     p_email: parsed.customer_email ?? null,
     p_notes: parsed.notes ?? null,
     p_whatsapp_opt_in: parsed.whatsapp_opt_in === true,
   });
-  if (error) throw error;
+  if (error) return { error: publicBookingDatabaseMessage(error) };
   const booking = publicBookingResult.parse(data);
   return { booking_id: booking.booking_id, confirmation_token: booking.confirmation_token };
 }
