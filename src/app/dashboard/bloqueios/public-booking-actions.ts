@@ -2,6 +2,7 @@
 import { queryAll } from "@/lib/query-all";
 import { publicBookingResult } from "@/lib/public-booking-result";
 import { firstRelation } from "@/lib/relations";
+import { getPublishedBarbers } from "@/lib/public-barbers";
 
 import { requirePermission } from "@/lib/permissions";
 import { requireAdminClient } from "@/lib/supabase/admin";
@@ -86,36 +87,11 @@ export async function getPublicBarbers(
 ): Promise<
   Array<{ membership_id: string; name: string; bio: string | null; specialties: string[] | null }>
 > {
-  const supabase = getPublicClient();
   if (!await bookingAvailable(orgId)) return [];
-
-  // Buscar membros ativos da organização (EMPLOYEE/MANAGER/OWNER)
-  const { data: members } = await queryAll(
-    supabase
-      .from("memberships")
-      .select("id, user_id")
-      .eq("organization_id", orgId)
-      .eq("status", "active")
-      .in("role", ["EMPLOYEE", "MANAGER", "OWNER"])
-      .order("id"),
-  );
-
-  if (!members || members.length === 0) return [];
-
-  const userIds = members.map((m) => m.user_id);
-  const userIdToMembershipId: Record<string, string> = {};
-  for (const m of members) {
-    userIdToMembershipId[m.user_id] = m.id;
-  }
-
-  // Buscar profiles dos barbeiros
-  const { data: profiles } = await queryAll(
-    supabase.from("profiles").select("id, full_name, avatar_url").in("id", userIds).order("id"),
-  );
-
-  return (profiles ?? []).map((p) => ({
-    membership_id: userIdToMembershipId[p.id] ?? "",
-    name: p.full_name ?? "Profissional",
+  const barbers = await getPublishedBarbers(getPublicClient(), orgId);
+  return barbers.map((barber) => ({
+    membership_id: barber.membership_id,
+    name: barber.full_name || "Profissional",
     bio: null,
     specialties: null,
   }));

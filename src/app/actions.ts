@@ -1,6 +1,7 @@
 "use server";
 import { publicBookingResult } from '@/lib/public-booking-result';
 import { getErrorMessage } from '@/lib/error-message';
+import { getPublishedBarbers } from '@/lib/public-barbers';
 
 
 import { requireAdminClient } from '@/lib/supabase/admin';
@@ -36,36 +37,11 @@ export async function getLandingData() {
 
   const org = orgs[0];
 
-  // 2. Buscar membros da organização (apenas EMPLOYEE/MANAGER para a landing page)
-  // OWNER e ADMIN ficam fora da lista pública de barbeiros
-  const { data: activeMembers, error: membersError } = await supabase
-    .from("memberships")
-    .select("user_id, role")
-    .eq("organization_id", org.id)
-    .eq("status", "active")
-    .in("role", ["EMPLOYEE", "MANAGER", "OWNER"]);
-
-  if (membersError) {
-    console.error("[getLandingData] Erro ao buscar membros:", membersError.message);
-  }
-
-  const memberIds = (activeMembers ?? []).map((m) => m.user_id);
-  const memberRoles: Record<string, string> = {};
-  for (const m of activeMembers ?? []) {
-    memberRoles[m.user_id] = m.role;
-  }
-
-  // 3. Buscar dados em paralelo usando Promise.allSettled para resiliência
+  // 2. Buscar os dados em paralelo para a página pública.
   const [barbersResult, servicesResult, productsResult, settingsResult] =
     await Promise.allSettled([
       // Profissionais
-      memberIds.length > 0
-        ? supabase
-            .from("profiles")
-            .select("id, full_name, avatar_url")
-            .in("id", memberIds)
-            .order("full_name")
-        : Promise.resolve({ data: [], error: null }),
+      getPublishedBarbers(supabase, org.id),
 
       // Serviços ativos
       supabase
@@ -96,7 +72,7 @@ export async function getLandingData() {
   // Extrair dados dos resultados
   const barbersRes =
     barbersResult.status === "fulfilled"
-      ? barbersResult.value
+      ? { data: barbersResult.value, error: null }
       : { data: [], error: { message: String(barbersResult.reason) } };
   const servicesRes =
     servicesResult.status === "fulfilled"
@@ -126,23 +102,14 @@ export async function getLandingData() {
     : (settingsRes).data;
 
   return {
-    barbers: ((barbersRes).data ?? []).map((b) => {
-      // Mapear roles internos para labels amigáveis na landing page
-      const roleMap: Record<string, string> = {
-        EMPLOYEE: "Barbeiro",
-        MANAGER: "Gerente",
-        ADMIN: "Administrador",
-        OWNER: "Proprietário",
-      };
-      return {
-        id: b.id,
-        full_name: b.full_name || "Profissional",
-        avatar_url: b.avatar_url,
-        phone: null,
-        role: roleMap[memberRoles[b.id]] ?? memberRoles[b.id] ?? "Barbeiro",
-        instagram: null,
-      };
-    }),
+    barbers: barbersRes.data.map((barber) => ({
+      id: barber.id,
+      full_name: barber.full_name || "Profissional",
+      avatar_url: barber.avatar_url,
+      phone: null,
+      role: barber.is_owner ? "Proprietário" : barber.is_manager ? "Gerente" : "Barbeiro",
+      instagram: null,
+    })),
     services: ((servicesRes).data ?? []).map((s) => ({
       id: s.id,
       name: s.name,
