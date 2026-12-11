@@ -36,7 +36,6 @@
     "@supabase/supabase-js": "^2.119.2",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
-    "exceljs": "^4.4.0",
     "lucide-react": "^0.475.0",
     "next": "16.4.6",
     "react": "19.3.0",
@@ -65,10 +64,5 @@
     "typescript": "^5",
     "vite": "^8.3.8",
     "vitest": "^5.1.0"
-  },
-  "overrides": {
-    "exceljs": {
-      "uuid": "^11.1.1"
-    }
   }
 }
