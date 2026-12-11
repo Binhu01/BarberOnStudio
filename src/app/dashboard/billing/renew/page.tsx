@@ -60,10 +60,9 @@ export default async function RenewSubscriptionPage() {
             <div>
               <p className="text-sm font-medium text-barber-white">{subscription.plan_name}</p>
               <p className="text-xs text-barber-muted">
-                {subscription.billing_interval === "annual" ? "Cobrança anual" : "Cobrança mensal"} ·{" "}
-                {subscription.monthly_price === 0
-                  ? "Grátis"
-                  : `${BRL.format(subscription.monthly_price)}/mês`}
+                {subscription.billing_provider === "manual" && subscription.manual_license_amount != null
+                  ? `Valor acordado · ${BRL.format(subscription.manual_license_amount)}`
+                  : `${subscription.billing_interval === "annual" ? "Cobrança anual" : "Cobrança mensal"} · ${subscription.monthly_price === 0 ? "Grátis" : `${BRL.format(subscription.monthly_price)}/mês`}`}
               </p>
             </div>
             <span
@@ -84,7 +83,7 @@ export default async function RenewSubscriptionPage() {
           </div>
           {subscription.current_period_end && (
             <p className="mt-3 text-xs text-barber-muted">
-              Fim da vigência: {new Date(subscription.current_period_end).toLocaleDateString("pt-BR")}
+              Fim da vigência: {new Date(subscription.current_period_end).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}
             </p>
           )}
         </div>

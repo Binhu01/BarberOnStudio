@@ -8,6 +8,8 @@ import { dateFilterStart, dateFilterEnd } from "@/lib/business-date";
 import { getOrganizationTimeZone } from "@/lib/organizations";
 import { requireOrganizationPermission, checkPermission, canManageRole } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import type { UserRole } from "@/types/database";
 import type {
   MemberWithDetails,
@@ -56,6 +58,113 @@ async function getCtx(permission = "team.view") {
 
 function reval() {
   revalidatePath("/dashboard/equipe", "layout");
+}
+
+function revalidatePublicTeam() {
+  reval();
+  revalidatePath("/dashboard/profissionais");
+  revalidatePath("/");
+  revalidatePath("/agendar/[slug]", "page");
+}
+
+const barberSchema = z.object({
+  name: z.string().trim().min(2, "Informe o nome completo.").max(120, "Use até 120 caracteres no nome."),
+  email: z.string().trim().max(254).toLowerCase().pipe(z.email("Informe um e-mail válido.")),
+  phone: z.union([z.literal(""), z.string().regex(/^\+?[\d ()-]+$/).refine((phone) => /^\d{10,15}$/.test(phone.replace(/\D/g, "")))]),
+  startDate: z.union([z.literal(""), z.iso.date()]),
+});
+
+const imageFormats: Readonly<Record<string, string>> = {
+  "image/jpeg": "jpeg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+
+async function encodeBarberPhoto(photo: File) {
+  const format = imageFormats[photo.type];
+  if (!format || photo.size > 900 * 1024) throw new Error("Foto inválida");
+  const { default: sharp } = await import("sharp");
+  const image = sharp(Buffer.from(await photo.arrayBuffer()), { limitInputPixels: 16_000_000 });
+  const metadata = await image.metadata();
+  if (metadata.format !== format || (metadata.pages ?? 1) > 1) throw new Error("Foto inválida");
+  const webp = await image.autoOrient().resize(384, 384, { withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
+  return webp.toString("base64");
+}
+
+export async function registerBarber(formData: FormData): Promise<{ membershipId: string } | { error: string }> {
+  const { supabase, orgId, userId, membership } = await getCtx("team.invite");
+  if (membership.role !== "OWNER") return { error: "Somente o proprietário pode cadastrar barbeiros." };
+
+  const parsed = barberSchema.safeParse({
+    name: formData.get("name"),
+    email: formData.get("email"),
+    phone: formData.get("phone") ?? "",
+    startDate: formData.get("startDate") ?? "",
+  });
+  if (!parsed.success) {
+    const fields = parsed.error.flatten().fieldErrors;
+    return { error: fields.name?.[0] ?? fields.email?.[0] ?? (fields.phone ? "Informe um telefone com DDD." : "Informe uma data de entrada válida.") };
+  }
+
+  let photo: string | null = null;
+  const file = formData.get("photo");
+  if (file instanceof File && file.size > 0) {
+    try {
+      photo = await encodeBarberPhoto(file);
+    } catch {
+      return { error: "Envie uma foto JPG, PNG ou WebP válida de até 900 KB." };
+    }
+  }
+
+  const { name, email, phone, startDate } = parsed.data;
+  const id = randomUUID();
+  // Memberships need a profile, but a staff record never invites the contact to sign in.
+  const { data: authData, error: authError } = await supabase.auth.admin.createUser({
+    id,
+    email: `${id}@barberon-staff.invalid`,
+    email_confirm: false,
+    ban_duration: "87600h",
+    user_metadata: { full_name: name },
+  });
+  if (authError || authData.user?.id !== id) {
+    console.error("[registerBarber] Falha ao criar o perfil auxiliar:", authError?.code);
+    return { error: "Não foi possível iniciar o cadastro do barbeiro. Tente novamente." };
+  }
+
+  // The RPC validates the actor and the newly created, separate staff identity.
+  const { data: membershipId, error } = await supabase.rpc("register_barber", {
+    p_org_id: orgId,
+    p_actor_id: userId,
+    p_user_id: id,
+    p_email: email,
+    p_phone: phone || null,
+    p_start_date: startDate || null,
+    p_photo: photo,
+  });
+  if (error || !membershipId) {
+    const responses: Record<string, string> = {
+      "23505": "Este e-mail já está cadastrado na equipe. Se o barbeiro estiver suspenso, reative-o nos detalhes.",
+      "23514": "O plano atingiu o limite de profissionais ativos.",
+      "42501": "Seu acesso ou plano atual não permite cadastrar barbeiros.",
+      "22023": "Não foi possível validar o perfil do barbeiro. Tente novamente.",
+    };
+    const rejection = error && responses[error.code];
+    if (rejection) {
+      const { error: cleanupError } = await supabase.auth.admin.deleteUser(id);
+      if (cleanupError) console.error("[registerBarber] Não foi possível limpar o perfil auxiliar:", id, cleanupError.code);
+      return { error: rejection };
+    }
+
+    // A network error can arrive after commit. Keep the identity and check the result.
+    const { data: registered } = await supabase.from("memberships").select("id")
+      .eq("organization_id", orgId).eq("user_id", id).maybeSingle();
+    if (!registered) return { error: "Não foi possível confirmar o cadastro. Confira a lista de funcionários antes de tentar novamente." };
+    revalidatePublicTeam();
+    return { membershipId: registered.id };
+  }
+
+  revalidatePublicTeam();
+  return { membershipId };
 }
 
 // ============================================================
@@ -143,7 +252,7 @@ export async function getMemberById(membershipId: string) {
       status,
       created_at,
       profiles!inner(id, full_name, email, avatar_url),
-      employee_profiles(id, department_id, job_title, professional_phone, start_date, notes, departments(id, name))
+      employee_profiles(id, department_id, job_title, professional_email, professional_phone, start_date, notes, departments(id, name))
     `,
     )
     .eq("id", membershipId)
@@ -160,7 +269,7 @@ export async function getMemberById(membershipId: string) {
     membership_id: data.id,
     user_id: data.user_id,
     full_name: profile.full_name,
-    email: profile.email,
+    email: employee?.professional_email ?? profile.email,
     avatar_url: profile.avatar_url,
     role: data.role as UserRole,
     status: data.status as "active" | "suspended",
@@ -266,7 +375,7 @@ export async function updateMemberRole(membershipId: string, input: UpdateMember
     p_metadata: JSON.stringify({ from: target.role, to: parsed.role }),
   });
 
-  reval();
+  revalidatePublicTeam();
   return { success: true };
 }
 
@@ -301,7 +410,7 @@ export async function suspendMember(membershipId: string) {
     p_resource_id: membershipId,
   });
 
-  reval();
+  revalidatePublicTeam();
   return { success: true };
 }
 
@@ -334,7 +443,7 @@ export async function reactivateMember(membershipId: string) {
     p_resource_id: membershipId,
   });
 
-  reval();
+  revalidatePublicTeam();
   return { success: true };
 }
 
@@ -372,7 +481,7 @@ export async function removeMember(membershipId: string) {
     p_metadata: JSON.stringify({ removed_user_id: target.user_id }),
   });
 
-  reval();
+  revalidatePublicTeam();
   return { success: true };
 }
 

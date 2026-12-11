@@ -1,10 +1,12 @@
 // This page uses dynamic server data
 
 import { checkPermission } from "@/lib/permissions";
+import { getActiveOrganization } from "@/lib/organizations";
+import { ActionDialog } from "@/components/ui/mutation-form";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Building2, Shield, Calendar, Phone, FileText } from "lucide-react";
-import { getMemberById, getDepartments, getRoles } from "../../actions";
+import { getMemberById, getDepartments, getRoles, suspendMember, reactivateMember } from "../../actions";
 
 const roleLabels: Record<string, string> = {
   OWNER: "Proprietário",
@@ -28,6 +30,11 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
     notFound();
   }
 
+  const context = await getActiveOrganization();
+  const canManageBarber = member.role === "EMPLOYEE" && context?.org.membership.role === "OWNER" &&
+    await checkPermission("team.suspend");
+  const isActive = member.status === "active";
+
   const [departments, roles] = await Promise.all([
     (await checkPermission("departments.view")) ? getDepartments() : Promise.resolve([]),
     (await checkPermission("roles.view")) ? getRoles() : Promise.resolve([]),
@@ -47,7 +54,7 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
       {/* Header */}
       <div className="flex items-start gap-4">
         <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-barber-gold/10 text-xl font-bold text-barber-gold">
-          {member.avatar_url ? (
+          {member.avatar_url && (isActive || !member.avatar_url.startsWith("/api/barber-avatar/")) ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={member.avatar_url} alt="" className="h-16 w-16 rounded-full object-cover" />
           ) : (
@@ -73,6 +80,24 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
           <p className="mt-1 text-sm text-barber-muted">{member.email}</p>
         </div>
       </div>
+
+      {canManageBarber && (
+        <ActionDialog
+          label={isActive ? "Remover barbeiro" : "Reativar barbeiro"}
+          submitLabel={isActive ? "Confirmar remoção" : "Confirmar reativação"}
+          action={async () => {
+            "use server";
+            if (isActive) await suspendMember(id);
+            else await reactivateMember(id);
+          }}
+        >
+          <p className="text-sm text-barber-muted">
+            {isActive
+              ? "O profissional sairá da página inicial e da lista de novos agendamentos. O histórico de atendimentos será preservado."
+              : "O profissional voltará a aparecer na página inicial e na lista de novos agendamentos."}
+          </p>
+        </ActionDialog>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Professional Info */}

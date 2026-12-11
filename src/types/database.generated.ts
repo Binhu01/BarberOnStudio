@@ -510,6 +510,23 @@ export type Database = { public: {
         { foreignKeyName: "barber_commissions_barber_service_id_fkey"; columns: ["barber_service_id"]; isOneToOne: false; referencedRelation: "barber_services"; referencedColumns: ["id"] }
       ];
     };
+    "barber_profile_photos": {
+      Row: {
+        "membership_id": string;
+        "webp_base64": string;
+      };
+      Insert: {
+        "membership_id": string;
+        "webp_base64": string;
+      };
+      Update: {
+        "membership_id"?: string;
+        "webp_base64"?: string;
+      };
+      Relationships: [
+        { foreignKeyName: "barber_profile_photos_membership_id_fkey"; columns: ["membership_id"]; isOneToOne: true; referencedRelation: "memberships"; referencedColumns: ["id"] }
+      ];
+    };
     "barber_schedules": {
       Row: {
         "id": string;
@@ -1385,6 +1402,7 @@ export type Database = { public: {
         "total_revenue": number;
         "avg_rating": number | null;
         "last_appointment_at": string | null;
+        "professional_email": string | null;
       };
       Insert: {
         "id"?: string;
@@ -1407,6 +1425,7 @@ export type Database = { public: {
         "total_revenue"?: number;
         "avg_rating"?: number | null;
         "last_appointment_at"?: string | null;
+        "professional_email"?: string | null;
       };
       Update: {
         "id"?: string;
@@ -1429,6 +1448,7 @@ export type Database = { public: {
         "total_revenue"?: number;
         "avg_rating"?: number | null;
         "last_appointment_at"?: string | null;
+        "professional_email"?: string | null;
       };
       Relationships: [
         { foreignKeyName: "employee_profiles_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] },
@@ -5058,6 +5078,7 @@ export type Database = { public: {
         "created_at": string;
         "updated_at": string;
         "license_is_permanent": boolean;
+        "manual_license_amount": number | null;
       };
       Insert: {
         "id"?: string;
@@ -5076,6 +5097,7 @@ export type Database = { public: {
         "created_at"?: string;
         "updated_at"?: string;
         "license_is_permanent"?: boolean;
+        "manual_license_amount"?: number | null;
       };
       Update: {
         "id"?: string;
@@ -5094,6 +5116,7 @@ export type Database = { public: {
         "created_at"?: string;
         "updated_at"?: string;
         "license_is_permanent"?: boolean;
+        "manual_license_amount"?: number | null;
       };
       Relationships: [
         { foreignKeyName: "subscriptions_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: true; referencedRelation: "organizations"; referencedColumns: ["id"] },
@@ -6133,6 +6156,7 @@ export type Database = { public: {
     "record_subscription_event": { Args: { "p_org_id": string | null; "p_subscription_id": string | null; "p_event_type": string | null; "p_previous_status": string | null; "p_new_status": string | null; "p_source"?: string | null; "p_metadata"?: Json | null }; Returns: undefined };
     "record_subscription_service_usage": { Args: { "p_subscription_id": string | null; "p_service_id": string | null }; Returns: undefined } | { Args: { "p_calendar_event_id": string | null }; Returns: undefined };
     "redeem_loyalty_points": { Args: { "p_card_id": string | null; "p_points": number | null; "p_description"?: string | null; "p_reference_id"?: string | null }; Returns: undefined };
+    "register_barber": { Args: { "p_org_id": string | null; "p_actor_id": string | null; "p_user_id": string | null; "p_email": string | null; "p_phone": string | null; "p_start_date": string | null; "p_photo": string | null }; Returns: string };
     "register_payment": { Args: { "p_org_id": string | null; "p_account_id": string | null; "p_direction": string | null; "p_method": string | null; "p_gross_amount": number | null; "p_fee_amount"?: number | null; "p_paid_at"?: string | null; "p_description"?: string | null; "p_user_id"?: string | null; "p_idempotency_key"?: string | null }; Returns: string };
     "release_reservations": { Args: { "p_org_id": string | null; "p_order_id": string | null }; Returns: undefined };
     "release_stock_for_order": { Args: { "p_order_id": string | null }; Returns: undefined };
@@ -6155,6 +6179,7 @@ export type Database = { public: {
     "seed_default_warehouse": { Args: Record<PropertyKey, never>; Returns: unknown };
     "seed_extended_permissions": { Args: Record<PropertyKey, never>; Returns: unknown };
     "set_limit": { Args: { "arg1": number | null }; Returns: number };
+    "set_manual_license_terms": { Args: { "p_org_id": string | null; "p_actor": string | null; "p_request_id": string | null; "p_reason": string | null; "p_valid_through": string | null; "p_amount": number | null }; Returns: undefined };
     "set_member_permission_overrides": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_membership_id": string | null; "p_overrides": Json | null }; Returns: undefined };
     "set_platform_admin_access": { Args: { "p_actor": string | null; "p_target": string | null; "p_role": string | null; "p_active": boolean | null; "p_reason": string | null; "p_request_id": string | null }; Returns: undefined };
     "set_platform_admin_access_by_email": { Args: { "p_actor": string | null; "p_confirmed_email": string | null; "p_role": string | null; "p_active": boolean | null; "p_reason": string | null; "p_request_id": string | null }; Returns: undefined };

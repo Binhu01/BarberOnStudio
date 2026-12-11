@@ -16,7 +16,7 @@ export async function getLicenseDetails(organizationId: string) {
   const id = z.uuid().parse(organizationId);
   const [org, sub, versions, overrides, operations, payments, owners] = await Promise.all([
     db.from("organizations").select("id,name,slug").eq("id",id).maybeSingle(),
-    db.from("subscriptions").select("id,status,billing_provider,current_period_start,current_period_end,license_is_permanent,plan_version_id").eq("organization_id",id).maybeSingle(),
+    db.from("subscriptions").select("id,status,billing_provider,current_period_start,current_period_end,license_is_permanent,plan_version_id,manual_license_amount").eq("organization_id",id).maybeSingle(),
     queryAll(db.from("subscription_plan_versions").select("id,version,subscription_plans!inner(name,organization_id,is_active)").eq("subscription_plans.is_active",true).is("subscription_plans.organization_id",null).not("published_at","is",null).is("valid_until",null).order("id")),
     db.from("organization_entitlement_overrides").select("feature_key,is_enabled,limit_value,expires_at").eq("organization_id",id).order("feature_key"),
     db.from("license_admin_operations").select("request_id,operation,reason,created_at,actor_user_id").eq("organization_id",id).order("created_at",{ascending:false}).limit(50),
@@ -32,11 +32,15 @@ export async function getLicenseDetails(organizationId: string) {
 export async function applyLicenseCommand(input: unknown) {
   const { db, userId } = await requirePlatformAdmin(["super_admin","billing_admin"]);
   const parsed = licenseCommandSchema.parse(input);
-  const { error } = await db.rpc("administer_organization_license",{ p_org_id:parsed.organizationId,p_actor:userId,p_request_id:parsed.requestId,
-    p_operation:parsed.command.operation,p_reason:parsed.reason,p_payload:parsed.command.payload });
+  const context = { p_org_id:parsed.organizationId,p_actor:userId,p_request_id:parsed.requestId,p_reason:parsed.reason };
+  const { error } = parsed.command.operation === "set_terms"
+    ? await db.rpc("set_manual_license_terms", { ...context, p_valid_through:parsed.command.payload.valid_through, p_amount:parsed.command.payload.amount })
+    : await db.rpc("administer_organization_license",{ ...context, p_operation:parsed.command.operation,p_payload:parsed.command.payload });
   if (error) throw new Error(error.message);
   revalidatePath(`/admin/licencas/${parsed.organizationId}`);
   revalidatePath("/admin/licencas");
   revalidatePath("/dashboard");
+  revalidatePath("/dashboard/billing");
+  revalidatePath("/dashboard/billing/renew");
   return { success:true };
 }

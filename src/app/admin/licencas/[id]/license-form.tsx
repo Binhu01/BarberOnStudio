@@ -5,7 +5,7 @@ import { licenseCommandSchema } from "@/lib/billing/license-command";
 
 const operations = [ ["grant","Conceder ou substituir licença"],["renew","Renovar licença"],["pause","Suspender licença"],
   ["reactivate","Reativar licença vigente"],["override","Definir exceção de recurso"],["clear_override","Remover exceção de recurso"],["payment","Registrar pagamento externo realizado"] ];
-export function LicenseForm({ organizationId, plans, features }:{organizationId:string;plans:Array<{id:string;label:string}>;features:string[]}) {
+export function LicenseForm({ organizationId, plans, features, canSetTerms }:{organizationId:string;plans:Array<{id:string;label:string}>;features:string[];canSetTerms:boolean}) {
   const [operation,setOperation] = useState("renew");
   const [permanent,setPermanent] = useState(false);
   const [pending,startTransition] = useTransition();
@@ -23,6 +23,7 @@ export function LicenseForm({ organizationId, plans, features }:{organizationId:
         let payload:Record<string,unknown>={};
         if(operation==="grant") payload={plan_version_id:form.get("plan"),permanent,ends_at:permanent?null:iso(form.get("ends_at")),...recover};
         if(operation==="renew") payload={months:Number(form.get("months")),...recover};
+        if(operation==="set_terms") payload={valid_through:form.get("valid_through"),amount:Number(form.get("license_amount"))};
         if(operation==="reactivate") payload=recover;
         if(operation==="override") payload={feature_key:form.get("feature"),is_enabled:form.get("enabled")==="on",limit_value:form.get("limit")===""?null:Number(form.get("limit")),expires_at:iso(form.get("expires_at"))};
         if(operation==="clear_override") payload={feature_key:form.get("feature")};
@@ -42,6 +43,7 @@ export function LicenseForm({ organizationId, plans, features }:{organizationId:
     <fieldset disabled={pending} className="grid min-w-0 gap-4 disabled:opacity-60 sm:grid-cols-2">
       <label className="sm:col-span-2">Operação<select name="operation" value={operation} onChange={event=>{setOperation(event.target.value);setMessage(null);}} className={inputClass}>
         {operations.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+        {canSetTerms && <option value="set_terms">Ajustar vigência e valor da licença</option>}
       </select></label>
       {operation==="grant" && <>
         <label>Plano<select name="plan" required className={inputClass}>{plans.map(plan=><option key={plan.id} value={plan.id}>{plan.label}</option>)}</select></label>
@@ -50,6 +52,10 @@ export function LicenseForm({ organizationId, plans, features }:{organizationId:
         <p className="text-sm text-amber-800 sm:col-span-2">Esta operação define uma nova vigência a partir de agora e substitui o plano atual. Use renovar para acrescentar meses ao período existente.</p>
       </>}
       {operation==="renew" && <label>Meses adicionais<input name="months" type="number" min="1" max="120" step="1" defaultValue="1" required className={inputClass} /></label>}
+      {operation==="set_terms" && <>
+        <label>Último dia de vigência<input name="valid_through" type="date" required className={inputClass} /></label>
+        <label>Valor acordado (R$)<input name="license_amount" type="number" min="0" max="99999999" step="0.01" required className={inputClass} /></label>
+      </>}
       {["grant","renew","reactivate"].includes(operation) && <label className="flex items-start gap-2 text-sm sm:col-span-2"><input name="reactivate_owners" type="checkbox" className="mt-1" />Reativar também os proprietários existentes que estejam suspensos. Não cria usuários nem promove colaboradores.</label>}
       {operation==="pause" && <p className="text-sm text-amber-800 sm:col-span-2">Suspende a licença e as operações cobertas, preservando usuários, vínculos e dados.</p>}
       {["override","clear_override"].includes(operation) && <label>Recurso<select name="feature" required className={inputClass}><option value="">Selecione</option>{features.map(feature=><option key={feature}>{feature}</option>)}</select></label>}

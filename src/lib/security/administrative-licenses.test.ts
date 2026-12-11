@@ -28,6 +28,26 @@ afterAll(async()=>{await db?.close();});
 beforeEach(async()=>{await db.exec('BEGIN');});
 afterEach(async()=>{await db.exec('ROLLBACK');});
 
+it("adjusts the terms of a manual license without changing the plan or recording a payment", async () => {
+  const granted = await grant();
+  const request = crypto.randomUUID();
+  const through = await scalar<string>("SELECT (current_date + 60)::text");
+  const setTerms = (actor: string, amount: number) => db.query(
+    "SELECT set_manual_license_terms($1,$2,$3,'Ajuste de vigência e valor',$4,$5)",
+    [org, actor, request, through, amount],
+  );
+  await reject(() => setTerms(support, 60), /Administrador de licenças/);
+  await setTerms(admin, 60);
+  await setTerms(admin, 60);
+  await reject(() => setTerms(admin, 65), /Solicitação já utilizada/);
+  expect(await scalar("SELECT count(*)::int FROM license_admin_operations WHERE request_id=$1", [request])).toBe(1);
+  expect(await scalar("SELECT count(*)::int FROM license_external_payments WHERE organization_id=$1", [org])).toBe(0);
+  expect(await scalar("SELECT id FROM subscriptions WHERE organization_id=$1", [org])).toBe(granted.subscription_id);
+  expect(await scalar("SELECT plan_version_id FROM subscriptions WHERE organization_id=$1", [org])).toBe(plan);
+  expect(await scalar("SELECT manual_license_amount::text FROM subscriptions WHERE organization_id=$1", [org])).toBe("60.00");
+  expect(await scalar("SELECT (current_period_end AT TIME ZONE 'America/Sao_Paulo')::date::text FROM subscriptions WHERE organization_id=$1", [org])).toBe(through);
+});
+
 it('recovers a legacy suspended owner by granting a license before updating membership, without creating any Auth account',async()=>{
   await db.query("UPDATE memberships SET status='suspended' WHERE organization_id=$1",[org]);
   const users=await scalar('SELECT count(*) FROM auth.users');

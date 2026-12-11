@@ -1,9 +1,10 @@
 // This page uses dynamic server data
 
 import { checkPermission } from "@/lib/permissions";
+import { getActiveOrganization } from "@/lib/organizations";
 import { connection } from "next/server";
 import Link from "next/link";
-import { Search, Users, MoreHorizontal } from "lucide-react";
+import { Search, Users, MoreHorizontal, UserPlus } from "lucide-react";
 import { getMembers, getDepartments } from "../actions";
 
 const roleLabels: Record<string, string> = {
@@ -58,6 +59,8 @@ export default async function FuncionariosPage({ searchParams }: PageProps) {
   ]);
 
   const totalPages = Math.max(1, Math.ceil(total / 20));
+  const context = await getActiveOrganization();
+  const canRegister = context?.org.membership.role === "OWNER" && await checkPermission("team.invite");
 
   function buildFilterUrl(overrides: Record<string, string>) {
     const p = new URLSearchParams();
@@ -80,12 +83,15 @@ export default async function FuncionariosPage({ searchParams }: PageProps) {
       {/* Header */}
       <div className="flex items-center justify-between">
         <h1 className="font-display text-2xl font-bold text-barber-white">Funcionários</h1>
-        <Link
-          href="/dashboard/equipe/convites"
-          className="inline-flex items-center gap-2 rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
-        >
-          Convidar membro
-        </Link>
+        {canRegister && (
+          <Link
+            href="/dashboard/equipe/funcionarios/novo"
+            className="inline-flex items-center gap-2 rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
+          >
+            <UserPlus aria-hidden="true" className="h-4 w-4" />
+            Cadastrar barbeiro
+          </Link>
+        )}
       </div>
 
       {/* Filters */}
@@ -179,7 +185,7 @@ export default async function FuncionariosPage({ searchParams }: PageProps) {
             <p className="text-sm text-barber-muted">
               {search || role || departmentId || status
                 ? "Tente ajustar os filtros de busca."
-                : "Convide membros para começar a construir sua equipe."}
+                : "Os profissionais cadastrados aparecem aqui."}
             </p>
           </div>
         ) : (
@@ -216,7 +222,7 @@ export default async function FuncionariosPage({ searchParams }: PageProps) {
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-barber-gold/10 text-sm font-semibold text-barber-gold">
-                          {m.avatar_url ? (
+                          {m.avatar_url && (m.status === "active" || !m.avatar_url.startsWith("/api/barber-avatar/")) ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
                               src={m.avatar_url}

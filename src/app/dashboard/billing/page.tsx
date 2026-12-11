@@ -102,11 +102,15 @@ export default async function BillingPage() {
                 </div>
                 <div className="text-right">
                   <p className="text-2xl font-bold text-barber-white">
-                    {subscription.monthly_price === 0
+                    {subscription.billing_provider === "manual" && subscription.manual_license_amount != null
+                      ? BRL.format(subscription.manual_license_amount)
+                      : subscription.monthly_price === 0
                       ? "Grátis"
                       : BRL.format(subscription.monthly_price)}
                   </p>
-                  {subscription.monthly_price > 0 && (
+                  {subscription.billing_provider === "manual" && subscription.manual_license_amount != null ? (
+                    <p className="text-xs text-barber-muted">Valor acordado da licença</p>
+                  ) : subscription.monthly_price > 0 && (
                     <p className="text-xs text-barber-muted">/mês</p>
                   )}
                 </div>
@@ -125,7 +129,7 @@ export default async function BillingPage() {
                   <p className="text-xs text-barber-muted">Fim da vigência</p>
                   <p className="mt-1 text-sm font-medium text-barber-white">
                     {subscription.license_is_permanent ? "Permanente" : subscription.current_period_end
-                      ? new Date(subscription.current_period_end).toLocaleDateString("pt-BR")
+                      ? new Date(subscription.current_period_end).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })
                       : "—"}
                   </p>
                 </div>

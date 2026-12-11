@@ -113,6 +113,7 @@ export interface Subscription {
  plan_version_id: string;
  billing_provider: string;
  license_is_permanent?: boolean;
+ manual_license_amount?: number | null;
  external_subscription_id: string | null;
  status: SubscriptionStatus;
  billing_interval: BillingInterval;

@@ -46,6 +46,7 @@ export async function getBarbers(): Promise<BarberProfileWithUser[]> {
  `,
       )
       .eq("organization_id", org.id)
+      .eq("membership.status", "active")
       .order("created_at", { ascending: true })
       .order("id"),
   );
@@ -58,7 +59,7 @@ export async function getBarbers(): Promise<BarberProfileWithUser[]> {
     total_appointments: Number(row.total_appointments ?? 0),
     total_revenue: Number(row.total_revenue ?? 0),
     full_name: row.membership?.profiles?.full_name ?? "Sem nome",
-    email: row.membership?.profiles?.email ?? "",
+    email: row.professional_email ?? row.membership?.profiles?.email ?? "",
     avatar_url: row.membership?.profiles?.avatar_url ?? null,
     role: row.membership?.role ?? "EMPLOYEE",
   }));
@@ -107,7 +108,7 @@ export async function getBarberById(id: string): Promise<BarberProfileWithUser |
     total_appointments: Number(data.total_appointments ?? 0),
     total_revenue: Number(data.total_revenue ?? 0),
     full_name: data.membership?.profiles?.full_name ?? "Sem nome",
-    email: data.membership?.profiles?.email ?? "",
+    email: data.professional_email ?? data.membership?.profiles?.email ?? "",
     avatar_url: data.membership?.profiles?.avatar_url ?? null,
     role: data.membership?.role ?? "EMPLOYEE",
   };

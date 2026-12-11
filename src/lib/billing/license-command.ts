@@ -4,6 +4,7 @@ const command = z.discriminatedUnion("operation",[
   z.object({ operation:z.literal("grant"),payload:z.object({ plan_version_id:z.uuid(),permanent:z.boolean(),ends_at:z.iso.datetime().nullable(),...recover }).strict()
     .refine(value => value.permanent ? value.ends_at===null : value.ends_at!==null,"Informe vigência ou permanência explícita.") }),
   z.object({ operation:z.literal("renew"),payload:z.object({ months:z.number().int().min(1).max(120),...recover }).strict() }),
+  z.object({ operation:z.literal("set_terms"),payload:z.object({ valid_through:z.iso.date(),amount:z.number().nonnegative().max(99_999_999).multipleOf(0.01) }).strict() }),
   z.object({ operation:z.literal("pause"),payload:z.object({}).strict() }),
   z.object({ operation:z.literal("reactivate"),payload:z.object(recover).strict() }),
   z.object({ operation:z.literal("override"),payload:z.object({ feature_key:z.string().min(1).max(100),is_enabled:z.boolean(),limit_value:z.number().int().nonnegative().max(2147483647).nullable(),expires_at:z.iso.datetime().nullable() }).strict() }),
