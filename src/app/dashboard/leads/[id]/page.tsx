@@ -208,6 +208,12 @@ export default async function LeadDetailPage({ params }: LeadDetailPageProps) {
                 {lead.interest || "—"}
               </dd>
             </div>
+            {lead.club_package && (
+              <div>
+                <dt className="text-xs font-medium uppercase tracking-wider text-barber-muted">Pacote escolhido</dt>
+                <dd className="mt-1 text-sm text-barber-light">{lead.club_package}</dd>
+              </div>
+            )}
             <div>
               <dt className="text-xs font-medium uppercase tracking-wider text-barber-muted">
                 Valor estimado

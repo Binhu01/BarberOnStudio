@@ -99,16 +99,20 @@ export function AppointmentActionControls({
     setLoading(true);
     setError(null);
     try {
-      await rescheduleAppointment({
+      const result = await rescheduleAppointment({
         event_id: eventId,
         new_start_at: start.toISOString(),
         new_end_at: end.toISOString(),
         reason: rescheduleReason.trim() || undefined,
       });
+      if ("error" in result) {
+        setError(result.error);
+        return;
+      }
       setShowReschedule(false);
       router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao remarcar.");
+    } catch {
+      setError("Não foi possível remarcar o agendamento. Tente novamente.");
     } finally {
       setLoading(false);
     }

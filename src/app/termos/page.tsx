@@ -3,6 +3,7 @@ import Link from "next/link";
 
 export const metadata: Metadata = {
  title: "Termos de Uso",
+ alternates: { canonical: "/termos" },
  description: "Termos de uso do Barber-On Studio — plataforma de gestão para barbearias.",
 };
 

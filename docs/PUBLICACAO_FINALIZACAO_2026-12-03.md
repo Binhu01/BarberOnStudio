@@ -1,5 +1,27 @@
 # Publicação da finalização do Barber-On Studio
 
+## Migrações aplicadas em 4 de dezembro de 2026
+
+### Código publicado em 04/12/2026
+
+A `main` e o Vercel foram atualizados para `a5b1646`. O deployment `HCqqbQ7jY8zbPbzcWZhQwsXxWd2d` ficou Ready no domínio de produção. Página inicial, login, recuperação, agenda da Minha Barbearia e `/api/health` responderam HTTP 200. O monitor confirmou a versão e a disponibilidade do banco e da autenticação.
+
+O deploy usou as 72 migrações existentes. A licença original continua vigente. O agendador do WhatsApp segue pausado e depende do segredo no Vault e dos modelos da Meta. O cadastro de barbeiros e o ajuste local de licença ficaram na prévia.
+
+### Aplicação das migrações
+
+O Supabase principal passou de 58 para 72 versões após a aplicação autorizada de 14 migrações em uma transação. Antes da aplicação, o backup atualizado de esquema e dados públicos foi restaurado no Postgres local. O pacote retornou a 58 versões no ensaio de reversão e chegou a 72 no ensaio de aplicação.
+
+A validação de produção confirmou a sequência exata até `202612030005`, RLS em todas as tabelas públicas e a licença original ativa até 02/01/2027, com dois proprietários, 14 agendamentos e 16 serviços ativos. A página inicial, a tela de login e a agenda pública abriram. Nessa verificação, o Vercel apontava para `c002c31` e a branch de revisão no GitHub para `a5b1646`.
+
+### Configuração de produção em 04/12/2026
+
+O primeiro superadministrador foi provisionado na conta confirmada e autorizada, com auditoria verificada no Supabase principal. A licença da barbearia original continua ativa.
+
+O job `barberon-whatsapp-dispatch` está cadastrado e desativado, com intervalo definido de dois minutos e a URL no Vault. Foram verificadas zero execuções. Faltam habilitar `pg_net`, configurar o segredo de cron, publicar o dispatcher atualizado e homologar os três modelos da Meta com um destinatário de teste autorizado.
+
+O painel do Resend mostra zero domínios cadastrados. Faltam um domínio de envio com DNS administrado pelo responsável, a verificação no Resend e a configuração do SMTP no Supabase Auth. A rota pública `/recuperar-senha` respondeu HTTP 404 no Vercel, portanto o teste completo também depende da publicação do código.
+
 ## Atualização da retomada
 
 O Supabase Auth já aceita `https://barber-on-studio.vercel.app/recuperar-senha/confirmar`. A configuração foi conferida após a alteração e a URL principal foi preservada. A entrega de e-mail e o fluxo hospedado poderão ser validados depois da publicação do código que atende a rota.

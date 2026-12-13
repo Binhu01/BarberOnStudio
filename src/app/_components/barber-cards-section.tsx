@@ -2,8 +2,10 @@
 import Image from "next/image";
 
 import { useEffect, useState } from "react";
-import { Clock, Instagram } from "lucide-react";
+import { Instagram } from "lucide-react";
+import { formatBRL } from "@/lib/currency";
 import { getNextAvailableSlots } from "../actions";
+import { LandingIcon } from "./landing-icon";
 
 // =============================================================================
 // TYPES
@@ -110,17 +112,17 @@ export function BarberCardsSection({ barbers, services, preview = false }: Barbe
                   <p className="mt-1 text-xs text-bo-gray">Reservas desativadas nesta prévia</p>
                 ) : slot ? (
                   <div className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-400">
-                    <Clock className="h-3 w-3" />
+                    <LandingIcon name="clock" className="size-3" />
                     <span>Próximo horário: {slot.date} {slot.time}</span>
                   </div>
                 ) : Object.keys(nextSlots).length > 0 ? (
                   <div className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-bo-border/30 px-2.5 py-0.5 text-xs font-medium text-bo-gray">
-                    <Clock className="h-3 w-3" />
+                    <LandingIcon name="clock" className="size-3" />
                     <span>Sem horários disponíveis</span>
                   </div>
                 ) : (
                   <div className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-bo-border/20 px-2.5 py-0.5 text-xs font-medium text-bo-gray/60">
-                    <Clock className="h-3 w-3 animate-pulse" />
+                    <LandingIcon name="clock" className="size-3 motion-safe:animate-pulse" />
                     <span>Carregando horários…</span>
                   </div>
                 )}
@@ -147,7 +149,7 @@ export function BarberCardsSection({ barbers, services, preview = false }: Barbe
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-bo-white">{service.name}</p>
                       <div className="mt-0.5 flex items-center gap-2 text-xs text-bo-gray">
-                        <Clock className="h-3 w-3" />
+                        <LandingIcon name="clock" className="size-3" />
                         <span>{service.duration_minutes} min</span>
                         {service.description && (
                           <>
@@ -159,7 +161,7 @@ export function BarberCardsSection({ barbers, services, preview = false }: Barbe
                     </div>
                     <div className="flex shrink-0 items-center gap-3">
                       <span className="text-sm font-bold text-bo-blue-bright">
-                        R$ {Number(service.price).toFixed(2)}
+                        {formatBRL(service.price)}
                       </span>
                       <button
                         type="button"

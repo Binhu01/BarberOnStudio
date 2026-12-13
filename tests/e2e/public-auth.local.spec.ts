@@ -1,4 +1,5 @@
 import { test, expect, q, noPageOverflow } from "../helpers/browser-audit";
+import { addCalendarDays, businessDate } from "../../src/lib/business-date";
 
 test.use({ timezoneId: "America/Sao_Paulo" });
 test.describe.configure({ timeout: 120000 });
@@ -7,7 +8,33 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/");
     await expect(page.locator("h1")).toBeVisible();
-    for (const id of ["inicio", "barbeiros", "agendar", "produtos", "localizacao", "instagram"]) await expect(page.locator("#" + id)).toHaveCount(1);
+    for (const id of ["inicio", "barbeiros", "agendar", "produtos", "localizacao", "horarios", "instagram"]) await expect(page.locator("#" + id)).toHaveCount(1);
+    const shortcuts = page.getByRole("navigation", { name: "Atalhos da página" });
+    expect(await shortcuts.evaluate(nav => nav.scrollWidth <= nav.clientWidth)).toBe(true);
+    if (width < 1024) {
+      const menu = page.locator("header summary");
+      const links = page.getByRole("navigation", { name: "Menu principal" });
+      await expect(links).not.toBeVisible();
+      await menu.click();
+      await expect(links.getByRole("link", { name: "Agendar", exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(links).not.toBeVisible();
+      await expect(menu).toBeFocused();
+      await menu.click();
+      await links.getByRole("link", { name: "Horários", exact: true }).click();
+      await expect(links).not.toBeVisible();
+      await expect(page).toHaveURL(/#horarios$/);
+    } else {
+      await shortcuts.getByRole("link", { name: "Horários", exact: true }).click();
+      await expect(page).toHaveURL(/#horarios$/);
+    }
+    const hours = page.getByRole("region", { name: "Horário de atendimento" });
+    await expect(hours).toBeInViewport();
+    await expect(hours).toContainText("9h às 19h");
+    await expect(hours).toContainText("9h às 20h");
+    await expect(hours).toContainText("Almoço às terças e quartas, das 12h às 13h.");
+    await expect(page.locator("#barbeiros").getByText(/R\$\s+25,00/).first()).toBeVisible();
+    await expect(page.locator("#produtos").getByText(/R\$\s+25,00/).first()).toBeVisible();
     const brokenImages = await page.locator("img").evaluateAll(images => images.filter(image => image instanceof HTMLImageElement && image.complete && image.naturalWidth === 0).map(image => image.getAttribute("src")));
     expect(brokenImages).toEqual([]);
     await expect(page.getByRole("link", { name: "Ver no Google Maps" })).toHaveAttribute("href", /google\.com\/maps/);
@@ -23,6 +50,82 @@ for (const width of [1440, 390]) {
     expect(audit.org).toBeTruthy();
   });
 }
+
+test("carrossel: passa pelos três cortes e permite pausar", async ({ page, audit }) => {
+  expect(audit.org).toBeTruthy();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const carousel = page.getByRole("region", { name: "Vídeos de cortes" });
+  const controls = carousel.getByRole("group", { name: "Controles dos vídeos" });
+  const video = carousel.locator("video");
+  const frame = await carousel.boundingBox();
+  expect(frame!.width / frame!.height).toBeCloseTo(9 / 16, 2);
+  await expect(video).toHaveAttribute("src", "/hero-video.mp4");
+  await expect(video).toHaveAttribute("src", "/hero-cuts/tesoura.mp4", { timeout: 10_000 });
+  await expect(video).toHaveAttribute("src", "/hero-cuts/platinado.mp4", { timeout: 12_000 });
+  await expect(controls).toHaveCSS("opacity", "0");
+  await carousel.hover();
+  await expect(controls).toHaveCSS("opacity", "1");
+  await carousel.getByRole("button", { name: "Pausar vídeos" }).click();
+  await expect.poll(() => video.evaluate(node => node instanceof HTMLVideoElement && node.paused)).toBe(true);
+  await carousel.getByRole("button", { name: "Próximo vídeo" }).click();
+  await expect(video).toHaveAttribute("src", "/hero-video.mp4");
+  await expect.poll(() => video.evaluate(node => node instanceof HTMLVideoElement && node.paused)).toBe(true);
+  await page.locator("h1").hover();
+  await expect(controls).toHaveCSS("opacity", "0");
+  await page.keyboard.press("Tab");
+  await carousel.getByRole("button", { name: "Vídeo anterior" }).focus();
+  await expect(controls).toHaveCSS("opacity", "1");
+  await noPageOverflow(page);
+});
+
+test("carrossel móvel: inicia sem toque quando o vídeo entra na tela", async ({ page, audit }) => {
+  expect(audit.org).toBeTruthy();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  const carousel = page.getByRole("region", { name: "Vídeos de cortes" });
+  const video = carousel.locator("video");
+  const frame = await carousel.boundingBox();
+  expect(frame!.width / frame!.height).toBeCloseTo(9 / 16, 2);
+  await expect(video).toHaveCSS("object-fit", "contain");
+  await expect.poll(() => video.evaluate(node => node instanceof HTMLVideoElement && node.autoplay && node.muted && !node.paused && node.currentTime > 0)).toBe(true);
+  await noPageOverflow(page);
+});
+
+test.describe("carrossel em tela sensível ao toque", () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test("carrossel móvel: revela os controles ao tocar e respeita movimento reduzido", async ({ page, audit }) => {
+    expect(audit.org).toBeTruthy();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    const carousel = page.getByRole("region", { name: "Vídeos de cortes" });
+    const controls = carousel.getByRole("group", { name: "Controles dos vídeos" });
+    const video = carousel.locator("video");
+    await expect(controls).toHaveCSS("opacity", "0");
+    await expect.poll(() => video.evaluate(node => node instanceof HTMLVideoElement && node.paused)).toBe(true);
+
+    await video.tap();
+    await expect(controls).toHaveCSS("opacity", "1");
+    await carousel.getByRole("button", { name: "Corte platinado" }).tap();
+    await expect(video).toHaveAttribute("src", "/hero-cuts/platinado.mp4");
+    await expect.poll(() => video.evaluate(node => node instanceof HTMLVideoElement && node.paused)).toBe(true);
+
+    await page.touchscreen.tap(5, 400);
+    await expect(controls).toHaveCSS("opacity", "0");
+    await video.tap();
+    await expect(controls).toHaveCSS("opacity", "1");
+    await carousel.getByRole("button", { name: "Reproduzir vídeos" }).tap();
+    await expect.poll(() => video.evaluate(node => node instanceof HTMLVideoElement ? node.currentTime : 0)).toBeGreaterThan(0);
+    await expect(controls).toHaveCSS("opacity", "0", { timeout: 6_000 });
+
+    await page.reload();
+    await expect.poll(() => video.evaluate(node => node instanceof HTMLVideoElement && node.autoplay && node.muted && !node.paused && node.currentTime > 0)).toBe(true);
+    await noPageOverflow(page);
+  });
+});
 
 test("login: validação, senha errada, sessão persistente, redirecionamento e saída", async ({ page, audit }) => {
   const email = 'login-' + audit.marker + '@barberon.local.test';
@@ -132,12 +235,77 @@ test("agendamento público: conclui reserva pelo endereço da barbearia e persis
   await expect.poll(() => audit.query(`SELECT whatsapp_notifications_opt_in FROM public_bookings WHERE ${booking}`)).toBe("f");
 });
 
+test("agenda pública reserva sem confirmar automaticamente e mantém o horário da barbearia", async ({ page, audit, baseURL }, info) => {
+  const visitor = await page.context().browser()!.newContext({ timezoneId: "UTC" });
+  const bookingPage = await visitor.newPage();
+  await visitor.route("**/*", (route) => {
+    const target = new URL(route.request().url());
+    return target.origin === new URL(baseURL!).origin ? route.continue() : route.abort();
+  });
+  const date = addCalendarDays(businessDate(), 3);
+  const name = `Reserva aguardando confirmação ${audit.marker}`;
+  const lookup = `organization_id=${q(audit.org)} AND customer_name=${q(name)}`;
+
+  try {
+    await audit.login();
+    await page.goto("/dashboard/agenda-publica");
+    await page.getByRole("checkbox", { name: "Confirmar automaticamente" }).uncheck();
+    await page.getByRole("button", { name: "Salvar Configurações", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Salvar Configurações", exact: true })).toBeEnabled();
+
+    const url = new URL(`/agendar/${audit.slug}`, baseURL).href;
+    const chooseProfessional = async () => {
+      await bookingPage.goto(url);
+      await bookingPage.getByRole("button", { name: new RegExp(`Corte QA ${audit.marker}`) }).click();
+      await bookingPage.getByRole("button", { name: /Barbeiro de Teste 1/ }).click();
+      await bookingPage.locator('input[type="date"]').fill(date);
+      return bookingPage.getByRole("button", { name: "09:00", exact: true });
+    };
+    const firstSlot = await chooseProfessional();
+    await expect(firstSlot).toBeVisible();
+    await firstSlot.click();
+    const dateInput = bookingPage.locator('input[type="date"]');
+    const continueButton = bookingPage.getByRole("button", { name: "Continuar", exact: true });
+    await dateInput.fill(addCalendarDays(date, 1));
+    await expect(continueButton).toBeDisabled();
+    await dateInput.fill(date);
+    await bookingPage.getByRole("button", { name: "09:00", exact: true }).click();
+    await continueButton.click();
+    await bookingPage.getByPlaceholder("Seu nome", { exact: true }).fill(name);
+    await bookingPage.getByRole("textbox", { name: "Telefone / WhatsApp *", exact: true }).fill("(82) 99999-0173");
+    await bookingPage.getByRole("button", { name: /Confirmar Agendamento/i }).click();
+    await expect(bookingPage.getByRole("heading", { name: "Agendamento Solicitado!" })).toBeVisible();
+    await expect(bookingPage.getByText("Horário:", { exact: true }).locator("..")).toContainText("09:00");
+
+    const state = () => audit.query(`SELECT b.status||':'||e.status||':'||(b.confirmed_at IS NOT NULL) FROM public_bookings b JOIN calendar_events e ON e.id=b.calendar_event_id WHERE b.${lookup}`);
+    expect(await state()).toBe("pending:scheduled:false");
+    const event = await audit.query(`SELECT calendar_event_id FROM public_bookings WHERE ${lookup}`);
+    await page.goto(`/dashboard/agenda/${event}`);
+    await page.getByRole("button", { name: "Confirmado", exact: true }).click();
+    await expect(page.getByText("Confirmado em", { exact: true })).toBeVisible();
+    expect(await state()).toBe("confirmed:confirmed:true");
+    await page.getByRole("button", { name: "Cancelar agendamento", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Cancelar agendamento" });
+    await dialog.getByLabel("Motivo do cancelamento *", { exact: true }).fill("Cliente desistiu");
+    await dialog.getByRole("button", { name: "Confirmar cancelamento" }).click();
+    await expect(dialog).toBeHidden();
+    expect(await state()).toBe("cancelled:cancelled:true");
+    await expect(await chooseProfessional()).toBeVisible();
+    await info.attach("booking-lifecycle", { body: "Solicitação pendente, confirmação manual, cancelamento e vaga liberada.", contentType: "text/plain" });
+  } finally {
+    await visitor.close();
+  }
+});
+
 test("landing: conclui reserva pelo modal e registra o horário na agenda da barbearia", async ({ page, audit, baseURL }) => {
   const org = await audit.query("SELECT id FROM organizations WHERE slug='barber-on-local'");
   expect(org).toMatch(/^[a-f0-9-]{36}$/);
   const name = "Reserva landing QA " + audit.marker;
   const match = `organization_id=${q(org)} AND customer_name=${q(name)}`;
+  const autoConfirm = await audit.query(`SELECT auto_confirm FROM barbershop_settings WHERE organization_id=${q(org)}`);
+  expect(["t", "f"]).toContain(autoConfirm);
   try {
+    await audit.query(`UPDATE barbershop_settings SET auto_confirm=true WHERE organization_id=${q(org)}`);
     await page.goto("/");
     await expect(async () => {
       await page.locator("#agendar").getByRole("button", { name: /Corte masculino/ }).first().click();
@@ -161,6 +329,7 @@ test("landing: conclui reserva pelo modal e registra o horário na agenda da bar
     await submit.click();
     await expect(dialog.getByRole("alert")).toHaveText("Informe um nome com 2 a 100 caracteres.");
     await customer.fill(name);
+    await dialog.getByRole("checkbox", { name: /O horário é para outra pessoa/ }).check();
     await submit.click();
     await expect(page.getByRole("heading", { name: "Agendamento Confirmado!" })).toBeVisible();
     expect(await audit.query(`SELECT b.status||':'||e.origin||':'||e.total_price||':'||b.whatsapp_notifications_opt_in||':'||b.customer_phone||':'||(e.customer_id IS NULL) FROM
@@ -175,10 +344,12 @@ test("landing: conclui reserva pelo modal e registra o horário na agenda da bar
     const contact = page.getByRole("heading", { name: "Cliente", exact: true }).locator("..");
     await expect(contact.getByText(name, { exact: true })).toBeVisible();
     await expect(contact.getByText("82999990264", { exact: true })).toBeVisible();
+    await expect(page.getByText("Agendamento para outra pessoa", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Desativar avisos desta reserva" })).toHaveCount(0);
   } finally {
     await audit.query(`WITH removed AS (DELETE FROM public_bookings WHERE ${match} RETURNING calendar_event_id)
       DELETE FROM calendar_events WHERE organization_id=${q(org)} AND id IN (SELECT calendar_event_id FROM removed)`);
+    await audit.query(`UPDATE barbershop_settings SET auto_confirm=${autoConfirm === "t"} WHERE organization_id=${q(org)}`);
   }
 });
 

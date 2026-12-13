@@ -10,6 +10,7 @@ export const ROUTE_PERMISSIONS: Record<string, string> = {
   // CRM
   "/dashboard/clientes": "customers.view",
   "/dashboard/leads": "leads.view",
+  "/dashboard/assinaturas/solicitacoes": "leads.view",
 
   // Sales
   "/dashboard/vendas/pedidos": "orders.view",

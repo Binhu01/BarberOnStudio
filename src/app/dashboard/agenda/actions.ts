@@ -159,7 +159,7 @@ export async function changeAppointmentStatus(
 // ---------------------------------------------------------------------------
 export async function rescheduleAppointment(
   input: z.infer<typeof rescheduleAppointmentSchema>,
-): Promise<{ event_id: string }> {
+): Promise<{ event_id: string } | { error: string }> {
   await requireActionPermission("appointments.manage");
   const parsed = rescheduleAppointmentSchema.parse(input);
   const org = await getOrg();
@@ -172,6 +172,9 @@ export async function rescheduleAppointment(
     p_end: parsed.new_end_at,
     p_reason: parsed.reason ?? null,
   });
+  if (error?.code === "P0001" && error.message === "Conflito de horário") {
+    return { error: "Horário indisponível. Escolha outro horário dentro do expediente." };
+  }
   if (error) throw error;
   if (!data) throw new Error("Não foi possível remarcar o agendamento.");
   return { event_id: data };

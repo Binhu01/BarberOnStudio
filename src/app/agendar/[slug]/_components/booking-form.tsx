@@ -27,8 +27,9 @@ interface BookingFormProps {
   services: Service[];
   barbers: Barber[];
   allowBarberSelection: boolean;
-  minAdvanceHours: number;
-  advanceBookingDays: number;
+  minDate: string;
+  maxDate: string;
+  timeZone: string;
   primaryColor: string;
 }
 
@@ -42,8 +43,9 @@ export function BookingForm({
   services,
   barbers,
   allowBarberSelection,
-  minAdvanceHours,
-  advanceBookingDays,
+  minDate,
+  maxDate,
+  timeZone,
 }: BookingFormProps) {
   const [step, setStep] = useState<Step>("service");
   const [isLoading, setIsLoading] = useState(false);
@@ -62,34 +64,34 @@ export function BookingForm({
   const [notes, setNotes] = useState("");
 
   // Success state
-  const [, setConfirmationToken] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
 
-  // Date range
-  const minDate = new Date();
-  minDate.setHours(minDate.getHours() + minAdvanceHours);
-  const maxDate = new Date();
-  maxDate.setDate(maxDate.getDate() + advanceBookingDays);
+  const formatTime = (slot: string) => new Date(slot).toLocaleTimeString("pt-BR", {
+    timeZone, hour: "2-digit", minute: "2-digit",
+  });
+  const formatDate = (slot: string) => new Date(slot).toLocaleDateString("pt-BR", { timeZone });
 
-  const minDateStr = minDate.toISOString().slice(0, 10);
-  const maxDateStr = maxDate.toISOString().slice(0, 10);
+  function resetSlots() {
+    setSelectedDate("");
+    setSelectedSlot(null);
+    setSlots([]);
+    setError(null);
+    setIsLoading(false);
+  }
 
   // Load slots when date changes
   useEffect(() => {
     if (!selectedDate || !selectedService) return;
 
-    // When barber selection is allowed, wait for user to pick (or use "no preference" which sets null)
-    // When barber selection is NOT allowed, we still need a barber ID — but the parent may not pass barbers
-    // In that case, skip the guard and let the RPC handle it with a null/empty barber
-    if (allowBarberSelection && !selectedBarber && selectedBarber !== null) return;
-
-    const barberId = selectedBarber?.membership_id ?? barbers[0]?.membership_id ?? "";
-    if (!barberId && allowBarberSelection) return;
-
+    const barberId = selectedBarber?.membership_id ?? barbers[0]?.membership_id;
+    if (!barberId) return;
+    let stale = false;
     getAvailableSlots(orgId, selectedService.id, barberId, selectedDate)
-      .then(setSlots)
-      .catch((err) => setError(err instanceof Error ? err.message : "Erro ao carregar horários"))
-      .finally(() => setIsLoading(false));
-  }, [selectedDate, selectedService, selectedBarber, orgId, allowBarberSelection, barbers]);
+      .then((available) => { if (!stale) setSlots(available); })
+      .catch(() => { if (!stale) setError("Não foi possível carregar os horários. Tente novamente."); })
+      .finally(() => { if (!stale) setIsLoading(false); });
+    return () => { stale = true; };
+  }, [selectedDate, selectedService, selectedBarber, orgId, barbers]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -120,7 +122,7 @@ export function BookingForm({
         setError(result.error);
         return;
       }
-      setConfirmationToken(result.confirmation_token);
+      setConfirmed(result.status === "confirmed");
       setStep("success");
     } catch {
       setError(PUBLIC_BOOKING_ERROR);
@@ -146,10 +148,10 @@ export function BookingForm({
           <CheckCircle2 className="h-8 w-8 text-barber-success" />
         </div>
         <h2 className="font-display text-2xl font-bold text-barber-white">
-          Agendamento Solicitado!
+          {confirmed ? "Agendamento Confirmado!" : "Agendamento Solicitado!"}
         </h2>
         <p className="mt-2 text-barber-muted">
-          Seu horário foi reservado. Você receberá uma confirmação em breve.
+          {confirmed ? "Seu horário foi reservado com sucesso." : "Seu horário está reservado. Aguarde a confirmação da barbearia."}
         </p>
 
         <div className="mt-6 rounded-xl border border-barber-border bg-barber-dark p-4 text-left text-sm">
@@ -159,15 +161,11 @@ export function BookingForm({
           </p>
           <p className="mt-1 text-barber-muted">
             <span className="font-medium text-barber-white">Data:</span>{" "}
-            {selectedSlot && new Date(selectedSlot).toLocaleDateString("pt-BR")}
+            {selectedSlot && formatDate(selectedSlot)}
           </p>
           <p className="mt-1 text-barber-muted">
             <span className="font-medium text-barber-white">Horário:</span>{" "}
-            {selectedSlot &&
-              new Date(selectedSlot).toLocaleTimeString("pt-BR", {
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
+            {selectedSlot && formatTime(selectedSlot)}
           </p>
           {selectedBarber && (
             <p className="mt-1 text-barber-muted">
@@ -234,6 +232,7 @@ export function BookingForm({
             <button
               key={service.id}
               onClick={() => {
+                resetSlots();
                 setSelectedService(service);
                 setStep(allowBarberSelection ? "barber" : "datetime");
               }}
@@ -273,6 +272,7 @@ export function BookingForm({
           </h2>
           <button
             onClick={() => {
+              resetSlots();
               setSelectedBarber(null);
               setStep("datetime");
             }}
@@ -294,6 +294,7 @@ export function BookingForm({
             <button
               key={barber.membership_id}
               onClick={() => {
+                resetSlots();
                 setSelectedBarber(barber);
                 setStep("datetime");
               }}
@@ -349,9 +350,13 @@ export function BookingForm({
             <input
               type="date"
               value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              min={minDateStr}
-              max={maxDateStr}
+              onChange={(e) => {
+                resetSlots();
+                setSelectedDate(e.target.value);
+                setIsLoading(!!e.target.value && !!(selectedBarber ?? barbers[0]));
+              }}
+              min={minDate}
+              max={maxDate}
               className="w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2.5 text-sm text-barber-white focus:border-barber-gold focus:outline-none"
             />
           </div>
@@ -377,10 +382,7 @@ export function BookingForm({
               ) : (
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                   {slots.map((slot) => {
-                    const time = new Date(slot.slot_start).toLocaleTimeString("pt-BR", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    });
+                    const time = formatTime(slot.slot_start);
                     const isSelected = selectedSlot === slot.slot_start;
 
                     return (
@@ -504,12 +506,7 @@ export function BookingForm({
             </p>
             <p className="mt-1 text-barber-muted">
               <span className="font-medium text-barber-white">Data:</span>{" "}
-              {selectedSlot && new Date(selectedSlot).toLocaleDateString("pt-BR")} às{" "}
-              {selectedSlot &&
-                new Date(selectedSlot).toLocaleTimeString("pt-BR", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+              {selectedSlot && `${formatDate(selectedSlot)} às ${formatTime(selectedSlot)}`}
             </p>
             {selectedBarber && (
               <p className="mt-1 text-barber-muted">

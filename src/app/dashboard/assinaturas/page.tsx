@@ -11,6 +11,7 @@ import {
 } from "./actions";
 import { AlertTriangle } from "lucide-react";
 import Link from "next/link";
+import { checkPermission } from "@/lib/permissions";
 
 export const metadata: Metadata = {
   title: "Assinaturas | Barber-On Studio",
@@ -19,11 +20,12 @@ export const metadata: Metadata = {
 
 export default async function AssinaturasPage({ searchParams }: { searchParams: Promise<{ newPlan?: string; editPlan?: string }> }) {
   const params = await searchParams;
-  const [plans, subscriptions, summary, expiringSubs] = await Promise.all([
+  const [plans, subscriptions, summary, expiringSubs, canViewRequests] = await Promise.all([
     getSubscriptionPlans(),
     getClientSubscriptions(),
     getSubscriptionSummary(),
     getExpiringSubscriptions(3),
+    checkPermission("leads.view"),
   ]);
 
   return (
@@ -36,6 +38,7 @@ export default async function AssinaturasPage({ searchParams }: { searchParams: 
             Gerencie planos mensais e assinaturas dos seus clientes
           </p>
         </div>
+        {canViewRequests && <Link href="/dashboard/assinaturas/solicitacoes" className="inline-flex min-h-10 items-center self-start rounded-lg border border-barber-border bg-barber-graphite px-4 text-sm font-semibold text-barber-gold hover:underline">Solicitações do site</Link>}
       </div>
 
       {/* Stats Cards */}

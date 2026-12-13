@@ -7,6 +7,7 @@ import { getPublicPlans } from "@/lib/billing/public-plans";
 
 export const metadata: Metadata = {
   title: "Planos e Preços — Barber-On Studio",
+  alternates: { canonical: "/planos" },
   description:
     "Escolha o plano ideal para sua barbearia. Do profissional solo à rede de unidades, o Barber-On escala com você.",
 };

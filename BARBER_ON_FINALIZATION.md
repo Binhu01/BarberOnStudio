@@ -379,3 +379,181 @@ recuperação administrativa nem publicar automaticamente.
 ### Envio autorizado da branch de revisão
 
 - O usuário autorizou commit e push para o GitHub e solicitou verificar o Resend em seguida. O destino é a branch `codex/finalization-recovery-2026-12-02` de `Binhu01/BarberOnStudio`, cuja implantação automática está desabilitada. A preparação preserva a `main`, o deployment atual e as 58 migrações instaladas em produção.
+
+### Aplicação das 14 migrações no BarberOn Main
+
+- Em 04/12/2026, a conferência de leitura confirmou as 58 versões esperadas. O backup atualizado do esquema e dos dados públicos foi salvo com ACL restrita, verificado por SHA-256 e restaurado em um Postgres local isolado. No ensaio, o rollback voltou a 58 versões e a aplicação chegou a 72. Os contratos SQL de catálogo, reserva, agenda e notificações usados pelo site vigente passaram na comparação.
+- A transação autorizada aplicou as 14 versões pendentes. A leitura posterior encontrou exatamente as 72 versões do manifesto, até `202612030005`. A Minha Barbearia manteve a licença manual ativa até 02/01/2027, dois proprietários, 14 agendamentos e 16 serviços ativos. A demonstração permaneceu ausente. Todas as tabelas públicas têm RLS e nenhum gatilho público está desativado. A rotina da fila do WhatsApp está restrita ao servidor e a transação verificou que não houve ativação automática.
+- A página inicial, a tela de login e a agenda pública responderam HTTP 200 após a transação. A agenda exibiu o seletor de serviços. O Vercel continua em `c002c31`, cujo `/api/health` ainda retorna o 503 conhecido. Esta rodada executou as migrações e atualizou o acompanhamento local. O primeiro superadmin e a publicação do código da branch de revisão ficam para a etapa seguinte.
+
+### Configuração de produção em 04/12/2026
+
+- O Supabase principal confirmou 72 migrações e concedeu o papel de primeiro superadministrador à conta confirmada e previamente autorizada. A consulta posterior confirmou exatamente um superadministrador ativo, com trilha de auditoria, e a licença original vigente.
+- O job `barberon-whatsapp-dispatch` foi ensaiado localmente com rollback e cadastrado no Supabase principal com intervalo de dois minutos, em estado desativado. A URL do dispatcher está no Vault. A leitura posterior confirmou zero execuções, zero configurações ativas de WhatsApp e ausência do segredo de cron. A ativação depende de `pg_net`, do segredo correspondente no Vault e no Vercel, da publicação do dispatcher atualizado e da configuração dos modelos da Meta.
+- A aba Domains do Resend mostrou zero domínios cadastrados. O DNS de um domínio próprio de envio continua necessário para configurar o SMTP do Auth. O Vercel respondeu HTTP 404 para `/recuperar-senha`, de modo que a homologação de recuperação também depende da publicação da rota. Nenhuma mensagem foi enviada nesta etapa.
+- O usuário informou a atualização do `CRON_SECRET` em Production e o redeploy. A leitura posterior confirmou `pg_net` instalada, a URL do dispatcher no Vault e o job ainda pausado. A entrada de segredo do dispatcher no Vault e os três modelos da organização seguem pendentes. A rota pública de recuperação ainda retorna HTTP 404 e `/api/health` continua em HTTP 503. A verificação não executou o dispatcher nem consultou valores de segredos.
+
+### Publicação autorizada do código com os avisos do WhatsApp
+
+- Antes do deploy, o histórico do Supabase principal coincidiu com as 72 migrações de `a5b1646`, com RLS nas tabelas públicas, licença original vigente e fila sem mensagens pendentes. A `main` avançou de `c002c31` para `a5b1646` no GitHub. O deployment `HCqqbQ7jY8zbPbzcWZhQwsXxWd2d` ficou Ready em Production. O redeploy anterior de referência é `9io9YawduVeKhxJMwhVJmXob2RVF`.
+- O domínio de produção respondeu HTTP 200 na página inicial, login, recuperação de senha, agenda da Minha Barbearia e `/api/health`. O monitor identificou `a5b1646`, com banco e Auth disponíveis. O Chrome confirmou o seletor da agenda e o formulário de recuperação. A leitura pós-deploy confirmou os dois proprietários e a licença original vigente.
+- O job do WhatsApp permanece pausado com zero execuções. Faltam o segredo correspondente no Vault, os três modelos da Meta e a homologação com destinatário de teste. O cadastro de barbeiros e o ajuste de valor e vigência da licença seguem na prévia local.
+
+### Equipe pública e expedientes da Minha Barbearia
+
+- A página pública passou a mostrar Ruan como Proprietário pelo perfil profissional que já tinha foto, expediente e agendamentos. O perfil de acesso administrativo fica fora da agenda pública. A página inicial e o agendamento público foram conferidos no Chrome em `3ba516d`, com Ruan e Lucas exibidos uma vez cada.
+- Os perfis profissionais foram completados no Supabase com auditoria. Lucas foi cadastrado como Barbeiro com o vínculo existente. Ruan e Lucas continuam com seis dias de expediente cada e com três e onze agendamentos vinculados, respectivamente.
+- O commit `09d49b1` restringe Expedientes aos funcionários ativos e não abre o editor para vínculos de proprietário. A compilação, os 304 testes e o ensaio no Chrome local passaram. O deployment `5mEtmCjNScjohYPLQGJQYRTmcVPa` está Ready em produção e o monitor confirmou banco e Auth disponíveis. Os dois vínculos OWNER foram preservados.
+
+### Otimização da navegação do dashboard em revisão local
+
+- Na sessão autenticada de produção, o clique até o título aparecer levou de 2,9 a 3,3 segundos na primeira abertura de Comandas, Agendamentos e Recorrências, e de 1,7 a 2,2 segundos nas revisitas. O monitor confirmou funções do Vercel em Washington (`iad1`) e o Supabase em São Paulo (`sa-east-1`).
+- A correção configura as funções em São Paulo (`gru1`), reduz as consultas de permissões e executa consultas independentes em paralelo nas três telas. A compilação e os 304 testes passaram na cópia isolada. No Chrome local, as três abas abriram com uma conta de teste e o visitante foi redirecionado ao login.
+- A correção está na cópia local, aguardando revisão antes de commit e push. A comparação dos tempos depois da mudança de região será feita após a publicação autorizada.
+- Na comparação local, as duas compilações usaram o mesmo Supabase de testes e um atraso simulado de 100 ms por chamada ao Supabase. Em cinco aberturas por aba e versão, as medianas do clique ao título visível passaram de 941 para 795 ms em Comandas, de 1.047 para 792 ms em Agendamentos e de 1.138 para 936 ms em Recorrências. A prévia atualizada na porta 3000 também abriu as três abas e exibiu o cadastro de barbeiros. O ensaio não mede o ganho da mudança de região em produção.
+
+### Publicação autorizada da otimização do dashboard
+
+- O commit `ae6ac7e` foi publicado na `main` com apenas os oito arquivos da otimização. O monitor de produção reportou a nova versão saudável e o cabeçalho do Vercel confirmou execução em São Paulo (`gru1`). A publicação não inclui migrações nem o cadastro de barbeiros em revisão local.
+- A comparação no dashboard autenticado, da seleção no menu a título visível, observou três aberturas por aba antes e depois. Comandas passou de 3.344/1.684/2.016 ms para 1.253/617/707 ms. Agendamentos passou de 2.876/1.894/1.786 ms para 708/598/604 ms. Recorrências passou de 3.098/2.003/2.245 ms para 825/929/607 ms. A nova medição usou o menu compacto com largura de 756 px e não alterou registros da barbearia.
+
+### Validação do telefone no agendamento público
+
+- Em 04/12/2026, os logs do Vercel confirmaram que o erro React #441 na confirmação da reserva ocorria quando a validação do telefone lançava uma exceção. A consulta de leitura no Supabase principal não encontrou reserva nem evento de agenda para a tentativa relatada.
+- O modal da página inicial e a agenda por link agora validam os dígitos do telefone e exibem uma orientação para informar o DDD. As ações do servidor repetem a validação e devolvem mensagens de formulário para erros previstos.
+- A compilação local e `npm run check` passaram com 304 testes. Dois fluxos no Chrome confirmaram que o número curto não gerou reserva, o telefone completo com formatação foi gravado em dígitos e a preferência de WhatsApp foi preservada.
+- Após autorização, a cópia isolada com os oito arquivos da correção passou em `npm run check` e compilou com as dependências do lockfile. O commit `a538248` foi confirmado na `main` do GitHub. O cadastro de barbeiros em revisão e a migração correspondente ficaram na cópia local.
+- O monitor do Vercel confirmou `a538248` em produção, com HTTP 200, banco e autenticação disponíveis e execução em São Paulo (`gru1`). O Chrome abriu o modal na página inicial de produção e confirmou a orientação para incluir o DDD. O navegador não enviou a reserva e nenhuma migração foi executada nesta publicação.
+
+### Contato do visitante no dashboard de agendamentos
+
+- O site já armazenava nome, telefone e e-mail opcional em `public_bookings`, com vínculo ao agendamento da agenda. A agenda buscava os dados somente no cadastro de clientes, por isso um agendamento público sem cliente cadastrado aparecia com o cartão vazio.
+- A consulta do dashboard passou a incluir a reserva pública vinculada à mesma empresa e a usar o contato informado nela quando o agendamento não tem um cliente cadastrado. A lista mostra o nome e o cartão de detalhes mostra nome, telefone e e-mail quando informado.
+- O build local, os 304 testes de `npm run check` e quatro testes no Chrome passaram. Os testes cobriram a página inicial, o link público, o isolamento por empresa, os avisos de WhatsApp e o cancelamento pela lista em desktop e mobile.
+
+### Correção do build no GitHub Actions
+
+- O job web da execução #11 passou nos 304 testes, mas falhou em `npm run build`. O log mostrou que `/dashboard/perfil` inicializava o cliente administrativo durante a pré-renderização e exigia uma chave que não existe no GitHub Actions.
+- A página Meu Perfil agora aguarda a requisição, verifica a sessão e então consulta o perfil. O build com as mesmas variáveis do workflow, sem chave privada do Supabase, passou e marcou `/dashboard/perfil` como dinâmica. As ações oficiais de checkout e setup-node foram atualizadas para v6 para remover o aviso de Node.js 20.
+- Após autorização, o commit `6e0f9e1` com o contato do visitante e a correção do build foi confirmado na `main` do GitHub. A execução #12 foi iniciada automaticamente. Nenhuma migração ou credencial faz parte da publicação.
+- A produção no Vercel respondeu com o commit `6e0f9e1`, HTTP 200 e banco e Auth saudáveis. No navegador autenticado, a reserva existente mostrou o nome do visitante na lista e o nome e telefone no cartão Cliente. Meu Perfil abriu na mesma sessão. A conferência em produção foi somente leitura.
+- Os jobs web e mobile da execução #12 concluíram com sucesso, inclusive a compilação web e a auditoria de dependências. Execução: https://github.com/Binhu01/BarberOnStudio/actions/runs/47383703706.
+
+### Correções locais após a auditoria das 14 falhas
+
+- A agenda autenticada preservou os dados de contato das reservas. A listagem antiga e as ações por token sem uso foram removidas. O banco armazena o hash dos códigos e restringe a leitura da coluna. A ação avulsa de pagamento foi removida e a função perdeu o privilégio de execução. O fechamento transacional de comandas continua disponível para operadores autorizados.
+- A ordem de compra passou a validar fornecedor, depósito, produto, variante, quantidades e descontos no banco. O documento e os itens são gravados na mesma transação, com recálculo em decimal e proteção contra duplicidade no reenvio. A compra mantém o preço unitário negociado informado pelo operador autorizado.
+- A IA só reutiliza como contexto de assistente as mensagens gravadas pelo servidor verificado. Mensagens antigas continuam no histórico visual. A franquia é contabilizada por mês civil no fuso da barbearia, identificando cada agendamento uma vez. Ao atingir o limite, os próximos serviços continuam podendo ser concluídos na agenda.
+- A foto usa a mesma decisão de publicação da vitrine. Para uma foto oculta, o endpoint exige vínculo ativo na organização e permissão de visualizar a equipe.
+- As versões `202612040002` a `202612040004` foram verificadas somente em PostgreSQL isolado e na instância local. A consulta de metadados local confirmou RLS habilitada nas tabelas públicas e acesso restrito ao token, à escrita direta de compras e à antiga função de pagamento. A prévia compilou e respondeu com banco e autenticação saudáveis.
+- A verificação final passou em `npm run check` com 308 testes e em 22 cenários no Chrome, incluindo agendamento público, avisos da reserva, cadastro e visibilidade do barbeiro, caixa, compras, contratos e concorrência das operações locais de segurança. O manifesto do build não inclui as ações antigas removidas.
+- O histórico Git foi preservado. A rotação legada do Supabase principal está registrada acima e o usuário informou que o projeto QA separado foi excluído. Ainda é preciso confirmar a revogação ou rotação das demais credenciais que foram distribuídas, além da configuração hospedada de Auth, políticas do Supabase e webhooks antes da entrega. A rodada atual não inclui aprovação específica para publicar ou alterar produção.
+
+### Publicação autorizada das três migrações de segurança
+
+- O usuário autorizou publicar `202612040002` a `202612040004` e conferir credenciais, Auth e permissões hospedadas. O Mercado Pago ficou fora da rodada. O conjunto isolado também exclui o cadastro de barbeiros em revisão e sua migração `202612040001`.
+- A leitura do Supabase principal encontrou as 72 versões esperadas, zero tabelas públicas sem RLS e zero buckets públicos. Um backup atualizado do esquema e dos dados públicos foi guardado com ACL restrita e hashes verificados. A restauração isolada passou. No ensaio, o rollback manteve 72 versões e a aplicação chegou a 75 com verificação de licença, empresas, vínculos, agenda, reservas, compras, pagamentos, franquia e privilégios.
+- O commit isolado `6f44ae7` passou no build sem credenciais de produção e em `npm run check` com 308 testes. Depois do ensaio, a ordem de corte é aplicar o pacote numa transação, verificar as 75 versões e publicar o commit. Se o pacote falhar, a transação reverte. Se a publicação web falhar após o pacote, preservar os controles do banco e corrigir o deploy antes de reabrir os fluxos que dependem das novas funções.
+- Em 11/12/2026, a `main` e o Vercel confirmaram `6f44ae7`. Os jobs web e mobile da execução #13 passaram. Página inicial, login, recuperação e monitor responderam HTTP 200 na verificação final. O Supabase registrou 75 versões, zero tabelas públicas sem RLS, zero buckets públicos e leitura do token de reserva bloqueada para `authenticated`.
+- O painel do Auth confirmou códigos de oito dígitos com validade de 3.600 segundos e limite de 30 verificações por IP a cada cinco minutos. A organização principal tem um superadministrador ativo.
+- O agendador do WhatsApp continua pausado. A URL está no Vault e a entrada do segredo do dispatcher está ausente. Nenhuma configuração ativa tem os três modelos informados. A licença publicada permanece ativa até 02/01/2027. O prazo de 05/02/2027 e o valor de R$ 60,00, solicitados anteriormente, continuam pendentes de publicação. A confirmação das demais credenciais históricas permanece pendente.
+
+### Vigência da licença e cadastro de barbeiros com foto
+
+- O ajuste solicitado define R$ 60,00 como valor acordado da licença manual da Minha Barbearia, válida até 05/02/2027 no horário de São Paulo. A operação usa o administrador autorizado e registra auditoria. O ensaio confirmou que não houve pagamento, troca de plano ou mudança nos profissionais e agendamentos existentes.
+- A migração do cadastro recebeu a versão `202612110001` para entrar depois das 75 versões já aplicadas em produção. A versão `202612110002` acrescenta os termos da licença manual. O backup público atualizado foi guardado com ACL restrita. A restauração local, o rollback para 75 e a aplicação das duas versões na cópia passaram com as verificações de integridade.
+- O build e 309 testes passaram na cópia de publicação. Três fluxos no Chrome local confirmaram o licenciamento e o cadastro de barbeiros com e sem foto, visibilidade, suspensão e reativação.
+- O Supabase principal confirmou 77 migrações, zero tabelas públicas sem RLS, quatro vínculos ativos preservados e foto protegida contra leitura direta anônima. A licença manual ficou ativa até 05/02/2027 por R$ 60,00, com operação administrativa registrada. O commit `84ec462` foi confirmado na `main`.
+- O Vercel ficou saudável em `84ec462`. Na sessão autenticada do proprietário, Meu plano mostrou R$ 60,00 e 05/02/2027. Funcionários abriu o formulário com foto opcional. A vitrine mostrou Ruan e Lucas uma vez cada. A conferência em produção foi somente leitura.
+- O GitHub Actions compilou a aplicação e executou os testes, mas os dois jobs falharam no `npm audit`. A mesma auditoria nos lockfiles locais apontou advisories na cadeia de ExcelJS na web e na cadeia de React Native SVG no mobile. A aplicação publicada respondeu normalmente na conferência da licença e do cadastro.
+
+### Dependências da web e do mobile
+
+- Em 11/12/2026, o código web removeu o ExcelJS e o componente desconectado de exportação XLSX. O estoque usa um componente separado que gera CSV. O mobile manteve React Native SVG `15.16.0`, versão indicada pelo Expo, e atualizou sua cadeia de seletores para `css-select` `7.0.0` e `css-what` `8.1.0`.
+- O `npm audit --audit-level=moderate` retornou zero vulnerabilidades nos dois lockfiles. Um teste local da integração do parser do React Native SVG confirmou seletores de classe, filho, irmão adjacente e atributo.
+- O commit `df2fbfa` passou no build limpo da web, em 308 testes automatizados e na geração dos bundles do Expo para Android e iOS. Sete cenários no Chrome local passaram, incluindo licença, cadastro com foto e download do CSV de movimentações. O CSV gerado contém o cabeçalho e o registro esperado.
+- Em 12/12/2026, a `main` do GitHub recebeu `df2fbfa` por avanço direto de `84ec462`. O commit contém os dois manifestos, os dois lockfiles e a remoção dos três arquivos exclusivos do ExcelJS. A publicação não exige migração.
+- O endpoint de saúde do Vercel confirmou `df2fbfa` com banco e autenticação saudáveis. A página inicial, o login e a recuperação de senha responderam HTTP 200. Uma leitura marcou degradação por latência. As quatro leituras seguintes voltaram ao status saudável.
+- A execução [#15 do GitHub Actions](https://github.com/Binhu01/BarberOnStudio/actions/runs/49030466131) concluiu com sucesso nos jobs web e mobile, incluindo as duas etapas de `npm audit`.
+
+### Aceitação pelo proprietário e responsividade em 12/12/2026
+
+- O Chrome testou o build de produção do commit `df2fbfa` com um Supabase local e uma conta proprietária de teste. A suíte funcional executou 60 cenários. 58 passaram na primeira rodada e 59 após a rechecagem. O cenário de expedientes passou com o seletor restrito ao conteúdo da página, pois a primeira execução confundiu o atalho do perfil no menu com a lista de profissionais. O teste confirmou que o proprietário fica fora da lista e que os horários e as folgas de funcionários persistem. A navegação visitou 90 rotas em 1440 px e novamente em 390 px, com dois redirecionamentos de fluxo esperados para a conta ativa.
+- A conversão de lead em cliente falhou na rodada e em duas repetições. No banco local, a função de normalização de telefone `whatsapp_brazil_phone` pode ser chamada por `service_role`, mas a sessão `authenticated` usada na conversão recebe erro de permissão quando o gatilho de clientes tenta invocá-la.
+- A remarcação para uma vaga disponível, a conclusão, o registro de falta e a conferência do relatório passaram ao acessar a prévia em `localhost`. Em `127.0.0.1`, as mudanças de status são gravadas, mas o redirecionamento aponta para `localhost`, onde a sessão do outro endereço não está presente. O comportamento foi observado no ambiente local.
+- A tentativa de remarcar em um horário ocupado foi bloqueada e o horário original foi preservado. A resposta mostrou o erro React #441 na interface. O log local confirmou `Conflito de horário`. A ativação e a desativação da agenda pública e a consulta de valor, vigência e renovação da licença manual passaram.
+- A checagem com toque mediu 16 telas em cada um de cinco tamanhos de janela. Comandas excedeu a largura da página em 62 px no tamanho 320 × 568 e em 22 px no tamanho 360 × 800. As demais telas verificadas nesses tamanhos e todas as telas verificadas em 390 × 844, 430 × 932 e 844 × 390 ficaram dentro da largura da janela. O menu e o modal de reserva responderam ao toque nas cinco configurações.
+- Os oito testes de desempenho passaram. Quarenta e sete links de navegação foram medidos com cache frio e quente em quatro perfis, somando 376 transições. Em celular com rede lenta simulada, a navegação teve mediana de 433 ms e máximo de 1,411 s. A mediana de LCP na entrada do dashboard foi de 1,104 s nesse perfil. Os números refletem o ambiente local.
+- Os relatórios JSON e as capturas estão em `.test-artifacts/owner-acceptance-2026-12-12/`. As mudanças desta rodada são testes e acompanhamento. A validação de WhatsApp cobriu o formulário e o armazenamento das configurações em ambiente local.
+
+### Correções da rodada de aceitação
+
+- A migração `202612120001` permite que o gatilho de consentimento normalize o contato durante escritas autenticadas de clientes. O gatilho usa um caminho de busca restrito e a função de normalização continua sem acesso direto para `anon` e `authenticated`. O histórico do Supabase local teve somente essa nova versão, e o teste de PostgreSQL confirmou que a formatação equivalente preserva o consentimento e a troca do número o desativa.
+- A ação de remarcação devolve uma mensagem de horário indisponível para conflitos esperados. O redirecionamento de mudança de status aponta para um caminho relativo e mantém o endereço usado pelo navegador. A página de Comandas limita as colunas à largura disponível e distribui os filtros em duas colunas no celular.
+- O build de produção local, os 309 testes automatizados e os 41 cenários no Chrome passaram. A conversão de lead criou e vinculou o cliente. A tentativa de remarcação para uma vaga ocupada preservou o horário, exibiu o aviso e aceitou uma nova escolha. As cinco transições de status preservaram a origem e a sessão. A amostra de 17 telas e estados em cada uma das cinco janelas registrou zero pixels de rolagem horizontal, inclusive Comandas com dados em 320 e 360 px. O relatório está em `.test-artifacts/owner-fixes-2026-12-12/chrome.json`.
+- A prévia local está em `http://127.0.0.1:3000/dashboard`. A publicação e a aplicação da migração no Supabase de produção estão pendentes.
+
+### Regressão completa e confirmação da agenda pública
+
+- Durante a regressão, a agenda dedicada foi aberta em um navegador com fuso UTC. A prévia anterior exibia o horário convertido para o navegador. A inspeção da rotina de reserva também confirmou que a preferência de confirmação automática era salva no painel e ignorada na criação.
+- A migração `202612120002` passa a criar a reserva com o estado correspondente à configuração. A confirmação, a conclusão e o cancelamento sincronizam a agenda e a reserva pública. Horários vinculados seguem o estado da agenda, e os avisos de uma reserva pública aguardam sua confirmação. Ambas as telas públicas passam a apresentar o horário no fuso da barbearia e a limpar a seleção anterior quando o cliente troca o contexto da reserva.
+- A suíte funcional inicial concluiu com 69 cenários aprovados. A nova migração foi aplicada somente à instância local, que registrou 79 versões. A execução direta do gatilho permaneceu bloqueada para `anon` e `authenticated`. A versão recompilada passou em 27 rechecagens no Chrome, incluindo a reserva pendente a partir de um navegador UTC, confirmação pelo proprietário, cancelamento e liberação da vaga. A vitrine confirmou automaticamente com a opção ligada e preservou a observação de reserva para outra pessoa. Comandas voltou a passar nos cinco tamanhos de tela.
+- O `npm run check` passou com 310 testes. O `npm audit --audit-level=moderate` encontrou zero vulnerabilidades na web e no mobile, e o Expo gerou bundles Android e iOS. O WhatsApp foi validado com configurações fictícias e respostas simuladas da Meta. Os relatórios estão em `.test-artifacts/full-regression-2026-12-12/`. A publicação e as migrações `202612120001` e `202612120002` em produção estão pendentes.
+
+### Preferência de confirmação automática
+
+- Em 12/12/2026, o usuário escolheu confirmar novas reservas automaticamente. A opção foi ligada na prévia local e em Agenda Pública da organização Minha Barbearia (`minha-barbearia`) no painel de produção. Após recarregar o painel, a opção continuou ligada. O Vercel ainda serve `df2fbfa` nesta conferência.
+- Na vitrine de produção, os serviços Club On Prata e Club On Ouro exibem R$ 0,01 cada, embora seus nomes indiquem R$ 89,99 e R$ 109,99. Os valores precisam de confirmação do responsável pelo catálogo.
+
+### Solicitações do Club On na landing
+
+- A prévia local passou a mostrar os planos mensais em uma seção Club On. Os valores de prévia de R$ 89,99 e R$ 109,99 vêm dos nomes do catálogo anterior e aguardam confirmação para publicação. Quando o plano mensal está cadastrado e ativo, a vitrine apresenta a opção de contratação e omite o serviço legado correspondente.
+- O envio grava um contato no estágio inicial do CRM. A página Assinaturas → Solicitações do site lista o nome, telefone, plano, valor mensal, data e etapa para quem tem permissão de visualizar assinaturas e contatos da empresa. A rotina usa o preço do plano no banco, identifica o reenvio de uma solicitação em aberto e mantém o fluxo de ativação da assinatura no painel.
+- A migração `202612130001` entrou somente no Supabase local, que passou a ter 80 versões. Os testes de banco verificaram a restrição de execução ao servidor, os limites da organização e a deduplicação. O build local está disponível em `http://127.0.0.1:3000/#club-on`.
+- O ensaio no Chrome descobriu que o degradê decorativo da landing interceptava o clique. Depois da correção, um pedido Prata em 390 px e um pedido Ouro em 1.440 px chegaram ao painel com o estado Novo. Os ensaios também confirmaram a validação de telefone, a preservação dos campos ao corrigir o formulário, o reenvio sem duplicação, a ausência de ativação de assinatura e a separação entre empresas. O modal de agendamento passou por nova conferência nos dois tamanhos. O `npm run check` passou com 311 testes. As capturas estão em `.test-artifacts/club-on-browser-2026-12-13/`.
+
+### Expediente da prévia local
+
+- Em 13/12/2026, o expediente dos dois barbeiros fictícios passou a seguir o horário informado. De segunda a quinta, das 9h às 19h, e na sexta e no sábado, das 9h às 20h. A terça e a quarta têm intervalo das 12h às 13h. O domingo foi considerado fechado. A mesma configuração passou a ser usada quando o ambiente de teste é criado.
+- A agenda local retornou vagas dentro desses períodos para os dois profissionais, com o almoço bloqueado nos dias indicados e sem vagas no domingo. No Chrome, ambos os cartões exibiram o próximo horário de 14/12 às 9h. A alteração foi aplicada na prévia local.
+
+### Benefícios mensais do Club On
+
+- A seção Club On da prévia exibe seis cortes com sobrancelha por mês no Prata. O Ouro apresenta uma escolha mensal entre dois cortes com barba, seis cortes com sobrancelha ou quatro cortes com hidratação ou pigmentação. A landing usa as descrições cadastradas nos planos.
+- O Chrome verificou as descrições e o registro de solicitações no painel em 390 e 1.440 px. As capturas estão em `.test-artifacts/club-on-beneficios-2026-12-13/`.
+- O Prata passou a oferecer uma escolha mensal entre seis cortes com sobrancelha ou três cortes de cabelo e três barbas. O Chrome confirmou as duas opções e o registro da solicitação no painel em 390 px.
+
+### Navegação, horário e escolha de pacote na landing
+
+- O menu móvel abre os links e fecha pela seleção ou pela tecla Escape. Os atalhos se distribuem em mais de uma linha quando necessário. O link Horários leva ao expediente junto ao endereço, e Agendar leva à reserva. Os valores da vitrine, dos profissionais, dos planos e do resumo da reserva usam o formato monetário brasileiro.
+- A migração `202612130002` adicionou o pacote às solicitações somente no Supabase local. A vitrine e o servidor consultam as mesmas opções de Prata e Ouro. O painel mostra a opção registrada na lista de solicitações e no detalhe do contato. Pedidos anteriores mostram pacote não informado. Um reenvio do mesmo pacote em aberto é deduplicado, e pedir outro pacote registra um pedido separado.
+- O build local, o `npm run check` com 311 testes e os quatro cenários de Chrome passaram. A navegação coube entre 320 e 1.440 px, e os dois pacotes selecionados chegaram ao painel. As capturas estão em `.test-artifacts/landing-final-2026-12-13/`. Alterações de produção e publicação estão pendentes.
+
+### Carrossel de vídeos na abertura da landing
+
+- A abertura ganhou um vídeo mais largo com margens menores. No celular, os botões compactos e o espaçamento reduzido aproximam o vídeo do topo. O recorte do clipe de abertura é adaptado para os dois tamanhos.
+- O carrossel usa o degradê original e dois trechos de cerca de sete segundos, escolhidos entre os anexos para mostrar o corte na tesoura e o platinado. Os novos clipes receberam ajustes leves de luz e cor e foram preparados para a reprodução sem som. As setas, os indicadores e o controle de pausa complementam a troca automática. O carrossel respeita a preferência por movimento reduzido e pausa fora da área visível.
+- O build local e quatro cenários no Chrome passaram, incluindo a troca automática pelos três clipes, pausa, escolha manual e abertura do modal de agendamento. As medidas foram conferidas entre 320 e 1.440 px. As capturas da prévia estão em `.test-artifacts/hero-carousel-preview-2026-12-13/`.
+- Após revisão do enquadramento, os três vídeos passaram a ocupar um quadro vertical 9:16, como Reels, com a imagem inteira. A reprodução automática sem som inicia assim que o quadro entra na tela e aguarda a ação do usuário quando o dispositivo solicita movimento reduzido. O Chrome confirmou o início sem toque em 320 × 640, a sequência completa no desktop e os controles. Os cinco cenários passaram. As novas capturas estão em `.test-artifacts/hero-reels-preview-2026-12-13/`.
+- A barra do carrossel ficou mais estreita e translúcida. Ela aparece com o ponteiro sobre o vídeo, com foco pelo teclado ou ao tocar no quadro. O toque fora fecha os controles e, sem novo toque, eles somem após 3,5 segundos. Os cinco cenários no Chrome passaram, incluindo toque em tela sensível, saída do mouse, teclado e reprodução automática.
+- A aba aberta da prévia informava movimento reduzido e por isso iniciava pausada. O botão Reproduzir agora salva a preferência de autoplay no navegador, e o botão Pausar salva a escolha de iniciar pausado. O primeiro acesso segue a configuração do dispositivo. A reprodução sem som foi ativada na aba aberta e verificada após recarregar. Os três cenários do carrossel passaram no Chrome.
+
+### Ícones da landing
+
+- Os cinco PNGs fornecidos passaram a ser usados em azul nos atalhos, nos destaques de Profissionais e Experiência, no expediente, na localização e nos indicadores de horário da reserva. O ícone de Produtos e Serviços também aparece como alternativa para produtos sem foto. Os PNGs originais foram preservados e a interface aplica a cor.
+- O carregamento dos arquivos, a cor e o modal de agendamento foram conferidos no Chrome em 390 e 1.440 px. Os dois cenários da landing passaram. As capturas estão em `.test-artifacts/landing-icons-preview-2026-12-13/`.
+- Os sete atalhos da landing agora usam azul nos rótulos e nos ícones, inclusive ao passar o mouse. A atualização foi conferida no Chrome em 390 e 1.440 px na prévia local.
+- Após revisão da paleta, os rótulos e ícones dos sete atalhos passaram para prata, inclusive ao passar o mouse. A atualização foi conferida em 390 e 1.440 px na prévia local.
+
+### Rodada final de aceitação local
+
+- O `npm run check` passou com 311 testes em 50 arquivos, além de tipos do banco, TypeScript web/mobile e lint. Os bundles Expo para Android e iOS foram exportados com configuração de teste local.
+- O Chrome aprovou 75 cenários funcionais, incluindo login e recuperação de acesso, landing e carrossel, reservas, Club On com pacote no painel, cadastro de barbeiros, licenças, estoque, financeiro, permissões e integrações simuladas. A responsividade passou nas cinco janelas, de 320 × 568 a 844 × 390.
+- Os oito cenários optativos de desempenho passaram em quatro perfis. Em 12 carregamentos iniciais do painel, o maior LCP foi 1,20 s e o maior CLS foi 0,0098. As 48 transições amostradas em seis rotas levaram até 1,28 s para exibir o conteúdo medido e não tiveram rolagem horizontal. São medições do ambiente local.
+- Os relatórios do Chrome e os bundles estão em `.test-artifacts/final-acceptance-2026-12-13/`. A indexação ainda depende da correção da URL canônica e do sitemap publicado, que apontam para `barberon.com.br`. O envio real pelo WhatsApp continua pendente de validação externa.
+
+### Revisão antes do push
+
+- A página inicial, os planos, os termos e a privacidade anunciam o endereço canônico do Vercel. O sitemap lista essas quatro páginas e o `robots.txt` aponta para o sitemap correto e permite carregar os recursos do Next.js. As quatro páginas responderam HTTP 200 na prévia local e os endereços canônicos foram conferidos na resposta HTML.
+- O build com configuração do GitHub Actions e sem credenciais de produção passou. O `npm run check` aprovou 311 testes, os tipos do banco, TypeScript web/mobile e lint. O `npm audit` encontrou zero vulnerabilidades nos dois lockfiles.
+- O envio ao GitHub usa `codex/finalization-recovery-2026-12-02`, cujo deploy automático está desativado no Vercel. A publicação em produção depende de conferir e aplicar as quatro migrações revisadas no Supabase principal, além de conferir o catálogo mensal da organização para publicar Prata e Ouro.

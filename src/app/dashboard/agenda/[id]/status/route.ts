@@ -27,8 +27,10 @@ export async function POST(
       reason: reason ?? null,
     });
 
-    // Redirect back to the appointment detail page
-    return NextResponse.redirect(new URL('/dashboard/agenda/'+id,request.url),303);
+    return new Response(null, {
+      status: 303,
+      headers: { Location: `/dashboard/agenda/${id}` },
+    });
   } catch (error: unknown) {
     return NextResponse.json(
       { error: getErrorMessage(error) ?? "Erro ao alterar status" },

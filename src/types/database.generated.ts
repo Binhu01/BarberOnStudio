@@ -2155,6 +2155,7 @@ export type Database = { public: {
         "archived_at": string | null;
         "created_at": string;
         "updated_at": string;
+        "club_package": string | null;
       };
       Insert: {
         "id"?: string;
@@ -2178,6 +2179,7 @@ export type Database = { public: {
         "archived_at"?: string | null;
         "created_at"?: string;
         "updated_at"?: string;
+        "club_package"?: string | null;
       };
       Update: {
         "id"?: string;
@@ -2201,6 +2203,7 @@ export type Database = { public: {
         "archived_at"?: string | null;
         "created_at"?: string;
         "updated_at"?: string;
+        "club_package"?: string | null;
       };
       Relationships: [
         { foreignKeyName: "leads_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] },
@@ -6050,6 +6053,7 @@ export type Database = { public: {
     "claim_notification": { Args: { "p_id": string | null }; Returns: boolean };
     "cleanup_expired_reservations": { Args: Record<PropertyKey, never>; Returns: number };
     "close_cash_session": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_session_id": string | null; "p_counted": number | null; "p_notes"?: string | null }; Returns: undefined };
+    "club_subscription_packages": { Args: Record<PropertyKey, never>; Returns: ({ "plan_name": string; "package_id": string; "package_label": string; "sort_order": number })[] };
     "complete_comanda": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_order_id": string | null; "p_discount": number | null; "p_payments": Json | null; "p_notes"?: string | null }; Returns: undefined };
     "complete_task": { Args: { "p_task_id": string | null; "p_org_id": string | null; "p_user_id": string | null }; Returns: undefined };
     "confirm_goods_receipt": { Args: { "p_org_id": string | null; "p_receipt_id": string | null; "p_user_id": string | null }; Returns: undefined };
@@ -6130,6 +6134,7 @@ export type Database = { public: {
     "is_member_of": { Args: { "p_org_id": string | null }; Returns: boolean };
     "is_platform_admin": { Args: { "p_user_id": string | null }; Returns: boolean };
     "link_appointment_to_order": { Args: { "p_order_id": string | null; "p_appointment_id": string | null }; Returns: undefined };
+    "list_landing_club_plans": { Args: { "p_org_id": string | null }; Returns: ({ "id": string; "name": string; "price": number; "package_id": string; "package_label": string })[] };
     "list_platform_admin_accesses": { Args: { "p_actor": string | null }; Returns: ({ "id": string; "full_name": string; "email": string; "internal_role": string; "is_active": boolean })[] };
     "list_platform_license_snapshots": { Args: { "p_actor": string | null }; Returns: ({ "id": string; "name": string; "slug": string; "subscription_id": string; "status": string; "billing_provider": string; "current_period_end": string; "license_is_permanent": boolean; "is_valid": boolean })[] };
     "log_audit": { Args: { "p_org_id": string | null; "p_actor": string | null; "p_action": string | null; "p_module": string | null; "p_resource_type"?: string | null; "p_resource_id"?: string | null; "p_metadata"?: Json | null }; Returns: undefined };
@@ -6160,6 +6165,7 @@ export type Database = { public: {
     "register_payment": { Args: { "p_org_id": string | null; "p_account_id": string | null; "p_direction": string | null; "p_method": string | null; "p_gross_amount": number | null; "p_fee_amount"?: number | null; "p_paid_at"?: string | null; "p_description"?: string | null; "p_user_id"?: string | null; "p_idempotency_key"?: string | null }; Returns: string };
     "release_reservations": { Args: { "p_org_id": string | null; "p_order_id": string | null }; Returns: undefined };
     "release_stock_for_order": { Args: { "p_order_id": string | null }; Returns: undefined };
+    "request_club_subscription": { Args: { "p_org_id": string | null; "p_plan_id": string | null; "p_name": string | null; "p_phone": string | null; "p_package_id": string | null }; Returns: boolean };
     "require_permission": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_permission_key": string | null }; Returns: undefined };
     "reschedule_appointment_atomic": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_event_id": string | null; "p_start": string | null; "p_end": string | null; "p_reason"?: string | null }; Returns: string };
     "reserve_stock": { Args: { "p_org_id": string | null; "p_order_id": string | null; "p_items": Json | null }; Returns: undefined };
@@ -6195,6 +6201,7 @@ export type Database = { public: {
     "strict_word_similarity_dist_commutator_op": { Args: { "arg1": string | null; "arg2": string | null }; Returns: number };
     "strict_word_similarity_dist_op": { Args: { "arg1": string | null; "arg2": string | null }; Returns: number };
     "strict_word_similarity_op": { Args: { "arg1": string | null; "arg2": string | null }; Returns: boolean };
+    "sync_public_booking_status": { Args: Record<PropertyKey, never>; Returns: unknown };
     "transfer_between_accounts": { Args: { "p_org_id": string | null; "p_from_account_id": string | null; "p_to_account_id": string | null; "p_amount": number | null; "p_description"?: string | null; "p_user_id"?: string | null }; Returns: string };
     "trg_auto_generate_receivable_on_order_complete": { Args: Record<PropertyKey, never>; Returns: unknown };
     "trg_record_service_usage_on_completion": { Args: Record<PropertyKey, never>; Returns: unknown };

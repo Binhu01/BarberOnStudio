@@ -36,12 +36,12 @@ export function ComandaList({ comandas, currentStatus }: ComandaListProps) {
   return (
     <div className="space-y-4">
       {/* Filter Tabs */}
-      <div className="flex gap-1 overflow-x-auto rounded-lg border border-barber-border bg-barber-dark p-1">
+      <div className="grid grid-cols-2 gap-1 rounded-lg border border-barber-border bg-barber-dark p-1 sm:flex sm:flex-wrap">
         {FILTER_TABS.map((tab) => (
           <Link
             key={tab.value}
             href={`/dashboard/comandas${tab.value === "all" ? "" : `?status=${tab.value}`}`}
-            className={`shrink-0 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+            className={`rounded-md px-2 py-1.5 text-center text-sm font-medium transition-colors sm:px-3 ${
               activeTab === tab.value
                 ? "bg-barber-graphite text-barber-gold"
                 : "text-barber-muted hover:text-barber-white"
@@ -70,7 +70,7 @@ export function ComandaList({ comandas, currentStatus }: ComandaListProps) {
               <Link
                 key={comanda.id}
                 href={`/dashboard/comandas/${comanda.id}`}
-                className="group flex items-center gap-4 rounded-xl border border-barber-border bg-barber-graphite p-4 transition-colors hover:border-barber-gold/30 hover:bg-barber-graphite/80"
+                className="group flex items-center gap-2 rounded-xl border border-barber-border bg-barber-graphite p-3 transition-colors hover:border-barber-gold/30 hover:bg-barber-graphite/80 sm:gap-4 sm:p-4"
               >
                 {/* Status Badge */}
                 <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${config.bg} ${config.color}`}>
@@ -79,7 +79,7 @@ export function ComandaList({ comandas, currentStatus }: ComandaListProps) {
 
                 {/* Info */}
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium text-barber-white">
                       #{comanda.id.slice(0, 8)}
                     </span>
@@ -87,18 +87,18 @@ export function ComandaList({ comandas, currentStatus }: ComandaListProps) {
                       {config.label}
                     </span>
                   </div>
-                  <div className="mt-0.5 flex items-center gap-3 text-xs text-barber-muted">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-barber-muted">
                     <span>{formatTime(comanda.issued_at)}</span>
                     {comanda.barber_name && (
                       <>
                         <span className="h-3 w-px bg-barber-border" />
-                        <span>{comanda.barber_name}</span>
+                        <span className="min-w-0 wrap-anywhere">{comanda.barber_name}</span>
                       </>
                     )}
                     {comanda.customer_name && (
                       <>
                         <span className="h-3 w-px bg-barber-border" />
-                        <span>{comanda.customer_name}</span>
+                        <span className="min-w-0 wrap-anywhere">{comanda.customer_name}</span>
                       </>
                     )}
                   </div>

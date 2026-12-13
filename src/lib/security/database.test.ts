@@ -42,6 +42,26 @@ describe('Database security and transactional regressions',()=>{
   await expect(db.query("SELECT change_appointment_status($1,'cancelled',NULL,$2)",[event,employee])).rejects.toThrow();
  });});
  it('does not expose business mutations through the authenticated Data API',async()=>{expect(await scalar("SELECT has_function_privilege('authenticated','public.add_payment_to_order(uuid,text,numeric,numeric,text)','EXECUTE')")).toBe(false);});
+ it('records a club request for the active plan in its tenant only', async () => {
+  const plan = await scalar("INSERT INTO subscription_plans(organization_id,name,price,billing_cycle) VALUES($1,'Club On Prata',89.99,'monthly') RETURNING id", [org]);
+  const signature = 'public.request_club_subscription(uuid,uuid,text,text,text)';
+  for (const role of ['anon', 'authenticated']) {
+    expect(await scalar("SELECT has_function_privilege($1,$2,'EXECUTE')", [role, signature])).toBe(false);
+  }
+  const request = "SELECT request_club_subscription($1,$2,'Contato de teste',$3,$4)";
+  expect(await scalar("SELECT count(*)::int FROM list_landing_club_plans($1) WHERE id=$2", [org, plan])).toBe(2);
+  expect(await scalar("SELECT count(*)::int FROM list_landing_club_plans($1) WHERE id=$2", [foreignOrg, plan])).toBe(0);
+  expect(await scalar(request, [foreignOrg, plan, '82900000123', 'cortes-e-barbas'])).toBe(false);
+  expect(await scalar(request, [org, plan, '82900000123', 'corte-barba'])).toBe(false);
+  expect(await scalar(request, [org, plan, '82900000123', null])).toBe(false);
+  expect(await scalar(request, [org, plan, '82900000123', 'cortes-e-barbas'])).toBe(true);
+  expect(await scalar(request, [org, plan, '+55 (82) 90000-0123', 'cortes-e-barbas'])).toBe(true);
+  expect(await scalar("SELECT count(*)::int FROM leads WHERE phone='5582900000123' AND organization_id=$1 AND estimated_value=89.99 AND status='open' AND club_package='3 cortes de cabelo e 3 barbas'", [org])).toBe(1);
+  expect(await scalar(request, [org, plan, '82900000123', 'corte-sobrancelha'])).toBe(true);
+  expect(await scalar("SELECT count(*)::int FROM leads WHERE phone='5582900000123' AND organization_id=$1 AND interest='Club On Prata'", [org])).toBe(2);
+  await db.query("UPDATE subscription_plans SET is_active=false WHERE id=$1", [plan]);
+  expect(await scalar(request, [org, plan, '82900000456', 'cortes-e-barbas'])).toBe(false);
+ });
  it('limits staff reads to the non-secret reservation fields and disables the old payment writer', async () => {
   expect(await scalar("SELECT has_column_privilege('authenticated','public.public_bookings','customer_name','SELECT')")).toBe(true);
   expect(await scalar("SELECT has_column_privilege('authenticated','public.public_bookings','confirmation_token','SELECT')")).toBe(false);
@@ -113,9 +133,29 @@ describe('Database security and transactional regressions',()=>{
   expect(Number(await scalar("SELECT count(*) FROM subscription_payment_events WHERE event_id='local-approved'"))).toBe(1);
  });
  it('claims a queued notification only once',async()=>{const id=await scalar("INSERT INTO notification_logs(organization_id,channel,recipient_type,event_type,status) VALUES($1,'in_app','admin','audit','queued') RETURNING id",[org]);expect(await scalar('SELECT claim_notification($1)',[id])).toBe(true);expect(await scalar('SELECT claim_notification($1)',[id])).toBe(false);});
+ it('lets authenticated customer writes normalize phone consent without exposing the helper', async () => {
+  for (const role of ['anon', 'authenticated']) {
+   expect(await scalar("SELECT has_function_privilege($1,'public.whatsapp_brazil_phone(text)','EXECUTE')", [role])).toBe(false);
+   expect(await scalar("SELECT has_function_privilege($1,'public.protect_customer_whatsapp_consent()','EXECUTE')", [role])).toBe(false);
+  }
+
+  await asRole('authenticated', owner, async () => {
+   const customer = await scalar("INSERT INTO customers(organization_id,name,phone,whatsapp_notifications_opt_in) VALUES($1,'Cliente para consentimento','(82) 99999-0041',true) RETURNING id", [org]);
+   const consent = () => scalar('SELECT whatsapp_notifications_opt_in FROM customers WHERE id=$1', [customer]);
+   expect(await consent()).toBe(true);
+
+   await db.query("UPDATE customers SET phone='5582999990041' WHERE id=$1", [customer]);
+   expect(await consent()).toBe(true);
+   await db.query("UPDATE customers SET phone='82999990042' WHERE id=$1", [customer]);
+   expect(await consent()).toBe(false);
+   await db.query("UPDATE customers SET phone='123',whatsapp_notifications_opt_in=true WHERE id=$1", [customer]);
+   expect(await consent()).toBe(false);
+  });
+ });
  it('queues the three WhatsApp notices once, respects deadlines and rechecks eligibility before sending', async () => {
   await db.exec('BEGIN');
   try {
+   await db.query('UPDATE barbershop_settings SET auto_confirm=true WHERE organization_id=$1',[org]);
    await db.query(`INSERT INTO whatsapp_config(organization_id,phone_number_id,waba_id,access_token_encrypted,is_active,
      confirmation_template,reminder_template,expiry_template) VALUES($1,'123','456','fixture',true,'confirmacao','lembrete','vencimento')`,[org]);
    const customer = await scalar("INSERT INTO customers(organization_id,name,phone,whatsapp_notifications_opt_in) VALUES($1,'Cliente local','55999990001',true) RETURNING id",[org]);
@@ -155,6 +195,30 @@ describe('Database security and transactional regressions',()=>{
   } finally {
    await db.exec('ROLLBACK');
   }
+ });
+ it('waits for manual confirmation before WhatsApp notices and keeps linked booking status in sync', async () => {
+  await db.exec('BEGIN');
+  try {
+   await db.query('UPDATE barbershop_settings SET auto_confirm=false WHERE organization_id=$1', [org]);
+   await db.query(`INSERT INTO whatsapp_config(organization_id,phone_number_id,waba_id,access_token_encrypted,is_active,
+     confirmation_template,reminder_template,expiry_template) VALUES($1,'123','456','fixture',true,'confirmacao','lembrete','vencimento')`, [org]);
+   const booking = await scalar(`SELECT create_public_booking_with_whatsapp_consent($1,$2,$3,((current_date+8)+time '09:00') AT TIME ZONE 'America/Sao_Paulo',
+     'Reserva manual','11999990009',NULL,NULL,true)`, [org, service, barber]) as { booking_id: string; status: string };
+   expect(booking.status).toBe('pending');
+   const event = await scalar('SELECT calendar_event_id FROM public_bookings WHERE id=$1', [booking.booking_id]);
+   const notices = () => scalar('SELECT count(*)::int FROM whatsapp_transactional_notices WHERE event_reference_id=$1', [event]);
+   const bookingStatus = () => scalar('SELECT status FROM public_bookings WHERE id=$1', [booking.booking_id]);
+   expect(await notices()).toBe(0);
+
+   await db.query("SELECT change_appointment_status($1,'confirmed',NULL,$2)", [event, owner]);
+   expect(await bookingStatus()).toBe('confirmed');
+   expect(await notices()).toBe(2);
+
+   await db.query("SELECT change_appointment_status($1,'cancelled','Cliente desistiu',$2)", [event, owner]);
+   expect(await bookingStatus()).toBe('cancelled');
+   expect(await notices()).toBe(0);
+   expect(await scalar(`SELECT check_public_availability($1,$2,((current_date+8)+time '09:00') AT TIME ZONE 'America/Sao_Paulo',30)`, [org, barber])).toBe(true);
+  } finally { await db.exec('ROLLBACK'); }
  });
  it('keeps notification dispatch server-only and validates active recipients', async () => {
   for (const table of ['notifications', 'notification_templates', 'notification_logs', 'automation_rules', 'campaigns', 'campaign_recipients']) {

@@ -3,18 +3,25 @@ import Link from "next/link";
 import Image from "next/image";
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { Scissors, MapPin, Instagram, Box, ChevronRight, Star, ShieldCheck, Gem, Clock, Menu } from "lucide-react";
+import { Scissors, Instagram, ChevronRight, Gem, CalendarDays } from "lucide-react";
 import { LandingBookingWidget } from "./_components/landing-booking-widget";
 import { BarberCardsSection } from "./_components/barber-cards-section";
+import { LandingClubPlans } from "./_components/landing-club-plans";
+import { MobileLandingNav } from "./_components/mobile-landing-nav";
+import { HeroVideoCarousel } from "./_components/hero-video-carousel";
+import { LandingIcon } from "./_components/landing-icon";
 import { getLandingData } from "./actions";
+import { formatBRL } from "@/lib/currency";
 import { isLocalPublicPreview } from '@/lib/preview/public-catalog';
 
 export const metadata: Metadata = {
-  title: "Barber On Studio | Estilo, Confiança e Atitude",
+  title: { absolute: "Barbearia em Maceió | Barber On Studio" },
   description:
-    "Na Barber On Studio, cuidamos do seu visual com excelência, em um ambiente moderno e feito para você se sentir bem. Agende online.",
+    "Barber On Studio na Cidade Universitária, em Maceió. Veja os serviços de corte e barba, conheça os planos Club On e agende seu horário online.",
+  alternates: { canonical: "/" },
   openGraph: {
-    title: "Barber On Studio | Estilo, Confiança e Atitude",
+    url: "/",
+    title: "Barbearia em Maceió | Barber On Studio",
     description:
       "Agende seu horário online. Profissionais especializados, qualidade em cada detalhe e experiência única.",
     type: "website",
@@ -24,6 +31,22 @@ export const metadata: Metadata = {
 async function LandingContent() {
   await connection();
   const data = await getLandingData();
+  const hasClubPlans = data.clubPlans.length > 0;
+  const navigation = [
+    { label: "Início", href: "#inicio" },
+    { label: "Barbeiros", href: "#barbeiros" },
+    { label: "Agendar", href: "#agendar" },
+    ...(hasClubPlans ? [{ label: "Club On", href: "#club-on" }] : []),
+    { label: "Produtos", href: "#produtos" },
+    { label: "Horários", href: "#horarios" },
+    { label: "Localização", href: "#localizacao" },
+    { label: "Instagram", href: "#instagram" },
+  ];
+  const bookableServices = data.services.filter(service => !data.clubPlans.some(plan => {
+    const name = service.name.trim().toLowerCase();
+    const clubName = plan.name.toLowerCase();
+    return name === clubName || name.startsWith(`${clubName} `);
+  }));
 
   return (
     <div className="min-h-screen bg-bo-black text-bo-white font-sans selection:bg-bo-blue/30">
@@ -42,15 +65,8 @@ async function LandingContent() {
             />
           </Link>
 
-          <nav className="hidden items-center gap-8 lg:flex">
-            {[
-              { label: "Início", href: "#inicio", icon: null },
-              { label: "Barbeiros", href: "#barbeiros", icon: null },
-              { label: "Agendar", href: "#agendar", icon: null },
-              { label: "Produtos", href: "#produtos", icon: null },
-              { label: "Localização", href: "#localizacao", icon: null },
-              { label: "Instagram", href: "#instagram", icon: null },
-            ].map((item) => (
+          <nav aria-label="Menu principal" className="hidden items-center gap-4 lg:flex xl:gap-7">
+            {navigation.map((item) => (
               <a
                 key={item.label}
                 href={item.href}
@@ -71,10 +87,7 @@ async function LandingContent() {
             </a>
           </div>
 
-          {/* Mobile menu button */}
-          <button className="rounded-lg p-2 text-bo-gray hover:bg-bo-graphite lg:hidden">
-            <Menu className="h-6 w-6" />
-          </button>
+          <MobileLandingNav links={navigation} />
         </div>
       </header>
 
@@ -83,16 +96,16 @@ async function LandingContent() {
       {/* ================================================================== */}
       <section
         id="inicio"
-        className="relative flex min-h-screen items-center overflow-hidden pt-20"
+        className="relative flex items-center overflow-hidden pt-24 pb-8 lg:min-h-svh lg:pb-7"
       >
         {/* Background gradient effects */}
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_rgba(8,102,232,0.15)_0%,_transparent_60%)]" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_left,_rgba(22,132,255,0.08)_0%,_transparent_50%)]" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_rgba(8,102,232,0.15)_0%,_transparent_60%)]" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_left,_rgba(22,132,255,0.08)_0%,_transparent_50%)]" />
 
-        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-12 px-6 lg:grid-cols-2 lg:gap-20">
+        <div className="relative mx-auto grid w-full max-w-7xl grid-cols-1 gap-7 px-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_clamp(17rem,45svh,28rem)] lg:gap-12 lg:px-8 xl:gap-16 xl:px-10">
           {/* Left content */}
-          <div className="flex flex-col justify-center space-y-8">
-            <h1 className="font-display text-5xl font-bold italic leading-tight tracking-tight sm:text-6xl lg:text-7xl">
+          <div className="flex flex-col justify-center space-y-6 lg:space-y-8">
+            <h1 className="font-display text-[clamp(1.8rem,8.6vw,3.125rem)] font-bold italic leading-tight tracking-tight sm:text-5xl lg:text-[clamp(2.65rem,4.15vw,4rem)]">
               ESTILO,{" "}
               <span className="text-bo-blue-bright">CONFIANÇA</span>
               <br />E ATITUDE EM UM
@@ -105,25 +118,26 @@ async function LandingContent() {
               ambiente moderno e feito para você se sentir bem.
             </p>
 
-            <div>
+            <div className="flex flex-wrap items-center gap-3">
               <a
                 href="#barbeiros"
-                className="inline-flex items-center gap-3 rounded-full bg-bo-blue px-8 py-4 text-base font-semibold text-white transition-all hover:bg-bo-blue-bright hover:shadow-[0_0_30px_rgba(8,102,232,0.4)]"
+                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-bo-blue px-4 py-3 text-sm font-semibold text-white transition-all hover:bg-bo-blue-bright hover:shadow-[0_0_30px_rgba(8,102,232,0.4)] sm:gap-3 sm:px-8 sm:py-4 sm:text-base"
               >
-                Agendar seu horário
-                <ChevronRight className="h-5 w-5" />
+                Agendar horário
+                <ChevronRight className="size-4 sm:size-5" aria-hidden />
               </a>
+              {hasClubPlans && <a href="#club-on" className="inline-flex min-h-11 items-center rounded-full border border-bo-border px-4 py-3 text-sm font-semibold text-bo-white hover:border-bo-blue-bright sm:px-6 sm:py-3.5">Ver planos Club On</a>}
             </div>
 
             {/* Differentials */}
-            <div className="flex flex-wrap gap-8 pt-4">
+            <div className="hidden flex-wrap gap-8 pt-4 lg:flex">
               {[
-                { icon: Gem, label: "Qualidade", sub: "em cada detalhe" },
-                { icon: ShieldCheck, label: "Profissionais", sub: "especializados" },
-                { icon: Star, label: "Experiência", sub: "única" },
+                { icon: <Gem className="mt-1 size-5 text-bo-blue-bright" aria-hidden />, label: "Qualidade", sub: "em cada detalhe" },
+                { icon: <LandingIcon name="man" className="mt-1 size-5" />, label: "Profissionais", sub: "especializados" },
+                { icon: <LandingIcon name="review" className="mt-1 size-5" />, label: "Experiência", sub: "única" },
               ].map((diff) => (
                 <div key={diff.label} className="flex items-start gap-3">
-                  <diff.icon className="mt-1 h-5 w-5 text-bo-silver" />
+                  {diff.icon}
                   <div>
                     <p className="text-sm font-semibold text-bo-white">
                       {diff.label}
@@ -136,21 +150,8 @@ async function LandingContent() {
           </div>
 
           {/* Right - Video showcase */}
-          <div className="relative flex items-center justify-end lg:pr-0">
-            <div className="relative z-10 w-full overflow-hidden rounded-2xl border border-bo-border/30 shadow-[0_0_40px_rgba(8,102,232,0.2)]">
-              <video
-                autoPlay
-                loop
-                muted
-                playsInline
-                className="h-auto w-full object-cover"
-              >
-                <source src="/hero-video.mp4" type="video/mp4" />
-              </video>
-            </div>
-            {/* Decorative light beams */}
-            <div className="absolute -top-20 -right-20 h-96 w-96 rounded-full bg-bo-blue/10 blur-[100px]" />
-            <div className="absolute -bottom-20 -left-20 h-80 w-80 rounded-full bg-bo-blue-bright/5 blur-[80px]" />
+          <div className="min-w-0 self-center">
+            <HeroVideoCarousel />
           </div>
         </div>
       </section>
@@ -159,30 +160,32 @@ async function LandingContent() {
       {/* TAB NAVIGATION BAR */}
       {/* ================================================================== */}
       <div className="border-y border-bo-border/50 bg-bo-graphite/50 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 overflow-x-auto px-6 py-4 scrollbar-hide">
+        <nav aria-label="Atalhos da página" className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-2 px-4 py-4 sm:px-6">
           {[
-            { label: "Barbeiros", icon: Scissors, href: "#barbeiros" },
-            { label: "Horários", icon: Clock, href: "#agendar" },
-            { label: "Localização", icon: MapPin, href: "#localizacao" },
-            { label: "Instagram", icon: Instagram, href: "#instagram" },
-            { label: "Produtos e Serviços", icon: Box, href: "#produtos" },
+            { label: "Barbeiros", icon: <Scissors className="size-4" aria-hidden />, href: "#barbeiros" },
+            { label: "Agendar", icon: <CalendarDays className="size-4" aria-hidden />, href: "#agendar" },
+            { label: "Horários", icon: <LandingIcon name="clock" inheritColor />, href: "#horarios" },
+            ...(hasClubPlans ? [{ label: "Club On", icon: <Gem className="size-4" aria-hidden />, href: "#club-on" }] : []),
+            { label: "Localização", icon: <LandingIcon name="location" inheritColor />, href: "#localizacao" },
+            { label: "Instagram", icon: <Instagram className="size-4" aria-hidden />, href: "#instagram" },
+            { label: "Produtos e Serviços", icon: <LandingIcon name="barber" inheritColor />, href: "#produtos" },
           ].map((tab) => (
             <a
               key={tab.label}
               href={tab.href}
-              className="flex shrink-0 items-center gap-2 rounded-full border border-bo-border bg-bo-card px-5 py-2.5 text-sm font-medium text-bo-gray transition-all hover:border-bo-blue/50 hover:text-bo-white"
+              className="flex min-h-11 items-center gap-2 rounded-full border border-bo-border bg-bo-card px-3.5 py-2.5 text-sm font-medium text-bo-silver transition-colors hover:border-bo-silver/35 hover:bg-bo-silver/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bo-silver sm:px-5"
             >
-              <tab.icon className="h-4 w-4" />
+              {tab.icon}
               {tab.label}
             </a>
           ))}
-        </div>
+        </nav>
       </div>
 
       {/* ================================================================== */}
       {/* PROFISSIONAIS E SERVIÇOS SECTION */}
       {/* ================================================================== */}
-      <section id="barbeiros" className="py-24">
+      <section id="barbeiros" className="scroll-mt-20 py-24">
         <div className="mx-auto max-w-7xl px-6">
           <div className="mb-12 space-y-4">
             <h2 className="font-display text-4xl font-bold">
@@ -196,14 +199,14 @@ async function LandingContent() {
             </p>
           </div>
 
-          <BarberCardsSection barbers={data.barbers} services={data.services} preview={isLocalPublicPreview()} />
+          <BarberCardsSection barbers={data.barbers} services={bookableServices} preview={isLocalPublicPreview()} />
         </div>
       </section>
 
       {/* ================================================================== */}
       {/* AGENDAMENTO SECTION — Modal de agendamento ao clicar no serviço */}
       {/* ================================================================== */}
-      <section id="agendar" className="border-y border-bo-border/50 bg-bo-graphite/30 py-24">
+      <section id="agendar" className="scroll-mt-20 border-y border-bo-border/50 bg-bo-graphite/30 py-24">
         <div className="mx-auto max-w-7xl px-6">
           <div className="mb-10 space-y-3">
             <h2 className="font-display text-4xl font-bold">
@@ -217,17 +220,19 @@ async function LandingContent() {
             </p>
           </div>
           <LandingBookingWidget
-            services={data.services}
+            services={bookableServices}
             barbers={data.barbers}
             settings={data.settings}
           />
         </div>
       </section>
 
+      {hasClubPlans && <LandingClubPlans plans={data.clubPlans} />}
+
       {/* ================================================================== */}
       {/* PRODUTOS E SERVIÇOS SECTION */}
       {/* ================================================================== */}
-      <section id="produtos" className="py-24">
+      <section id="produtos" className="scroll-mt-20 py-24">
         <div className="mx-auto max-w-7xl px-6">
           <div className="grid grid-cols-1 gap-12 lg:grid-cols-4">
             {/* Section header */}
@@ -249,7 +254,7 @@ async function LandingContent() {
             <div className="lg:col-span-3">
               <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
                 {/* Services */}
-                {data.services.map((service: { id: string; name: string; description: string | null; price: number; duration_minutes: number }) => {
+                {bookableServices.map((service) => {
                   const svcName = service.name.toLowerCase();
                   let categoryImage = "/images/services/corte.svg";
                   if (svcName.includes("club on") || svcName.includes("club")) categoryImage = "/images/services/clubes.svg";
@@ -277,7 +282,7 @@ async function LandingContent() {
                         {service.name}
                       </h3>
                       <p className="mt-1 text-lg font-bold text-bo-blue-bright">
-                        R$ {Number(service.price).toFixed(2)}
+                        {formatBRL(service.price)}
                       </p>
                     </div>
                   </div>
@@ -299,7 +304,7 @@ async function LandingContent() {
                         />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center">
-                          <Box className="h-12 w-12 text-bo-border" />
+                          <LandingIcon name="barber" className="size-12" />
                         </div>
                       )}
                     </div>
@@ -308,13 +313,13 @@ async function LandingContent() {
                         {product.name}
                       </h3>
                       <p className="mt-1 text-lg font-bold text-bo-blue-bright">
-                        R$ {Number(product.price).toFixed(2)}
+                        {formatBRL(product.price)}
                       </p>
                     </div>
                   </div>
                 ))}
 
-                {data.services.length === 0 && data.products.length === 0 && (
+                {bookableServices.length === 0 && data.products.length === 0 && (
                   <div className="col-span-full flex h-40 items-center justify-center rounded-2xl border border-dashed border-bo-border bg-bo-card/50">
                     <p className="text-bo-gray">
                       Catálogo sendo configurado pelo administrador.
@@ -330,13 +335,13 @@ async function LandingContent() {
       {/* ================================================================== */}
       {/* LOCALIZAÇÃO + INSTAGRAM SECTION */}
       {/* ================================================================== */}
-      <section id="localizacao" className="border-t border-bo-border/50 bg-bo-graphite/30 py-24">
+      <section id="localizacao" className="scroll-mt-20 border-t border-bo-border/50 bg-bo-graphite/30 py-24">
         <div className="mx-auto max-w-7xl px-6">
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
             {/* Location */}
             <div className="space-y-6">
               <div className="flex items-start gap-4">
-                <MapPin className="mt-1 h-8 w-8 text-bo-blue-bright" />
+                <LandingIcon name="location" className="mt-1 size-8" />
                 <div>
                   <h2 className="font-display text-3xl font-bold text-bo-white">
                     Nossa Localização
@@ -361,6 +366,18 @@ async function LandingContent() {
                 <ChevronRight className="h-4 w-4" />
               </a>
 
+              <section id="horarios" aria-labelledby="horarios-titulo" className="scroll-mt-20 rounded-2xl border border-bo-border bg-bo-card p-5 sm:p-6">
+                <h3 id="horarios-titulo" className="flex items-center gap-2 font-display text-xl font-semibold text-bo-white">
+                  <LandingIcon name="clock" className="size-5" /> Horário de atendimento
+                </h3>
+                <dl className="mt-4 space-y-2 text-sm text-bo-gray">
+                  <div className="flex flex-wrap justify-between gap-x-4"><dt>Segunda a quinta</dt><dd className="font-medium text-bo-white">9h às 19h</dd></div>
+                  <div className="flex flex-wrap justify-between gap-x-4"><dt>Sexta e sábado</dt><dd className="font-medium text-bo-white">9h às 20h</dd></div>
+                  <div className="flex flex-wrap justify-between gap-x-4"><dt>Domingo</dt><dd className="font-medium text-bo-white">Fechado</dd></div>
+                </dl>
+                <p className="mt-4 border-t border-bo-border pt-3 text-sm text-bo-gray">Almoço às terças e quartas, das 12h às 13h.</p>
+              </section>
+
               {/* Embedded map */}
               <div className="overflow-hidden rounded-2xl border border-bo-border">
                 <iframe
@@ -380,7 +397,7 @@ async function LandingContent() {
             {/* Instagram */}
             <div
               id="instagram"
-              className="flex flex-col justify-center rounded-3xl border border-bo-border bg-bo-card p-8 lg:p-12"
+              className="flex scroll-mt-20 flex-col justify-center rounded-3xl border border-bo-border bg-bo-card p-8 lg:p-12"
             >
               <div className="mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-bo-blue/10">
                 <Instagram className="h-7 w-7 text-bo-blue-bright" />

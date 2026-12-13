@@ -4,6 +4,7 @@ import Script from "next/script";
 import "./globals.css";
 import { cn } from "@/lib/utils";
 import { PWAInstallPrompt } from "./_components/pwa-install-prompt";
+import { publicSiteOrigin } from "@/lib/public-site";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
 
@@ -27,7 +28,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://barberon.com.br"),
+  metadataBase: new URL(publicSiteOrigin),
   title: {
     default: "Barber-On Studio — Gestão Premium para Barbearias",
     template: "%s | Barber-On Studio",
@@ -54,7 +55,6 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "pt_BR",
-    url: "https://barberon.com.br",
     siteName: "Barber-On Studio",
     title: "Barber-On Studio — Gestão Premium para Barbearias",
     description:
@@ -85,9 +85,6 @@ export const metadata: Metadata = {
       "max-image-preview": "large",
       "max-snippet": -1,
     },
-  },
-  alternates: {
-    canonical: "https://barberon.com.br",
   },
   manifest: "/manifest.json",
   appleWebApp: {

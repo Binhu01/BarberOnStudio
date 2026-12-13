@@ -3,6 +3,7 @@ import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "Política de Privacidade",
+  alternates: { canonical: "/privacidade" },
   description: "Política de privacidade do Barber-On Studio — como tratamos seus dados pessoais em conformidade com a LGPD.",
 };
 

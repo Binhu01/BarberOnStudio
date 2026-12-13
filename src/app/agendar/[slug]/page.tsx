@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { getBarbershopBySlug, getPublicServices, getPublicBarbers } from "@/app/dashboard/bloqueios/public-booking-actions";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
+import { addCalendarDays, businessDate } from "@/lib/business-date";
 import { BookingForm } from "./_components/booking-form";
 
 // This page is fully dynamic (depends on barbershop slug + DB data)
@@ -49,6 +50,9 @@ export default async function PublicBookingPage({ params }: Props) {
     getPublicServices(settings.organization_id),
     getPublicBarbers(settings.organization_id),
   ]);
+  const now = new Date();
+  const today = businessDate(now, settings.default_timezone);
+  const firstAllowed = new Date(now.getTime() + settings.min_advance_hours * 3_600_000);
 
   return (
     <div className="min-h-screen bg-barber-dark">
@@ -85,8 +89,9 @@ export default async function PublicBookingPage({ params }: Props) {
           services={services}
           barbers={barbers}
           allowBarberSelection={settings.allow_barber_selection}
-          minAdvanceHours={settings.min_advance_hours}
-          advanceBookingDays={settings.advance_booking_days}
+          minDate={businessDate(firstAllowed, settings.default_timezone)}
+          maxDate={addCalendarDays(today, settings.advance_booking_days)}
+          timeZone={settings.default_timezone}
           primaryColor={settings.primary_color}
         />
       </main>
@@ -96,7 +101,7 @@ export default async function PublicBookingPage({ params }: Props) {
         <p className="text-xs text-barber-muted">
           Agendamento via Barber-On Studio ·{" "}
           <Link href="/" className="hover:text-barber-gold">
-            barberon.com.br
+            Barber On Studio
           </Link>
         </p>
       </footer>

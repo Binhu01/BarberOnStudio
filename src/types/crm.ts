@@ -56,6 +56,7 @@ export interface Lead {
   whatsapp: string | null;
   source: string | null;
   interest: string | null;
+  club_package: string | null;
   estimated_value: number | null;
   assigned_to: string | null;
   expected_return_at: string | null;

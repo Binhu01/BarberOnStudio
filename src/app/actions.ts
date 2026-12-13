@@ -2,6 +2,7 @@
 import { publicBookingDatabaseMessage, publicBookingName, publicBookingPhone, publicBookingResult, publicBookingValidationMessage } from '@/lib/public-booking-result';
 import { getErrorMessage } from '@/lib/error-message';
 import { getPublishedBarbers } from '@/lib/public-barbers';
+import type { LandingClubPlan } from '@/lib/club-on';
 
 
 import { requireAdminClient } from '@/lib/supabase/admin';
@@ -17,13 +18,13 @@ function getSupabase() { return requireAdminClient(); }
 
 export async function getLandingData() {
   const preview = getPublicCatalogPreview();
-  if (preview) return preview;
+  if (preview) return { ...preview, clubPlans: [] };
   let supabase;
   try {
     supabase = getSupabase();
   } catch (e: unknown) {
     console.error("[getLandingData] Credenciais Supabase não configuradas:", getErrorMessage(e));
-    return { barbers: [], services: [], products: [], settings: null };
+    return { barbers: [], services: [], products: [], settings: null, clubPlans: [] };
   }
 
   // 1. Buscar organização
@@ -32,13 +33,13 @@ export async function getLandingData() {
 
   if (orgError || !orgs || orgs.length === 0) {
     console.error("[getLandingData] Erro ao buscar organização:", orgError?.message);
-    return { barbers: [], services: [], products: [], settings: null };
+    return { barbers: [], services: [], products: [], settings: null, clubPlans: [] };
   }
 
   const org = orgs[0];
 
   // 2. Buscar os dados em paralelo para a página pública.
-  const [barbersResult, servicesResult, productsResult, settingsResult] =
+  const [barbersResult, servicesResult, productsResult, settingsResult, clubPlansResult] =
     await Promise.allSettled([
       // Profissionais
       getPublishedBarbers(supabase, org.id),
@@ -67,6 +68,8 @@ export async function getLandingData() {
         .select("*")
         .eq("organization_id", org.id)
         .limit(1),
+
+      supabase.rpc("list_landing_club_plans", { p_org_id: org.id }),
     ]);
 
   // Extrair dados dos resultados
@@ -100,6 +103,13 @@ export async function getLandingData() {
   const settingsData = Array.isArray(settingsRes.data)
     ? settingsRes.data[0]
     : (settingsRes).data;
+  const clubRows = clubPlansResult.status === "fulfilled" ? clubPlansResult.value.data ?? [] : [];
+  const clubPlans = new Map<string, LandingClubPlan>();
+  for (const row of clubRows) {
+    const plan = clubPlans.get(row.id) ?? { id: row.id, name: row.name, price: row.price, packages: [] };
+    plan.packages.push({ id: row.package_id, label: row.package_label });
+    clubPlans.set(row.id, plan);
+  }
 
   return {
     barbers: barbersRes.data.map((barber) => ({
@@ -126,6 +136,7 @@ export async function getLandingData() {
       image_url: p.image_url ?? null,
     })),
     settings: settingsData ?? null,
+    clubPlans: [...clubPlans.values()],
   };
 }
 
@@ -354,5 +365,6 @@ export async function createPublicBookingFromLanding(input: {
     price: booking.price,
     scheduledAt: booking.scheduled_at,
     durationMinutes: booking.duration_minutes,
+    status: booking.status,
   };
 }

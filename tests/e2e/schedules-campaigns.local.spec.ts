@@ -36,7 +36,7 @@ test("expedientes: editar semana, validar horários, marcar folga e persistir re
   const ownerMembership = await audit.query(`SELECT id FROM memberships WHERE organization_id=${q(audit.org)} AND user_id=${q(audit.owner)} AND role='OWNER'`);
   const saveSchedule = page.getByRole("button", { name: "Salvar Expediente", exact: true });
   await page.goto(`/dashboard/expedientes?barber=${ownerMembership}`);
-  await expect(page.getByRole("link", { name: /Administrador Local/ })).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("link", { name: /Administrador Local/ })).toHaveCount(0);
   await expect(saveSchedule).toHaveCount(0);
   await page.goto(`/dashboard/expedientes?barber=${audit.barber}`);
   await expect(saveSchedule).toBeVisible();

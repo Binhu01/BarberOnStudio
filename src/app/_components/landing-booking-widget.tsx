@@ -1,10 +1,13 @@
 "use client";
 import { normalizePublicBookingPhone, PUBLIC_BOOKING_ERROR, PUBLIC_BOOKING_PHONE_ERROR } from '@/lib/public-booking-phone';
+import { addCalendarDays, businessDate, DEFAULT_TIME_ZONE } from "@/lib/business-date";
+import { formatBRL as formatPrice } from "@/lib/currency";
 
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { X, User, Briefcase, Clock, ClipboardCheck, CalendarDays, Scissors, Tag, Hourglass, Phone, Plus } from "lucide-react";
+import { X, User, Briefcase, ClipboardCheck, CalendarDays, Scissors, Tag, Hourglass, Phone, Plus } from "lucide-react";
 import { getAvailableSlotsForLanding, createPublicBookingFromLanding } from "../actions";
+import { LandingIcon } from "./landing-icon";
 
 // =============================================================================
 // TYPES
@@ -88,28 +91,25 @@ export function LandingBookingWidget({
     price: number;
     scheduledAt: string;
     durationMinutes: number;
+    status: "pending" | "confirmed";
   } | null>(null);
 
   // Gerar datas disponíveis (próximos N dias)
   const maxDays = settings?.advance_booking_days ?? 30;
   const minHours = settings?.min_advance_hours ?? 2;
+  const timeZone = settings?.default_timezone ?? DEFAULT_TIME_ZONE;
 
   const availableDates = useCallback(() => {
     const dates: string[] = [];
     const today = new Date();
-    for (let i = 0; i < maxDays; i++) {
-      const d = new Date(today);
-      d.setDate(d.getDate() + i);
-      if (d.getDay() === 0) continue;
-      if (i === 0) {
-        const now = new Date();
-        const minTime = new Date(now.getTime() + minHours * 60 * 60 * 1000);
-        if (minTime.getHours() >= 20) continue;
-      }
-      dates.push(d.toISOString().split("T")[0]);
+    const firstAllowed = businessDate(new Date(today.getTime() + minHours * 3_600_000), timeZone);
+    const shopToday = businessDate(today, timeZone);
+    for (let i = 0; i <= maxDays; i++) {
+      const date = addCalendarDays(shopToday, i);
+      if (date >= firstAllowed) dates.push(date);
     }
     return dates;
-  }, [maxDays, minHours]);
+  }, [maxDays, minHours, timeZone]);
 
   // Buscar slots quando data/barbeiro/serviços mudarem
   useEffect(() => {
@@ -160,8 +160,9 @@ export function LandingBookingWidget({
     return `${day}/${String(month).padStart(2, "0")}/${String(year).slice(2)}`;
   };
 
-  const formatPrice = (price: number) =>
-    new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(price);
+  const formatTime = (slot: string) => new Date(slot).toLocaleTimeString("pt-BR", {
+    timeZone, hour: "2-digit", minute: "2-digit",
+  });
 
   const totalPrice = selectedServices.reduce((sum, s) => sum + Number(s.price), 0);
   const totalDuration = selectedServices.reduce((sum, s) => sum + s.duration_minutes, 0);
@@ -173,8 +174,22 @@ export function LandingBookingWidget({
       if (exists) return prev.filter((s) => s.id !== svc.id);
       return [svc];
     });
-    setError(null);
+    setSelectedDate("");
+    resetSlots(false);
   };
+
+  function resetSlots(loading: boolean) {
+    setSelectedTime("");
+    setAvailableSlots([]);
+    setError(null);
+    setLoadingSlots(loading);
+  }
+
+  function chooseBarber(barber: Barber | null) {
+    if (barber?.id === selectedBarber?.id) return;
+    setSelectedBarber(barber);
+    resetSlots(!!selectedDate);
+  }
 
   // Open modal with a pre-selected service (and optionally a specific barber)
   const openWithService = (svc: Service, barber?: Barber | null) => {
@@ -288,11 +303,11 @@ export function LandingBookingWidget({
   }, [isOpen, handleClose]);
 
   // Steps config
-  const steps: { key: Step; label: string; icon: typeof User }[] = [
-    { key: "services", label: "Serviços", icon: Briefcase },
-    { key: "datetime", label: "Data/Hora", icon: Clock },
-    { key: "summary", label: "Resumo", icon: ClipboardCheck },
-    { key: "info", label: "Dados", icon: User },
+  const steps = [
+    { key: "services", icon: <Briefcase className="size-4" /> },
+    { key: "datetime", icon: <span className="grid size-7 place-items-center rounded-full bg-[#242424]"><LandingIcon name="clock" /></span> },
+    { key: "summary", icon: <ClipboardCheck className="size-4" /> },
+    { key: "info", icon: <User className="size-4" /> },
   ];
   const currentStepIndex = steps.findIndex((s) => s.key === step);
 
@@ -300,6 +315,7 @@ export function LandingBookingWidget({
   // RENDER: SUCCESS STATE (inline, after modal closes)
   // ===========================================================================
   if (bookingResult && !isOpen) {
+    const confirmed = bookingResult.status === "confirmed";
     return (
       <div className="rounded-2xl border border-bo-blue/30 bg-bo-card p-8 text-center">
         <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-bo-blue/20">
@@ -307,8 +323,8 @@ export function LandingBookingWidget({
             <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
           </svg>
         </div>
-        <h3 className="font-display text-2xl font-bold text-bo-white">Agendamento Confirmado!</h3>
-        <p className="mt-2 text-bo-silver">Seu horário foi reservado com sucesso.</p>
+        <h3 className="font-display text-2xl font-bold text-bo-white">{confirmed ? "Agendamento Confirmado!" : "Agendamento Solicitado!"}</h3>
+        <p className="mt-2 text-bo-silver">{confirmed ? "Seu horário foi reservado com sucesso." : "Seu horário está reservado. Aguarde a confirmação da barbearia."}</p>
         <div className="mt-6 rounded-xl border border-bo-border bg-bo-black/50 p-4 text-left space-y-2">
           <div className="flex justify-between">
             <span className="text-bo-gray">Serviço</span>
@@ -317,7 +333,7 @@ export function LandingBookingWidget({
           <div className="flex justify-between">
             <span className="text-bo-gray">Data e Hora</span>
             <span className="font-medium text-bo-white capitalize">
-              {new Date(bookingResult.scheduledAt).toLocaleString("pt-BR", { weekday: "short", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
+              {new Date(bookingResult.scheduledAt).toLocaleString("pt-BR", { timeZone, weekday: "short", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
             </span>
           </div>
           <div className="border-t border-bo-border pt-2 flex justify-between">
@@ -368,7 +384,7 @@ export function LandingBookingWidget({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold text-white">{svc.name}</p>
                     <div className="mt-0.5 flex items-center gap-1.5 text-xs text-[#BDBDBD]">
-                      <Clock className="h-3.5 w-3.5" />
+                      <LandingIcon name="clock" className="size-3.5" />
                       <span>{svc.duration_minutes} min</span>
                     </div>
                   </div>
@@ -461,10 +477,10 @@ export function LandingBookingWidget({
                 {selectedTime && (
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2 text-[#9CA3AF]">
-                      <Clock className="h-4 w-4" />
+                      <LandingIcon name="clock" />
                       <span>Horário:</span>
                     </div>
-                    <span className="font-bold text-white">{new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:settings?.default_timezone??'America/Sao_Paulo'}).format(new Date(selectedTime))}</span>
+                    <span className="font-bold text-white">{formatTime(selectedTime)}</span>
                   </div>
                 )}
               </div>
@@ -481,7 +497,7 @@ export function LandingBookingWidget({
                           i <= currentStepIndex ? "bg-blue-600 text-white" : "bg-[#525252] text-[#242424]"
                         }`}
                       >
-                        <s.icon className="h-4 w-4" />
+                        {s.icon}
                       </div>
                     </div>
                     {i < steps.length - 1 && (
@@ -519,7 +535,7 @@ export function LandingBookingWidget({
                             <div className="min-w-0 flex-1">
                               <p className="truncate text-sm font-medium text-white">{svc.name}</p>
                               <div className="flex items-center gap-1.5 text-xs text-[#A3A3A3]">
-                                <Clock className="h-3 w-3" />
+                                <LandingIcon name="clock" className="size-3" />
                                 <span>{svc.duration_minutes} min</span>
                                 <span className="font-medium text-white">{formatPrice(Number(svc.price))}</span>
                               </div>
@@ -553,7 +569,7 @@ export function LandingBookingWidget({
                           <div className="min-w-0 flex-1">
                             <p className={`truncate text-sm font-bold ${isSelected ? "text-blue-400" : "text-white"}`}>{svc.name}</p>
                             <div className="mt-0.5 flex items-center gap-1.5 text-xs text-[#A3A3A3]">
-                              <Clock className="h-3 w-3" />
+                              <LandingIcon name="clock" className="size-3" />
                               <span>{svc.duration_minutes} min</span>
                             </div>
                           </div>
@@ -595,7 +611,7 @@ export function LandingBookingWidget({
                       <label className="text-sm font-bold italic text-white">Profissional:</label>
                       <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
                         <button
-                          onClick={() => setSelectedBarber(null)}
+                          onClick={() => chooseBarber(null)}
                           className={`shrink-0 rounded-lg border px-3 py-2 text-xs font-medium transition-all ${
                             !selectedBarber ? "border-blue-600 bg-blue-600/10 text-white" : "border-[#3E4042] bg-[#303030] text-[#A3A3A3] hover:border-[#525252]"
                           }`}
@@ -605,7 +621,7 @@ export function LandingBookingWidget({
                         {barbers.map((b) => (
                           <button
                             key={b.id}
-                            onClick={() => setSelectedBarber(b)}
+                            onClick={() => chooseBarber(b)}
                             className={`shrink-0 rounded-lg border px-3 py-2 text-xs font-medium transition-all ${
                               selectedBarber?.id === b.id ? "border-blue-600 bg-blue-600/10 text-white" : "border-[#3E4042] bg-[#303030] text-[#A3A3A3] hover:border-[#525252]"
                             }`}
@@ -625,11 +641,9 @@ export function LandingBookingWidget({
                         <button
                           key={date}
                           onClick={() => {
-                            setLoadingSlots(true);
-                            setAvailableSlots([]);
-                            setError(null);
+                            if (selectedDate === date) return;
+                            resetSlots(true);
                             setSelectedDate(date);
-                            setSelectedTime("");
                           }}
                           className={`shrink-0 rounded-lg border px-3 py-2.5 text-center text-xs font-medium transition-all ${
                             selectedDate === date
@@ -658,9 +672,7 @@ export function LandingBookingWidget({
                       ) : (
                         <div className="grid grid-cols-4 gap-2">
                           {availableSlots.map((slot) => {
-                            // Extrair hora diretamente da string ISO para evitar conversão de timezone
-                            // slot_start vem como "2026-12-01T09:00:00+00:00" — substring garante hora UTC
-                            const timeLabel = new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:settings?.default_timezone??'America/Sao_Paulo'}).format(new Date(slot.slot_start));
+                            const timeLabel = formatTime(slot.slot_start);
                             return (
                               <button
                                 key={slot.slot_start}
@@ -729,8 +741,8 @@ export function LandingBookingWidget({
                       <span className="font-bold text-white">{formatDateShort(selectedDate)}</span>
                     </div>
                     <div className="flex items-center justify-between text-sm">
-                      <div className="flex items-center gap-2 text-[#9CA3AF]"><Clock className="h-4 w-4" /><span>Horário:</span></div>
-                      <span className="font-bold text-white">{new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:settings?.default_timezone??'America/Sao_Paulo'}).format(new Date(selectedTime))}</span>
+                      <div className="flex items-center gap-2 text-[#9CA3AF]"><LandingIcon name="clock" /><span>Horário:</span></div>
+                      <span className="font-bold text-white">{formatTime(selectedTime)}</span>
                     </div>
                   </div>
 

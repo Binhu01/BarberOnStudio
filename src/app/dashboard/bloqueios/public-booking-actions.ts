@@ -6,7 +6,8 @@ import { getPublishedBarbers } from "@/lib/public-barbers";
 
 import { requireAdminClient } from "@/lib/supabase/admin";
 import { createPublicBookingSchema } from "./schemas";
-import type { AvailableSlot, BarbershopSettings } from "@/types/booking";
+import type { AvailableSlot } from "@/types/booking";
+import type { Database } from "@/types/database.generated";
 
 // =============================================================================
 // PUBLIC BOOKING ACTIONS — NO AUTH REQUIRED
@@ -21,7 +22,10 @@ function getPublicClient() {
 /**
  * Busca configurações da barbearia por slug público
  */
-type PublicSettings = Pick<BarbershopSettings,"organization_id"|"public_slug"|"shop_name"|"shop_description"|"shop_address"|"shop_phone"|"shop_logo_url"|"booking_enabled"|"advance_booking_days"|"min_advance_hours"|"allow_barber_selection"|"primary_color">;
+type PublicSettings = Pick<Database["public"]["Tables"]["barbershop_settings"]["Row"],
+  "organization_id" | "public_slug" | "shop_name" | "shop_description" | "shop_address" | "shop_phone" |
+  "shop_logo_url" | "booking_enabled" | "advance_booking_days" | "min_advance_hours" |
+  "allow_barber_selection" | "primary_color" | "default_timezone">;
 async function bookingAvailable(orgId:string) {
   const {data,error} = await getPublicClient().rpc("public_booking_is_available",{p_org_id:orgId});
   if(error) throw new Error("Não foi possível verificar a disponibilidade do agendamento.");
@@ -32,7 +36,7 @@ export async function getBarbershopBySlug(slug: string): Promise<PublicSettings 
 
   const { data, error } = await supabase
     .from("barbershop_settings")
-    .select("organization_id,public_slug,shop_name,shop_description,shop_address,shop_phone,shop_logo_url,booking_enabled,advance_booking_days,min_advance_hours,allow_barber_selection,primary_color")
+    .select("organization_id,public_slug,shop_name,shop_description,shop_address,shop_phone,shop_logo_url,booking_enabled,advance_booking_days,min_advance_hours,allow_barber_selection,primary_color,default_timezone")
     .eq("public_slug", slug)
     .eq("booking_enabled",true)
     .maybeSingle();
@@ -134,7 +138,7 @@ export async function createPublicBooking(
     scheduled_at: string;
     notes?: string | null;
   },
-): Promise<{ booking_id: string; confirmation_token: string } | { error: string }> {
+): Promise<{ booking_id: string; confirmation_token: string; status: "pending" | "confirmed" } | { error: string }> {
   const validation = createPublicBookingSchema.safeParse(input);
   if (!validation.success) return { error: publicBookingValidationMessage(validation.error) };
   const parsed = validation.data;
@@ -151,5 +155,5 @@ export async function createPublicBooking(
   });
   if (error) return { error: publicBookingDatabaseMessage(error) };
   const booking = publicBookingResult.parse(data);
-  return { booking_id: booking.booking_id, confirmation_token: booking.confirmation_token };
+  return { booking_id: booking.booking_id, confirmation_token: booking.confirmation_token, status: booking.status };
 }
