@@ -42,11 +42,7 @@ async function LandingContent() {
     { label: "Localização", href: "#localizacao" },
     { label: "Instagram", href: "#instagram" },
   ];
-  const bookableServices = data.services.filter(service => !data.clubPlans.some(plan => {
-    const name = service.name.trim().toLowerCase();
-    const clubName = plan.name.toLowerCase();
-    return name === clubName || name.startsWith(`${clubName} `);
-  }));
+  const bookableServices = data.services;
 
   return (
     <div className="min-h-screen bg-bo-black text-bo-white font-sans selection:bg-bo-blue/30">

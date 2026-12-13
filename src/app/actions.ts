@@ -2,7 +2,8 @@
 import { publicBookingDatabaseMessage, publicBookingName, publicBookingPhone, publicBookingResult, publicBookingValidationMessage } from '@/lib/public-booking-result';
 import { getErrorMessage } from '@/lib/error-message';
 import { getPublishedBarbers } from '@/lib/public-barbers';
-import type { LandingClubPlan } from '@/lib/club-on';
+import { isClubPlanService, type LandingClubPlan } from '@/lib/club-on';
+import { isPublicBookingService } from '@/lib/public-booking-service';
 
 
 import { requireAdminClient } from '@/lib/supabase/admin';
@@ -120,7 +121,7 @@ export async function getLandingData() {
       role: barber.is_owner ? "Proprietário" : barber.is_manager ? "Gerente" : "Barbeiro",
       instagram: null,
     })),
-    services: ((servicesRes).data ?? []).map((s) => ({
+    services: ((servicesRes).data ?? []).filter((s) => !isClubPlanService(s.name)).map((s) => ({
       id: s.id,
       name: s.name,
       description: s.description,
@@ -164,14 +165,9 @@ export async function getAvailableSlotsForLanding(params: {
     return { slots: [], error: "Organização não encontrada" };
   const org = orgs[0];
 
-  const { data: service } = await supabase
-    .from("barber_services")
-    .select("duration_minutes")
-    .eq("id", params.serviceId)
-    .eq("organization_id", org.id)
-    .maybeSingle();
-
-  if (!service) return { slots: [], error: "Serviço não encontrado" };
+  if (!await isPublicBookingService(supabase, org.id, params.serviceId)) {
+    return { slots: [], error: "Serviço não encontrado" };
+  }
 
   // A RPC get_public_available_slots usa membership_id, não user_id.
   if (params.barberId) {
@@ -254,13 +250,14 @@ export async function getNextAvailableSlots(barberIds: string[]) {
   }
 
   // Buscar qualquer serviço ativo para usar como parâmetro da RPC
-  const { data: svc } = await supabase
+  const { data: services } = await supabase
     .from("barber_services")
-    .select("id")
+    .select("id,name")
     .eq("organization_id", org.id)
     .eq("is_active", true)
-    .limit(1)
-    .maybeSingle();
+    .order("display_order")
+    .order("id");
+  const svc = services?.find(service => !isClubPlanService(service.name));
 
   if (!svc) return {};
 
@@ -338,6 +335,10 @@ export async function createPublicBookingFromLanding(input: {
   const { data: org, error: orgError } = await db.from('organizations').select('id')
     .eq('slug', process.env.NEXT_PUBLIC_BARBER_SLUG ?? 'barber-on-studio').single();
   if (orgError || !org) return { error: 'A agenda da barbearia está indisponível no momento.' };
+
+  if (!await isPublicBookingService(db, org.id, parsed.serviceId)) {
+    return { error: 'O serviço selecionado não está disponível. Escolha outro.' };
+  }
 
   let memberId: string | null = null;
   if (parsed.barberId) {

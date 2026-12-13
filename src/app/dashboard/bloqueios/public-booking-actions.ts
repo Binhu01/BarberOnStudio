@@ -3,6 +3,8 @@ import { queryAll } from "@/lib/query-all";
 import { publicBookingDatabaseMessage, publicBookingResult, publicBookingValidationMessage } from "@/lib/public-booking-result";
 import { firstRelation } from "@/lib/relations";
 import { getPublishedBarbers } from "@/lib/public-barbers";
+import { isClubPlanService } from "@/lib/club-on";
+import { isPublicBookingService } from "@/lib/public-booking-service";
 
 import { requireAdminClient } from "@/lib/supabase/admin";
 import { createPublicBookingSchema } from "./schemas";
@@ -71,7 +73,7 @@ export async function getPublicServices(orgId: string): Promise<
       .order("id"),
   );
 
-  return (data ?? []).map((row) => ({
+  return data.filter((row) => !isClubPlanService(row.name)).map((row) => ({
     id: row.id,
     name: row.name,
     description: row.description,
@@ -112,6 +114,8 @@ export async function getAvailableSlots(
   const supabase = getPublicClient();
   if (!await bookingAvailable(orgId)) return [];
 
+  if (!await isPublicBookingService(supabase, orgId, serviceId)) return [];
+
   const { data, error } = await supabase.rpc("get_public_available_slots", {
     p_org_id: orgId,
     p_service_id: serviceId,
@@ -142,7 +146,11 @@ export async function createPublicBooking(
   const validation = createPublicBookingSchema.safeParse(input);
   if (!validation.success) return { error: publicBookingValidationMessage(validation.error) };
   const parsed = validation.data;
-  const { data, error } = await getPublicClient().rpc("create_public_booking_with_whatsapp_consent", {
+  const supabase = getPublicClient();
+  if (!await isPublicBookingService(supabase, orgId, parsed.barber_service_id)) {
+    return { error: 'O serviço selecionado não está disponível. Escolha outro.' };
+  }
+  const { data, error } = await supabase.rpc("create_public_booking_with_whatsapp_consent", {
     p_org_id: orgId,
     p_service_id: parsed.barber_service_id,
     p_barber_id: parsed.assigned_barber_id ?? null,

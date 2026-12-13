@@ -5,6 +5,29 @@ import { expect, noPageOverflow, q, test } from "../helpers/browser-audit";
 test.describe.configure({ timeout: 120_000 });
 test.use({ actionTimeout: 10_000, navigationTimeout: 15_000 });
 
+test("os planos legados não aparecem na agenda pública", async ({ audit, page }) => {
+  const landingOrg = await audit.query("SELECT id FROM organizations WHERE slug='barber-on-local'");
+  const legacyName = "CLUB ON PRATA 89,99";
+  const legacyOuroName = "CLUB ON OURO 109,99";
+  const legacyId = await audit.query(`INSERT INTO barber_services(organization_id,name,price,duration_minutes)
+    VALUES(${q(landingOrg)},${q(legacyName)},0.01,15) RETURNING id`);
+
+  try {
+    await audit.query(`INSERT INTO barber_services(organization_id,name,price,duration_minutes)
+      VALUES(${q(audit.org)},${q(legacyOuroName)},0.01,15)`);
+    await page.goto("/");
+    await expect(page.getByRole("region", { name: "Club On" })).toContainText("Club On Prata");
+    await expect(page.locator("#agendar")).toContainText("Corte masculino");
+    await expect(page.getByText(legacyName, { exact: true })).toHaveCount(0);
+
+    await page.goto(`/agendar/${audit.slug}`);
+    await expect(page.getByRole("button", { name: new RegExp(`Corte QA ${audit.marker}`) })).toBeVisible();
+    await expect(page.getByText(legacyOuroName, { exact: true })).toHaveCount(0);
+  } finally {
+    await audit.query(`DELETE FROM barber_services WHERE id=${q(legacyId)}`);
+  }
+});
+
 for (const { width, plan, price, selectedPackage } of [
   { width: 390, plan: "Club On Prata", price: "89,99", selectedPackage: "3 cortes de cabelo e 3 barbas" },
   { width: 1440, plan: "Club On Ouro", price: "109,99", selectedPackage: "4 cortes com hidratação ou pigmentação" },
