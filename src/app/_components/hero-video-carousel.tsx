@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 
 const clips = [
@@ -9,43 +9,20 @@ const clips = [
   { src: "/hero-cuts/platinado.mp4", poster: "/hero-cuts/platinado.webp", label: "Corte platinado" },
 ];
 
-const motionQuery = "(prefers-reduced-motion: reduce)";
-const playbackPreferenceKey = "barber-on:video-autoplay";
 const touchControlDuration = 3_500;
 const controlClass = "inline-flex size-11 shrink-0 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
 
-function subscribeToAutoplay(onChange: () => void) {
-  const preference = window.matchMedia(motionQuery);
-  preference.addEventListener("change", onChange);
-  window.addEventListener("storage", onChange);
-  return () => {
-    preference.removeEventListener("change", onChange);
-    window.removeEventListener("storage", onChange);
-  };
-}
-
-function readAutoplayPreference(): boolean {
-  try {
-    const preference = window.localStorage.getItem(playbackPreferenceKey);
-    if (preference === "on" || preference === "off") return preference === "on";
-  } catch {
-    // Browser storage can be unavailable in private contexts.
-  }
-  return !window.matchMedia(motionQuery).matches;
-}
-
 export function HeroVideoCarousel() {
-  const preferredAutoplay = useSyncExternalStore(subscribeToAutoplay, readAutoplayPreference, () => false);
   const [index, setIndex] = useState(0);
-  const [userPlayback, setUserPlayback] = useState<boolean | null>(null);
+  const [playback, setPlayback] = useState<"playing" | "paused" | "blocked">("playing");
   const [visible, setVisible] = useState(false);
   const [pointerInside, setPointerInside] = useState(false);
   const [touchControlsUntil, setTouchControlsUntil] = useState(0);
   const carousel = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
-  const rotating = userPlayback ?? preferredAutoplay;
+  const rotating = playback === "playing";
   const autoPlay = visible && rotating;
-  const controlsVisible = pointerInside || touchControlsUntil > 0;
+  const controlsVisible = pointerInside || touchControlsUntil > 0 || playback === "blocked";
   const clip = clips[index];
 
   useEffect(() => {
@@ -75,9 +52,15 @@ export function HeroVideoCarousel() {
       media.pause();
       return;
     }
-    void media.play().catch((error: DOMException) => {
-      if (error.name === "NotAllowedError" && video.current === media) setUserPlayback(false);
+
+    let current = true;
+    media.muted = true;
+    void media.play().catch((error: unknown) => {
+      if (current && error instanceof DOMException && error.name === "NotAllowedError") {
+        setPlayback("blocked");
+      }
     });
+    return () => { current = false; };
   }, [index, autoPlay]);
 
   useEffect(() => {
@@ -99,14 +82,14 @@ export function HeroVideoCarousel() {
   }
 
   function togglePlayback() {
-    const next = !rotating;
-    setUserPlayback(next);
-    try {
-      window.localStorage.setItem(playbackPreferenceKey, next ? "on" : "off");
-    } catch {
-      // The current page can still play or pause when storage is unavailable.
+    if (rotating) {
+      setPlayback("paused");
+      return;
     }
-    if (next) void video.current?.play().catch(() => {});
+
+    // Start within the click so a browser that requires a gesture can play.
+    void video.current?.play().catch(() => {});
+    setPlayback("playing");
   }
 
   return (
@@ -132,11 +115,12 @@ export function HeroVideoCarousel() {
         }
       }}
       onFocusCapture={event => {
-        if (event.target.matches(":focus-visible") && !event.currentTarget.contains(event.relatedTarget)) setUserPlayback(false);
+        if (rotating && event.target.matches(":focus-visible") && !event.currentTarget.contains(event.relatedTarget)) {
+          setPlayback("paused");
+        }
       }}
     >
       <video
-        key={clip.src}
         ref={video}
         src={clip.src}
         poster={clip.poster}

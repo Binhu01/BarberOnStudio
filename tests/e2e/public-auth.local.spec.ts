@@ -1,5 +1,17 @@
+import { test as browserTest } from "@playwright/test";
 import { test, expect, q, noPageOverflow } from "../helpers/browser-audit";
 import { addCalendarDays, businessDate } from "../../src/lib/business-date";
+
+const carouselTest = browserTest.extend({
+  page: async ({ page, baseURL }, runWithPage) => {
+    const origin = new URL(baseURL!);
+    browserTest.skip(!["127.0.0.1", "localhost"].includes(origin.hostname), "Requer prévia local.");
+    await page.route("**/*", route => new URL(route.request().url()).origin === origin.origin
+      ? route.continue()
+      : route.abort());
+    await runWithPage(page);
+  },
+});
 
 test.use({ timezoneId: "America/Sao_Paulo" });
 test.describe.configure({ timeout: 120000 });
@@ -51,8 +63,7 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("carrossel: passa pelos três cortes e permite pausar", async ({ page, audit }) => {
-  expect(audit.org).toBeTruthy();
+carouselTest("carrossel: passa pelos três cortes e permite pausar", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const carousel = page.getByRole("region", { name: "Vídeos de cortes" });
@@ -79,8 +90,7 @@ test("carrossel: passa pelos três cortes e permite pausar", async ({ page, audi
   await noPageOverflow(page);
 });
 
-test("carrossel móvel: inicia sem toque quando o vídeo entra na tela", async ({ page, audit }) => {
-  expect(audit.org).toBeTruthy();
+carouselTest("carrossel móvel: inicia sem toque quando o vídeo entra na tela", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
@@ -93,22 +103,25 @@ test("carrossel móvel: inicia sem toque quando o vídeo entra na tela", async (
   await noPageOverflow(page);
 });
 
-test.describe("carrossel em tela sensível ao toque", () => {
-  test.use({ hasTouch: true, isMobile: true });
+carouselTest.describe("carrossel em tela sensível ao toque", () => {
+  carouselTest.use({ hasTouch: true, isMobile: true });
 
-  test("carrossel móvel: revela os controles ao tocar e respeita movimento reduzido", async ({ page, audit }) => {
-    expect(audit.org).toBeTruthy();
+  carouselTest("carrossel móvel: inicia mesmo com pausa antiga e revela os controles ao tocar", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => {
+      if (window.top === window) localStorage.setItem("barber-on:video-autoplay", "off");
+    });
     await page.goto("/");
     const carousel = page.getByRole("region", { name: "Vídeos de cortes" });
     const controls = carousel.getByRole("group", { name: "Controles dos vídeos" });
     const video = carousel.locator("video");
     await expect(controls).toHaveCSS("opacity", "0");
-    await expect.poll(() => video.evaluate(node => node instanceof HTMLVideoElement && node.paused)).toBe(true);
+    await expect.poll(() => video.evaluate(node => node instanceof HTMLVideoElement && node.autoplay && node.muted && !node.paused && node.currentTime > 0)).toBe(true);
 
     await video.tap();
     await expect(controls).toHaveCSS("opacity", "1");
+    await carousel.getByRole("button", { name: "Pausar vídeos" }).tap();
     await carousel.getByRole("button", { name: "Corte platinado" }).tap();
     await expect(video).toHaveAttribute("src", "/hero-cuts/platinado.mp4");
     await expect.poll(() => video.evaluate(node => node instanceof HTMLVideoElement && node.paused)).toBe(true);
@@ -121,10 +134,33 @@ test.describe("carrossel em tela sensível ao toque", () => {
     await expect.poll(() => video.evaluate(node => node instanceof HTMLVideoElement ? node.currentTime : 0)).toBeGreaterThan(0);
     await expect(controls).toHaveCSS("opacity", "0", { timeout: 6_000 });
 
+    await video.tap();
+    await carousel.getByRole("button", { name: "Pausar vídeos" }).tap();
+    await expect.poll(() => video.evaluate(node => node instanceof HTMLVideoElement && node.paused)).toBe(true);
     await page.reload();
     await expect.poll(() => video.evaluate(node => node instanceof HTMLVideoElement && node.autoplay && node.muted && !node.paused && node.currentTime > 0)).toBe(true);
     await noPageOverflow(page);
   });
+});
+
+carouselTest("carrossel: mostra o botão de reprodução se o navegador bloquear o autoplay", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    const nativePlay = HTMLMediaElement.prototype.play;
+    let gesture = false;
+    document.addEventListener("click", () => { gesture = true; }, { capture: true, once: true });
+    HTMLMediaElement.prototype.play = function () {
+      return gesture ? nativePlay.call(this) : Promise.reject(new DOMException("Autoplay blocked", "NotAllowedError"));
+    };
+  });
+
+  await page.goto("/");
+  const carousel = page.getByRole("region", { name: "Vídeos de cortes" });
+  await expect(carousel.getByRole("group", { name: "Controles dos vídeos" })).toHaveCSS("opacity", "1");
+  await carousel.getByRole("button", { name: "Reproduzir vídeos" }).click();
+  await expect.poll(() => carousel.locator("video").evaluate(node =>
+    node instanceof HTMLVideoElement && node.muted && !node.paused && node.currentTime > 0
+  )).toBe(true);
 });
 
 test("login: validação, senha errada, sessão persistente, redirecionamento e saída", async ({ page, audit }) => {
