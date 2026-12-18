@@ -360,9 +360,23 @@ export async function createPublicBookingFromLanding(input: {
   });
   if (error) return { error: publicBookingDatabaseMessage(error) };
   const booking = publicBookingResult.parse(data);
+  // This reservation is already committed. A display-name lookup must not make
+  // the caller think it failed and submit another reservation.
+  let barberName: string | null = null;
+  try {
+    const { data: reservation } = await db.from("public_bookings")
+      .select("barber:memberships!public_bookings_assigned_barber_id_fkey(user_id(full_name))")
+      .eq("organization_id", org.id)
+      .eq("id", booking.booking_id)
+      .maybeSingle();
+    barberName = reservation?.barber?.user_id?.full_name ?? null;
+  } catch {
+    // The booking confirmation remains available without the display name.
+  }
   return {
     bookingId: booking.booking_id,
     serviceName: booking.service_name,
+    barberName,
     price: booking.price,
     scheduledAt: booking.scheduled_at,
     durationMinutes: booking.duration_minutes,

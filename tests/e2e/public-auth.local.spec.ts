@@ -334,6 +334,7 @@ test("agenda pública reserva sem confirmar automaticamente e mantém o horário
 });
 
 test("landing: conclui reserva pelo modal e registra o horário na agenda da barbearia", async ({ page, audit, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
   const org = await audit.query("SELECT id FROM organizations WHERE slug='barber-on-local'");
   expect(org).toMatch(/^[a-f0-9-]{36}$/);
   const name = "Reserva landing QA " + audit.marker;
@@ -367,7 +368,16 @@ test("landing: conclui reserva pelo modal e registra o horário na agenda da bar
     await customer.fill(name);
     await dialog.getByRole("checkbox", { name: /O horário é para outra pessoa/ }).check();
     await submit.click();
-    await expect(page.getByRole("heading", { name: "Agendamento Confirmado!" })).toBeVisible();
+    const confirmation = page.getByRole("dialog", { name: "Agendamento Confirmado!" });
+    await expect(confirmation.getByRole("heading")).toBeInViewport();
+    await expect(confirmation.getByRole("heading")).toBeFocused();
+    for (const detail of [name, "(82) 99999-0264", "Corte masculino", "Profissional", "30 min", "R$ 35,00", "Referência"]) {
+      await expect(confirmation).toContainText(detail);
+    }
+    await expect(confirmation).not.toContainText("Consulte a barbearia");
+    await noPageOverflow(page);
+    await confirmation.getByRole("button", { name: "Concluir", exact: true }).click();
+    await expect(confirmation).toBeHidden();
     expect(await audit.query(`SELECT b.status||':'||e.origin||':'||e.total_price||':'||b.whatsapp_notifications_opt_in||':'||b.customer_phone||':'||(e.customer_id IS NULL) FROM
       (SELECT * FROM public_bookings WHERE ${match}) b
       JOIN calendar_events e ON e.id=b.calendar_event_id AND e.organization_id=b.organization_id`)).toBe("confirmed:landing_page:35.00:false:82999990264:true");

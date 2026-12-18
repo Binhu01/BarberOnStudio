@@ -6028,6 +6028,7 @@ export type Database = { public: {
   Functions: {
     "accept_invitation": { Args: { "p_token": string | null; "p_user_id": string | null }; Returns: string };
     "activate_initial_subscription": { Args: { "p_org_id": string | null; "p_user_id": string | null }; Returns: Json };
+    "add_comanda_catalog_items": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_order_id": string | null; "p_items": Json | null }; Returns: undefined };
     "add_loyalty_points": { Args: { "p_card_id": string | null; "p_points": number | null; "p_transaction_type": string | null; "p_description"?: string | null; "p_reference_id"?: string | null; "p_reference_type"?: string | null }; Returns: undefined };
     "add_payment_to_order": { Args: { "p_order_id": string | null; "p_payment_method": string | null; "p_amount": number | null; "p_change_amount"?: number | null; "p_reference"?: string | null }; Returns: undefined };
     "adjust_inventory": { Args: { "p_org_id": string | null; "p_warehouse_id": string | null; "p_product_id": string | null; "p_variant_id": string | null; "p_delta": number | null; "p_movement_type": string | null; "p_reason": string | null; "p_reference_type": string | null; "p_reference_id": string | null; "p_user_id": string | null }; Returns: undefined };

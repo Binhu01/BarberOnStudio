@@ -1,6 +1,6 @@
 // This page uses dynamic server data
 
-import { getComandaById, getComandaProducts } from "../actions";
+import { getComandaById, getComandaCatalog } from "../actions";
 import { checkPermission } from "@/lib/permissions";
 import { ComandaDetailClient } from "./_components/comanda-detail-client";
 import { notFound } from "next/navigation";
@@ -16,11 +16,13 @@ export default async function ComandaDetailPage({
   const comanda = await getComandaById(id);
 
   if (!comanda) notFound();
-  const [canEdit, canRegisterPayment] = await Promise.all([
+  const [canEdit, canRegisterPayment, canChangeProductPrice] = await Promise.all([
     checkPermission("orders.edit"),
     checkPermission("payments.register_inbound"),
+    checkPermission("products.change_price"),
   ]);
-  const products = canEdit ? await getComandaProducts() : [];
+  const open = comanda.status === "open" || comanda.status === "in_progress";
+  const catalog = canEdit && open ? await getComandaCatalog() : { services: [], products: [] };
 
   return (
     <div className="space-y-6">
@@ -33,7 +35,7 @@ export default async function ComandaDetailPage({
         Voltar para Comandas
       </Link>
 
-      <ComandaDetailClient comanda={comanda} products={products} canEdit={canEdit} canRegisterPayment={canRegisterPayment} />
+      <ComandaDetailClient comanda={comanda} catalog={catalog} canEdit={canEdit} canRegisterPayment={canRegisterPayment} canChangeProductPrice={canChangeProductPrice} />
     </div>
   );
 }

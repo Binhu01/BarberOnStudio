@@ -16,9 +16,10 @@ async function openComanda(page: Page, audit: AuditSession, suffix: string) {
   return id;
 }
 async function addService(page: Page, description: string, price = "35") {
+  await page.getByText("Serviço avulso", { exact: true }).click();
   await page.getByPlaceholder("Nome do serviço...").fill(description);
   await page.getByPlaceholder("Preço", { exact: true }).fill(price);
-  await page.getByRole("button", { name: "Adicionar à Comanda", exact: true }).click();
+  await page.getByRole("button", { name: "Adicionar serviço avulso", exact: true }).click();
   await expect(page.getByText(description, { exact: true })).toBeVisible();
 }
 
@@ -63,27 +64,62 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("produto na comanda realmente referencia catálogo, baixa estoque e cancelamento preserva estoque", async ({ page, audit }, info) => {
+test("serviço e produto na mesma comanda somam o total e apenas o produto baixa estoque", async ({ page, audit }, info) => {
   test.setTimeout(240000);
+  await page.setViewportSize({ width: 390, height: 900 });
   await audit.login();
+  const shortcut = page.getByRole("link", { name: "Baixar atalho do painel" });
+  await expect(shortcut).toHaveAttribute("download", "Barber-On-Painel.url");
+  const shortcutFile = await page.request.get("/Barber-On-Painel.url");
+  expect(shortcutFile.ok()).toBe(true);
+  expect(await shortcutFile.text()).toContain("URL=https://barber-on-studio.vercel.app/dashboard");
   const id = await openComanda(page, audit, "produto");
-  await page.getByRole("button", { name: "Produto", exact: true }).click();
-  // A product entry must reference the catalog, rather than merely change the placeholder.
-  const catalog = page.getByLabel("Produto do catálogo", { exact: true });
-  await expect(catalog).toBeVisible();
-  await catalog.selectOption(audit.product);
-  await page.getByPlaceholder("Qtd", { exact: true }).fill("2");
-  await page.getByRole("button", { name: "Adicionar à Comanda", exact: true }).click();
+  const service = await audit.query(`SELECT name FROM barber_services WHERE id=${q(audit.service)}`);
+  const combinations = ["Corte + Barba", "Corte + Hidratação", "Reflexo + Corte"];
+  const product = "Pomada modeladora";
+  await audit.query(`UPDATE products SET name=${q(product)}, sale_price=35 WHERE id=${q(audit.product)};
+    INSERT INTO products(organization_id,name,sale_price) VALUES
+    (${q(audit.org)},'Spray de Cabelo',60),(${q(audit.org)},'Minoxidil Spray',100);`);
+  await audit.query(`INSERT INTO barber_services(organization_id,name,price,duration_minutes,is_active) VALUES
+    ${combinations.map(name => `(${q(audit.org)},${q(name)},45,40,true)`).join(",")},
+    (${q(audit.org)},'Corte desativado',35,30,false),
+    (${q(audit.org)},'CLUB ON OURO 109,99',0.01,30,true);`);
+  await page.reload();
+  for (const name of [service, ...combinations]) {
+    await expect(page.getByRole("checkbox", { name, exact: true })).toHaveCount(1);
+  }
+  for (const name of ["Corte desativado", "CLUB ON OURO 109,99"]) {
+    await expect(page.getByRole("checkbox", { name, exact: true })).toHaveCount(0);
+  }
+  await page.getByRole("checkbox", { name: service, exact: true }).check();
+  await page.getByRole("button", { name: "Produtos", exact: true }).click();
+  for (const name of [product, "Spray de Cabelo", "Minoxidil Spray"]) {
+    await expect(page.getByRole("checkbox", { name, exact: true })).toBeVisible();
+  }
+  await page.getByRole("checkbox", { name: product, exact: true }).check();
+  await page.getByRole("spinbutton", { name: `Quantidade de ${product}`, exact: true }).fill("2");
+  const price = page.getByRole("spinbutton", { name: `Preço unitário de ${product}`, exact: true });
+  await expect(price).toHaveValue("35");
+  await price.fill("30");
+  await expect(page.getByText("2 itens selecionados", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Serviços", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: service, exact: true })).toBeChecked();
+  await page.getByRole("button", { name: "Produtos", exact: true }).click();
+  await expect(price).toHaveValue("30");
+  await page.getByRole("button", { name: "Adicionar selecionados à comanda", exact: true }).click();
   await expect.poll(() => audit.query(`SELECT count(*) FROM order_items WHERE order_id=${q(id)} AND product_id=${q(audit.product)}`)).toBe("1");
+  expect(await audit.query(`SELECT count(*) FROM order_items WHERE order_id=${q(id)}`)).toBe("2");
+  expect(await audit.query(`SELECT total = (SELECT price FROM barber_services WHERE id=${q(audit.service)}) + 60 FROM orders WHERE id=${q(id)}`)).toBe("t");
+  expect(await audit.query(`SELECT sale_price=35 FROM products WHERE id=${q(audit.product)}`)).toBe("t");
   await field(page, "Forma de Pagamento").selectOption("pix");
   await page.getByRole("button", { name: "Finalizar Comanda", exact: true }).click();
   await expect(page.getByText("Comanda Finalizada", { exact: true })).toBeVisible();
   expect(await audit.query(`SELECT quantity_on_hand FROM inventory_balances WHERE product_id=${q(audit.product)} AND warehouse_id=${q(audit.warehouse)}`)).toBe("48.0000");
   expect(await audit.query(`SELECT count(*) FROM inventory_movements WHERE reference_id=${q(id)} AND movement_type='order_out'`)).toBe("1");
   const cancelled = await openComanda(page, audit, "cancelada");
-  await page.getByRole("button", { name: "Produto", exact: true }).click();
-  await page.getByLabel("Produto do catálogo", { exact: true }).selectOption(audit.product);
-  await page.getByRole("button", { name: "Adicionar à Comanda", exact: true }).click();
+  await page.getByRole("button", { name: "Produtos", exact: true }).click();
+  await page.getByRole("checkbox", { name: product, exact: true }).check();
+  await page.getByRole("button", { name: "Adicionar selecionados à comanda", exact: true }).click();
   await expect.poll(() => audit.query(`SELECT count(*) FROM order_items WHERE order_id=${q(cancelled)}`)).toBe("1");
   const item = await audit.query(`SELECT id FROM order_items WHERE order_id=${q(cancelled)}`);
   // Explicitly prepare an existing stock reservation so cancellation proves release, too.

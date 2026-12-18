@@ -72,6 +72,8 @@ export function LandingBookingWidget({
 }: LandingBookingWidgetProps) {
   const [isOpen, setIsOpen] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
+  const confirmationRef = useRef<HTMLHeadingElement>(null);
+  const bookingInProgress = useRef(false);
   const [step, setStep] = useState<Step>("services");
   const [selectedServices, setSelectedServices] = useState<Service[]>([]);
   const [selectedBarber, setSelectedBarber] = useState<Barber | null>(null);
@@ -88,6 +90,7 @@ export function LandingBookingWidget({
   const [bookingResult, setBookingResult] = useState<{
     bookingId: string;
     serviceName: string;
+    barberName: string | null;
     price: number;
     scheduledAt: string;
     durationMinutes: number;
@@ -193,6 +196,7 @@ export function LandingBookingWidget({
 
   // Open modal with a pre-selected service (and optionally a specific barber)
   const openWithService = (svc: Service, barber?: Barber | null) => {
+    if (bookingInProgress.current) return;
     setSelectedServices([svc]);
     setSelectedBarber(barber ?? null);
     setStep("datetime");
@@ -224,6 +228,7 @@ export function LandingBookingWidget({
 
   // Submit handler
   const handleSubmit = async () => {
+    if (bookingInProgress.current) return;
     if (selectedServices.length === 0 || !selectedDate || !selectedTime || !customerName.trim()) {
       setError("Preencha todos os campos obrigatórios");
       return;
@@ -234,6 +239,7 @@ export function LandingBookingWidget({
       return;
     }
 
+    bookingInProgress.current = true;
     setSubmitting(true);
     setError(null);
 
@@ -254,18 +260,19 @@ export function LandingBookingWidget({
         return;
       }
       setBookingResult(result);
-      setIsOpen(false);
-      // Show success inline in the section
     } catch {
       setError(PUBLIC_BOOKING_ERROR);
     } finally {
+      bookingInProgress.current = false;
       setSubmitting(false);
     }
   };
 
   // Reset and close
   const handleClose = useCallback(() => {
+    if (bookingInProgress.current) return;
     setIsOpen(false);
+    setBookingResult(null);
     setStep("services");
     setSelectedServices([]);
     setSelectedDate("");
@@ -302,6 +309,10 @@ export function LandingBookingWidget({
     };
   }, [isOpen, handleClose]);
 
+  useEffect(() => {
+    if (bookingResult) confirmationRef.current?.focus();
+  }, [bookingResult]);
+
   // Steps config
   const steps = [
     { key: "services", icon: <Briefcase className="size-4" /> },
@@ -311,45 +322,42 @@ export function LandingBookingWidget({
   ];
   const currentStepIndex = steps.findIndex((s) => s.key === step);
 
-  // ===========================================================================
-  // RENDER: SUCCESS STATE (inline, after modal closes)
-  // ===========================================================================
-  if (bookingResult && !isOpen) {
-    const confirmed = bookingResult.status === "confirmed";
-    return (
-      <div className="rounded-2xl border border-bo-blue/30 bg-bo-card p-8 text-center">
+  const confirmationTitle = bookingResult?.status === "confirmed" ? "Agendamento Confirmado!" : "Agendamento Solicitado!";
+  const confirmation = bookingResult && (
+      <div className="p-5 pt-8 text-center sm:p-8">
         <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-bo-blue/20">
           <svg className="h-8 w-8 text-bo-blue-bright" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
           </svg>
         </div>
-        <h3 className="font-display text-2xl font-bold text-bo-white">{confirmed ? "Agendamento Confirmado!" : "Agendamento Solicitado!"}</h3>
-        <p className="mt-2 text-bo-silver">{confirmed ? "Seu horário foi reservado com sucesso." : "Seu horário está reservado. Aguarde a confirmação da barbearia."}</p>
-        <div className="mt-6 rounded-xl border border-bo-border bg-bo-black/50 p-4 text-left space-y-2">
-          <div className="flex justify-between">
-            <span className="text-bo-gray">Serviço</span>
-            <span className="font-medium text-bo-white">{bookingResult.serviceName}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-bo-gray">Data e Hora</span>
-            <span className="font-medium text-bo-white capitalize">
-              {new Date(bookingResult.scheduledAt).toLocaleString("pt-BR", { timeZone, weekday: "short", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
-            </span>
-          </div>
-          <div className="border-t border-bo-border pt-2 flex justify-between">
-            <span className="text-bo-gray">Valor</span>
-            <span className="font-bold text-bo-blue-bright">{formatPrice(bookingResult.price)}</span>
-          </div>
-        </div>
+        <h3 ref={confirmationRef} tabIndex={-1} className="font-display text-2xl font-bold text-bo-white outline-none">{confirmationTitle}</h3>
+        <p className="mt-2 text-bo-silver">{bookingResult.status === "confirmed" ? "Seu horário está reservado." : "Aguarde a confirmação da barbearia."}</p>
+        <dl className="mt-5 space-y-2 rounded-xl border border-bo-border bg-bo-black/50 p-4 text-left text-sm">
+          {[
+            ["Nome informado", customerName.trim()],
+            ["Telefone", customerPhone.trim()],
+            ["Serviço", bookingResult.serviceName],
+            ["Profissional", bookingResult.barberName ?? selectedBarber?.full_name ?? "Consulte a barbearia"],
+            ["Data", new Date(bookingResult.scheduledAt).toLocaleDateString("pt-BR", { timeZone, dateStyle: "full" })],
+            ["Horário", `${formatTime(bookingResult.scheduledAt)} – ${formatTime(new Date(Date.parse(bookingResult.scheduledAt) + bookingResult.durationMinutes * 60_000).toISOString())}`],
+            ["Duração", `${bookingResult.durationMinutes} min`],
+            ["Valor", formatPrice(bookingResult.price)],
+            ["Referência", bookingResult.bookingId.slice(0, 8).toUpperCase()],
+          ].map(([label, value]) => (
+            <div key={label} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
+              <dt className="text-bo-gray">{label}</dt>
+              <dd className="break-words text-right font-medium text-bo-white">{value}</dd>
+            </div>
+          ))}
+        </dl>
         <button
-          onClick={() => { setBookingResult(null); }}
+          onClick={handleClose}
           className="mt-6 rounded-lg border border-bo-border px-6 py-2.5 text-sm font-medium text-bo-silver transition-colors hover:border-bo-blue hover:text-bo-white"
         >
-          Novo Agendamento
+          Concluir
         </button>
       </div>
-    );
-  }
+  );
 
   // ===========================================================================
   // RENDER: SERVICE CARDS (clickable to open modal) + MODAL
@@ -410,16 +418,18 @@ export function LandingBookingWidget({
           <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={handleClose} />
 
           {/* Modal container */}
-          <div ref={modalRef} role="dialog" aria-modal="true" aria-label="Agendar horário" className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-[#3E4042] bg-[#242526] shadow-2xl">
+          <div ref={modalRef} role="dialog" aria-modal="true" aria-label={bookingResult ? confirmationTitle : "Agendar horário"} className={`relative w-full max-w-lg rounded-2xl border border-[#3E4042] bg-[#242526] shadow-2xl ${bookingResult ? "max-h-[calc(100dvh-2rem)] overflow-y-auto" : "overflow-hidden"}`}>
             {/* Close button */}
             <button
               onClick={handleClose}
+              disabled={submitting}
               aria-label="Fechar agendamento"
               className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-[#3A3B3C] text-[#B0B3B8] transition-colors hover:bg-[#4A4B4C] hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
 
+            {confirmation ?? <>
             {/* Header summary bar */}
             <div className="border-b border-[#3E4042] bg-[#242526] px-5 py-4">
               <div className="flex items-center gap-2">
@@ -804,7 +814,7 @@ export function LandingBookingWidget({
                   </div>
 
                   <div className="flex gap-3 pt-2">
-                    <button onClick={() => setStep("summary")} className="flex-1 rounded-lg bg-[#4B5563] py-3 text-sm font-bold text-white transition-all hover:bg-[#5B6573]">
+                    <button disabled={submitting} onClick={() => setStep("summary")} className="flex-1 rounded-lg bg-[#4B5563] py-3 text-sm font-bold text-white transition-all hover:bg-[#5B6573]">
                       Voltar
                     </button>
                     <button
@@ -825,6 +835,7 @@ export function LandingBookingWidget({
                 </div>
               )}
             </div>
+            </>}
           </div>
         </div>
       )}

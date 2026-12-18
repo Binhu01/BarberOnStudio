@@ -1,4 +1,5 @@
 "use server";
+import type { z } from "zod";
 import { queryAll } from "@/lib/query-all";
 import { tenantRpc } from "@/lib/tenant-rpc";
 
@@ -7,9 +8,11 @@ import { requirePermission as requireActionPermission } from "@/lib/permissions"
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
 import { getUserIdFromHeader } from "@/lib/auth-user";
+import { isClubPlanService } from "@/lib/club-on";
 import {
   createComandaSchema,
   addComandaItemSchema,
+  addComandaCatalogItemsSchema,
   updateComandaItemSchema,
   completeComandaSchema,
 } from "./schemas";
@@ -213,20 +216,36 @@ export async function createComanda(input: CreateComandaInput): Promise<string> 
 // -----------------------------------------------------------------------------
 // ADD ITEM — Adicionar serviço ou produto à comanda
 // -----------------------------------------------------------------------------
-export async function getComandaProducts() {
+export async function getComandaCatalog() {
   await requireActionPermission("orders.edit");
   const org = await getOrg();
   if (!org) throw new Error("Organização não encontrada");
-  const { data, error } = await queryAll(requireAdminClient()
-    .from("products")
-    .select("id,name,sale_price")
-    .eq("organization_id", org.id)
-    .eq("is_active", true)
-    .eq("product_type", "physical")
-    .order("name")
-    .order("id"));
+  const db = requireAdminClient();
+  const [products, services] = await Promise.all([
+    queryAll(db.from("products").select("id,name,sale_price")
+      .eq("organization_id", org.id).eq("is_active", true).eq("product_type", "physical").order("name").order("id")),
+    queryAll(db.from("barber_services").select("id,name,price,duration_minutes")
+      .eq("organization_id", org.id).eq("is_active", true).order("name").order("id")),
+  ]);
+  return {
+    products: products.data.map(({ id, name, sale_price }) => ({ id, name, price: Number(sale_price) })),
+    services: services.data.filter(service => !isClubPlanService(service.name))
+      .map(({ id, name, price, duration_minutes }) => ({ id, name, price: Number(price), duration: duration_minutes })),
+  };
+}
+
+export async function addComandaCatalogItems(input: z.infer<typeof addComandaCatalogItemsSchema>): Promise<void> {
+  await requireActionPermission("orders.edit");
+  const parsed = addComandaCatalogItemsSchema.parse(input);
+  const [organization, userId] = await Promise.all([getOrg(), getUserIdFromHeader()]);
+  if (!organization) throw new Error("Organização não encontrada");
+  const { error } = await tenantRpc("add_comanda_catalog_items", {
+    p_org_id: organization.id,
+    p_user_id: userId,
+    p_order_id: parsed.orderId,
+    p_items: parsed.items,
+  });
   if (error) throw error;
-  return (data ?? []).map(product => ({ id: product.id, name: product.name, price: Number(product.sale_price) }));
 }
 
 export async function addComandaItem(input: AddComandaItemInput): Promise<void> {

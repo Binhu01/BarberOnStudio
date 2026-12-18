@@ -3,7 +3,8 @@ import { getErrorMessage } from "@/lib/error-message";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { addComandaItem, removeComandaItem, completeComanda, cancelComanda } from "../../actions";
+import { addComandaCatalogItems, addComandaItem, removeComandaItem, completeComanda, cancelComanda } from "../../actions";
+import { ComandaCatalogPicker, type Catalog, type CatalogSelection } from "./comanda-catalog-picker";
 import type { Comanda } from "@/types/comanda";
 import {
   Plus,
@@ -11,7 +12,6 @@ import {
   CheckCircle2,
   XCircle,
   Scissors,
-  Package,
   User,
   Clock,
   CreditCard,
@@ -19,9 +19,10 @@ import {
 
 interface ComandaDetailClientProps {
   comanda: Comanda;
-  products: { id: string; name: string; price: number }[];
+  catalog: Catalog;
   canEdit: boolean;
   canRegisterPayment: boolean;
+  canChangeProductPrice: boolean;
 }
 
 const PAYMENT_METHODS = [
@@ -32,7 +33,7 @@ const PAYMENT_METHODS = [
   { value: "other", label: "Outro" },
 ];
 
-export function ComandaDetailClient({ comanda, products, canEdit, canRegisterPayment }: ComandaDetailClientProps) {
+export function ComandaDetailClient({ comanda, catalog, canEdit, canRegisterPayment, canChangeProductPrice }: ComandaDetailClientProps) {
   const router = useRouter();
   const [isAddingItem, setIsAddingItem] = useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
@@ -43,8 +44,6 @@ export function ComandaDetailClient({ comanda, products, canEdit, canRegisterPay
   const [itemDesc, setItemDesc] = useState("");
   const [itemPrice, setItemPrice] = useState("");
   const [itemQty, setItemQty] = useState("1");
-  const [itemType, setItemType] = useState<"service" | "product">("service");
-  const [productId, setProductId] = useState("");
 
   // Complete form state
   const [paymentMethod, setPaymentMethod] = useState("pix");
@@ -78,16 +77,10 @@ export function ComandaDetailClient({ comanda, products, canEdit, canRegisterPay
       setError("Quantidade deve ser um número inteiro entre 1 e 1000");
       return;
     }
-    if (itemType === "product" && !productId) {
-      setError("Selecione um produto do catálogo");
-      return;
-    }
-
     setIsAddingItem(true);
     try {
       await addComandaItem({
         order_id: comanda.id,
-        product_id: itemType === "product" ? productId : null,
         description: itemDesc.trim(),
         unit_price: price,
         quantity: qty,
@@ -95,11 +88,28 @@ export function ComandaDetailClient({ comanda, products, canEdit, canRegisterPay
       setItemDesc("");
       setItemPrice("");
       setItemQty("1");
-      setProductId("");
       setSuccess("Item adicionado!");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? getErrorMessage(err) : "Erro ao adicionar item");
+    } finally {
+      setIsAddingItem(false);
+    }
+  }
+
+  async function handleAddSelected(items: CatalogSelection[]) {
+    if (isAddingItem) return false;
+    setIsAddingItem(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await addComandaCatalogItems({ orderId: comanda.id, items });
+      setSuccess(items.length === 1 ? "Item adicionado!" : "Itens adicionados!");
+      router.refresh();
+      return true;
+    } catch (err) {
+      setError(getErrorMessage(err));
+      return false;
     } finally {
       setIsAddingItem(false);
     }
@@ -197,7 +207,7 @@ export function ComandaDetailClient({ comanda, products, canEdit, canRegisterPay
             </div>
           </div>
 
-          {isOpen && (
+          {isOpen && canEdit && (
             <button
               onClick={handleCancel}
               className="inline-flex items-center gap-2 rounded-lg border border-barber-error/30 px-4 py-2 text-sm font-medium text-barber-error transition-colors hover:bg-barber-error/10"
@@ -211,106 +221,46 @@ export function ComandaDetailClient({ comanda, products, canEdit, canRegisterPay
 
       {/* Messages */}
       {error && (
-        <div className="rounded-lg border border-barber-error/30 bg-barber-error/10 px-4 py-3 text-sm text-barber-error">
+        <div role="alert" className="rounded-lg border border-barber-error/30 bg-barber-error/10 px-4 py-3 text-sm text-barber-error">
           {error}
         </div>
       )}
       {success && (
-        <div className="rounded-lg border border-barber-success/30 bg-barber-success/10 px-4 py-3 text-sm text-barber-success">
+        <div role="status" className="rounded-lg border border-barber-success/30 bg-barber-success/10 px-4 py-3 text-sm text-barber-success">
           {success}
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">
         {/* Left: Items */}
         <div className="space-y-4">
-          {/* Add Item Form (only when open) */}
-          {isOpen && (
+          {isOpen && canEdit && (
             <div className="rounded-xl border border-barber-border bg-barber-graphite p-5">
               <h2 className="mb-4 flex items-center gap-2 font-display text-lg font-bold text-barber-white">
                 <Plus className="h-5 w-5 text-barber-gold" />
-                Adicionar Item
+                Adicionar itens
               </h2>
-
-              <form onSubmit={handleAddItem} className="space-y-3">
-                {/* Type Toggle */}
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => { setItemType("service"); setItemDesc(""); setItemPrice(""); setProductId(""); }}
-                    className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-                      itemType === "service"
-                        ? "bg-barber-gold/10 text-barber-gold"
-                        : "text-barber-muted hover:text-barber-white"
-                    }`}
-                  >
-                    <Scissors className="h-3.5 w-3.5" />
-                    Serviço
+              <ComandaCatalogPicker catalog={catalog} busy={isAddingItem} onAdd={handleAddSelected} canChangeProductPrice={canChangeProductPrice} />
+              <details className="mt-4 border-t border-barber-border pt-3">
+                <summary className="cursor-pointer text-sm font-medium text-barber-muted hover:text-barber-white">Serviço avulso</summary>
+                <form onSubmit={handleAddItem} className="mt-3 space-y-3">
+                  <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_100px_80px]">
+                    <input type="text" aria-label="Nome do serviço avulso" placeholder="Nome do serviço..." value={itemDesc}
+                      onChange={event => setItemDesc(event.target.value)} required maxLength={200}
+                      className="min-w-0 rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white" />
+                    <input type="number" aria-label="Preço do serviço avulso" placeholder="Preço" step="0.01" min="0" value={itemPrice}
+                      onChange={event => setItemPrice(event.target.value)} required
+                      className="min-w-0 rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white" />
+                    <input type="number" aria-label="Quantidade do serviço avulso" placeholder="Qtd" min={1} max={1000} value={itemQty}
+                      onChange={event => setItemQty(event.target.value)} required
+                      className="min-w-0 rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white" />
+                  </div>
+                  <button type="submit" disabled={isAddingItem}
+                    className="w-full rounded-lg border border-barber-gold/40 px-4 py-2 text-sm font-semibold text-barber-gold hover:bg-barber-gold/10 disabled:opacity-50">
+                    Adicionar serviço avulso
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => { setItemType("product"); setItemDesc(""); setItemPrice(""); setProductId(""); }}
-                    className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-                      itemType === "product"
-                        ? "bg-barber-copper/10 text-barber-copper"
-                        : "text-barber-muted hover:text-barber-white"
-                    }`}
-                  >
-                    <Package className="h-3.5 w-3.5" />
-                    Produto
-                  </button>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-[1fr_100px_80px]">
-                  {itemType === "product" ? <div>
-                    <label htmlFor="comanda-product" className="mb-1 block text-xs text-barber-muted">Produto do catálogo</label>
-                    <select id="comanda-product" value={productId} required
-                      onChange={event => {
-                        const product = products.find(item => item.id === event.target.value);
-                        setProductId(product?.id ?? "");
-                        setItemDesc(product?.name ?? "");
-                        setItemPrice(product ? String(product.price) : "");
-                      }}
-                      className="w-full rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white">
-                      <option value="">Selecione um produto...</option>
-                      {products.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}
-                    </select>
-                  </div> : <input
-                    type="text"
-                    placeholder={
-                      itemType === "service" ? "Nome do serviço..." : "Nome do produto..."
-                    }
-                    value={itemDesc}
-                    onChange={(e) => setItemDesc(e.target.value)}
-                    className="rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white placeholder:text-barber-muted/50 focus:border-barber-gold focus:outline-none"
-                  />}
-                  <input
-                    type="number"
-                    placeholder="Preço"
-                    step="0.01"
-                    min="0"
-                    value={itemPrice}
-                    onChange={(e) => setItemPrice(e.target.value)}
-                    className="rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white placeholder:text-barber-muted/50 focus:border-barber-gold focus:outline-none"
-                  />
-                  <input
-                    type="number"
-                    placeholder="Qtd"
-                    min="1"
-                    value={itemQty}
-                    onChange={(e) => setItemQty(e.target.value)}
-                    className="rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-white placeholder:text-barber-muted/50 focus:border-barber-gold focus:outline-none"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isAddingItem}
-                  className="w-full rounded-lg bg-barber-gold px-4 py-2 text-sm font-semibold text-barber-dark transition-colors hover:bg-barber-copper disabled:opacity-50"
-                >
-                  {isAddingItem ? "Adicionando..." : "Adicionar à Comanda"}
-                </button>
-              </form>
+                </form>
+              </details>
             </div>
           )}
 
@@ -341,7 +291,7 @@ export function ComandaDetailClient({ comanda, products, canEdit, canRegisterPay
                     <p className="text-sm font-bold text-barber-white">
                       {formatCurrency(item.total)}
                     </p>
-                    {isOpen && (
+                    {isOpen && canEdit && (
                       <button
                         onClick={() => handleRemoveItem(item.id)}
                         aria-label={`Remover ${item.description}`}

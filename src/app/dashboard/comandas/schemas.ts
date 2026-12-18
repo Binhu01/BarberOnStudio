@@ -23,6 +23,18 @@ export const addComandaItemSchema = z.object({
 }).refine(item => item.discount <= saleLineGrossCents(item.quantity, item.unit_price) / 100, { path: ["discount"], message: "Desconto não pode exceder o valor do item" })
   .refine(item => saleLineGrossCents(item.quantity, item.unit_price) / 100 <= MAX_SALE_AMOUNT, { path: ["unit_price"], message: "O valor do item excede o limite permitido" });
 
+export const addComandaCatalogItemsSchema = z.object({
+  orderId: z.uuid(),
+  items: z.array(z.object({
+    id: z.uuid(),
+    type: z.enum(["service", "product"]),
+    quantity: z.number().int().min(1).max(MAX_SALE_QUANTITY),
+    unit_price: saleMoneySchema.optional(),
+  }).refine(item => item.type === "product" || item.unit_price === undefined, {
+    path: ["unit_price"], message: "O ajuste de preço da seleção vale apenas para produtos.",
+  })).min(1).max(MAX_SALE_ITEMS),
+});
+
 export const updateComandaItemSchema = z.object({
   quantity: z.number().int().positive().max(MAX_SALE_QUANTITY).optional(),
   unit_price: saleMoneySchema.optional(),

@@ -81,6 +81,23 @@ describe("Sale integrity at application and database boundaries", () => {
     await expect(db.query("SELECT complete_comanda($1,$2,$3,0,$4,NULL)", [org, employee, order, [{ payment_method: "pix", amount: 35 }]])).rejects.toThrow("payments.register_inbound");
     expect(await scalar("SELECT count(*) FROM order_payments WHERE order_id=$1", [order])).toBe(0);
   });
+  it("adds mixed catalog selections, checks product price overrides and rolls back on invalid items", async () => {
+    const service = await scalar("INSERT INTO barber_services(organization_id,name,price,duration_minutes) VALUES($1,'Corte do catálogo',45,30) RETURNING id", [org]);
+    const order = await scalar("INSERT INTO orders(organization_id,document_number,status,created_by) VALUES($1,'mixed-comanda','open',$2) RETURNING id", [org, owner]);
+    const selection = { type: "service", id: service, quantity: 1, unit_price: 1 };
+    const add = (items: unknown[]) => db.query("SELECT add_comanda_catalog_items($1,$2,$3,$4)", [org, owner, order, items]);
+    await expect(add([selection, { type: "product", id: owner, quantity: 1 }])).rejects.toThrow("não está mais disponível");
+    expect(await scalar("SELECT count(*) FROM order_items WHERE order_id=$1", [order])).toBe(0);
+    expect(await scalar("SELECT status FROM orders WHERE id=$1", [order])).toBe("open");
+    const negotiated = { type: "product", id: product, quantity: 2, unit_price: 30 };
+    await expect(db.query("SELECT add_comanda_catalog_items($1,$2,$3,$4)", [org, employee, order, [selection, negotiated]])).rejects.toThrow("products.change_price");
+    expect(await scalar("SELECT count(*) FROM order_items WHERE order_id=$1", [order])).toBe(0);
+    await add([selection, negotiated]);
+    expect(Number(await scalar("SELECT total FROM orders WHERE id=$1", [order]))).toBe(105);
+    expect(Number(await scalar("SELECT sale_price FROM products WHERE id=$1", [product]))).toBe(35);
+    expect(await scalar("SELECT count(*) FROM order_items WHERE order_id=$1 AND product_id=$2", [order, product])).toBe(1);
+    expect(await scalar("SELECT has_function_privilege('authenticated','add_comanda_catalog_items(uuid,uuid,uuid,jsonb)','EXECUTE')")).toBe(false);
+  });
   it("converts a quote once in the same transaction as its order and items", async () => {
     const quote = await scalar("SELECT save_sales_document($1,$2,'quote',NULL,$3)", [org, owner, { customer_id: customer, valid_until: "2030-01-01", items: [line] }]);
     const order = await scalar("SELECT convert_quote_to_order_atomic($1,$2,$3)", [org, owner, quote]);
