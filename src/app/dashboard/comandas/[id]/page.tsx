@@ -9,10 +9,12 @@ import Link from "next/link";
 
 export default async function ComandaDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ periodo?: string }>;
 }) {
-  const { id } = await params;
+  const [{ id }, { periodo }] = await Promise.all([params, searchParams]);
   const comanda = await getComandaById(id);
 
   if (!comanda) notFound();
@@ -28,7 +30,7 @@ export default async function ComandaDetailPage({
     <div className="space-y-6">
       {/* Back link */}
       <Link
-        href="/dashboard/comandas"
+        href={periodo === "historico" ? "/dashboard/comandas?periodo=historico" : "/dashboard/comandas"}
         className="inline-flex items-center gap-1.5 text-sm font-medium text-barber-muted transition-colors hover:text-barber-gold"
       >
         <ArrowLeft className="h-4 w-4" />

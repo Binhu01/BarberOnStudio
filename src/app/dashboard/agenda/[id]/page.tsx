@@ -24,6 +24,7 @@ import {
   Timer,
   CalendarCheck,
   CalendarDays,
+  Receipt,
 } from "lucide-react";
 import {
   getAppointmentById,
@@ -142,6 +143,11 @@ export default async function AppointmentDetailPage(props: { params: Promise<{ i
     appointment.status,
   );
   const canRevokeWhatsapp = appointment.publicWhatsappOptIn && await checkPermission("appointments.manage");
+  const canOpenComanda = appointment.customer_id &&
+    ["confirmed", "arrived", "in_progress", "completed"].includes(appointment.status) &&
+    (await Promise.all([
+      checkPermission("orders.create"), checkPermission("orders.view"), checkPermission("customers.view"),
+    ])).every(Boolean);
 
   return (
     <div className="space-y-6">
@@ -203,6 +209,15 @@ export default async function AppointmentDetailPage(props: { params: Promise<{ i
               )}
             </div>
           </div>
+          {canOpenComanda && (
+            <Link
+              href={`/dashboard/comandas?agendamento=${id}`}
+              className="inline-flex items-center gap-2 rounded-lg border border-barber-gold/30 px-3 py-2 text-sm font-medium text-barber-gold hover:bg-barber-gold/10"
+            >
+              <Receipt className="size-4" aria-hidden />
+              Comanda do agendamento
+            </Link>
+          )}
         </div>
 
         {/* Description / Notes */}

@@ -140,7 +140,7 @@ export async function changeAppointmentStatus(
   const db = requireAdminClient();
   const { data: event, error: lookupError } = await db
     .from("calendar_events")
-    .select("id")
+    .select("id,customer_id,status")
     .eq("id", parsed.event_id)
     .eq("organization_id", org.id)
     .single();
@@ -152,6 +152,9 @@ export async function changeAppointmentStatus(
     p_changed_by: await getUserIdFromHeader(),
   });
   if (error) throw error;
+  if (event.customer_id && (parsed.new_status === "completed" || event.status === "completed")) {
+    revalidatePath(`/dashboard/clientes/${event.customer_id}`);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -259,7 +262,7 @@ function appointmentQuery(db: ReturnType<typeof requireAdminClient>, orgId: stri
     .from("calendar_events")
     .select(
       `
-    id,title,description,start_at,end_at,status,origin,total_price,notes,confirmed_at,cancelled_at,cancellation_reason,completed_at,
+    id,title,description,start_at,end_at,status,origin,total_price,notes,confirmed_at,cancelled_at,cancellation_reason,completed_at,customer_id,
     barber:memberships!calendar_events_assigned_barber_id_fkey(profiles:user_id(full_name,avatar_url)),
     service:barber_services!calendar_events_barber_service_id_fkey(name,duration_minutes),
     customer:customers!calendar_events_customer_id_fkey(name,full_name,phone,email),
@@ -301,6 +304,7 @@ function toAppointment(
     barber_avatar: barber?.avatar_url ?? null,
     service_name: service?.name ?? null,
     service_duration: service?.duration_minutes ?? null,
+    customer_id: customer ? row.customer_id : null,
     customer_name: customer ? (customer.name ?? customer.full_name) : (publicBooking?.customer_name ?? null),
     customer_phone: customer ? customer.phone : (publicBooking?.customer_phone ?? null),
     customer_email: customer ? customer.email : (publicBooking?.customer_email ?? null),

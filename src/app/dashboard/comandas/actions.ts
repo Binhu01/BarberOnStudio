@@ -1,9 +1,10 @@
 "use server";
+import { revalidatePath } from "next/cache";
 import type { z } from "zod";
 import { queryAll } from "@/lib/query-all";
 import { tenantRpc } from "@/lib/tenant-rpc";
 
-import { requirePermission as requireActionPermission } from "@/lib/permissions";
+import { requireOrganizationPermission, requirePermission as requireActionPermission } from "@/lib/permissions";
 
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import { getOrgFromHeader } from "@/lib/organizations";
@@ -32,6 +33,17 @@ async function getOrg() {
   return result.org;
 }
 
+// A completed comanda belongs to the closing day, even when it opened earlier.
+function comandaPeriod(start: string | undefined, end: string) {
+  const lower = start ? new Date(start).toISOString() : null;
+  const upper = new Date(end).toISOString();
+  const range = (field: string) => [
+    ...(lower ? [`${field}.gte.${lower}`] : []),
+    `${field}.lt.${upper}`,
+  ].join(",");
+  return `and(status.eq.completed,${range("completed_at")}),and(or(status.neq.completed,completed_at.is.null),${range("issued_at")})`;
+}
+
 // -----------------------------------------------------------------------------
 // GET — Listar comandas
 // -----------------------------------------------------------------------------
@@ -40,6 +52,7 @@ export async function getComandas(filters?: {
   barber_id?: string;
   date_from?: string;
   date_to?: string;
+  period?: { start?: string; end: string };
 }): Promise<Comanda[]> {
   await requireActionPermission("orders.view");
   const supabase = createAdminClient();
@@ -57,6 +70,7 @@ export async function getComandas(filters?: {
     `,
     )
     .eq("organization_id", org.id)
+    .like("document_number", "COM-%")
     .order("issued_at", { ascending: false });
 
   if (filters?.status && filters.status !== "all") {
@@ -70,6 +84,9 @@ export async function getComandas(filters?: {
   }
   if (filters?.date_to) {
     query = query.lte("issued_at", filters.date_to);
+  }
+  if (filters?.period) {
+    query = query.or(comandaPeriod(filters.period.start, filters.period.end));
   }
 
   const { data, error } = await queryAll(query.order("id"));
@@ -143,6 +160,18 @@ export async function getComandaProfessionals() {
   }));
 }
 
+export async function getComandaAppointment(id: string) {
+  const org = await requireOrganizationPermission("appointments.view");
+  const { data, error } = await requireAdminClient().from("calendar_events")
+    .select("id,customer_id,assigned_barber_id,title")
+    .eq("id", id)
+    .eq("organization_id", org.id)
+    .in("status", ["confirmed", "arrived", "in_progress", "completed"])
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
 export async function createComanda(input: CreateComandaInput): Promise<string> {
   await requireActionPermission("orders.create");
   const parsed = createComandaSchema.parse(input);
@@ -151,6 +180,38 @@ export async function createComanda(input: CreateComandaInput): Promise<string> 
   const org = await getOrg();
   if (!org) throw new Error("Organização ou configuração indisponível");
   const userId = await getUserIdFromHeader();
+
+  if (parsed.appointment_id) {
+    await requireActionPermission("orders.view");
+    const appointment = await getComandaAppointment(parsed.appointment_id);
+    if (!appointment || !appointment.customer_id || appointment.customer_id !== parsed.customer_id) {
+      throw new Error("O cliente precisa corresponder ao agendamento vinculado.");
+    }
+  }
+
+  if (parsed.customer_id) {
+    await requireOrganizationPermission("customers.view");
+    const { data: customer, error } = await supabase.from("customers").select("id")
+      .eq("organization_id", org.id)
+      .eq("id", parsed.customer_id)
+      .is("archived_at", null)
+      .maybeSingle();
+    if (error || !customer) throw new Error("Cliente indisponível para esta barbearia.");
+  }
+
+  if (parsed.appointment_id) {
+    const { data: existing, error } = await supabase.from("orders").select("id")
+      .eq("organization_id", org.id)
+      .eq("customer_id", parsed.customer_id!)
+      .like("document_number", "COM-%")
+      .in("status", ["open", "in_progress", "completed"])
+      .or(`appointment_id.eq.${parsed.appointment_id},linked_appointment_id.eq.${parsed.appointment_id}`)
+      .order("created_at")
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    if (existing) return existing.id;
+  }
 
   if (parsed.assigned_barber_id) {
     const { data: professional, error } = await adminSupabase
@@ -334,7 +395,7 @@ export async function completeComanda(input: CompleteComandaInput): Promise<void
   const parsed = completeComandaSchema.parse(input);
   const { data: order, error: lookupError } = await db
     .from("orders")
-    .select("subtotal,tax")
+    .select("subtotal,tax,customer_id")
     .eq("id", parsed.order_id)
     .eq("organization_id", org.id)
     .single();
@@ -354,6 +415,8 @@ export async function completeComanda(input: CompleteComandaInput): Promise<void
     p_notes: parsed.notes ?? null,
   });
   if (error) throw error;
+  revalidatePath("/dashboard/comandas");
+  if (order.customer_id) revalidatePath(`/dashboard/clientes/${order.customer_id}`);
 }
 
 // -----------------------------------------------------------------------------
@@ -375,28 +438,37 @@ export async function cancelComanda(orderId: string): Promise<void> {
 // -----------------------------------------------------------------------------
 // STATS — Estatísticas de comandas
 // -----------------------------------------------------------------------------
-export async function getComandaStats(): Promise<ComandaStats> {
+export async function getComandaStats(start: string, end: string): Promise<ComandaStats> {
   await requireActionPermission("orders.view");
   const supabase = createAdminClient();
   if (!supabase) throw new Error("Configuração indisponível");
   const org = await getOrg();
   if (!org) throw new Error("Organização ou configuração indisponível");
 
-  const today = new Date().toISOString().slice(0, 10);
-
-  const [openResult, completedTodayResult] = await Promise.all([
+  const [openResult, todayResult, completedTodayResult] = await Promise.all([
     supabase
       .from("orders")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", org.id)
+      .like("document_number", "COM-%")
       .in("status", ["open", "in_progress"]),
     supabase
       .from("orders")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", org.id)
+      .like("document_number", "COM-%")
+      .or(comandaPeriod(start, end)),
+    queryAll(supabase
+      .from("orders")
       .select("total")
       .eq("organization_id", org.id)
+      .like("document_number", "COM-%")
       .eq("status", "completed")
-      .gte("completed_at", `${today}T00:00:00`),
+      .or(comandaPeriod(start, end))
+      .order("id")),
   ]);
+  const error = openResult.error ?? todayResult.error ?? completedTodayResult.error;
+  if (error) throw error;
 
   const totalOpen = openResult.count ?? 0;
   const completedToday = completedTodayResult.data ?? [];
@@ -405,6 +477,7 @@ export async function getComandaStats(): Promise<ComandaStats> {
 
   return {
     total_open: totalOpen,
+    total_today: todayResult.count ?? 0,
     total_completed_today: completedToday.length,
     revenue_today: revenueToday,
     avg_ticket: avgTicket,

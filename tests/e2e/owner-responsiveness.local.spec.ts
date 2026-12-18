@@ -89,7 +89,7 @@ for (const viewport of viewports) {
         await page.goto("/dashboard/comandas");
         const notes = `Comanda em tela pequena ${audit.marker}`;
         await page.getByLabel("Profissional", { exact: true }).selectOption(audit.barber);
-        await page.getByPlaceholder("Nome do cliente, preferências...").fill(notes);
+        await page.getByLabel("Observações", { exact: true }).fill(notes);
         await page.getByRole("button", { name: "Abrir Comanda", exact: true }).tap();
         await expect.poll(() => audit.query(`SELECT id FROM orders WHERE organization_id=${q(audit.org)} AND notes=${q(notes)}`)).toMatch(/^[a-f0-9-]{36}$/);
         await expect(page.getByRole("main").getByRole("link", { name: /Aberta.*Barbeiro/ })).toBeVisible();

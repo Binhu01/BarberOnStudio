@@ -221,6 +221,7 @@ export interface DailyCashSummary {
 
 export interface ComandaStats {
   total_open: number;
+  total_today: number;
   total_completed_today: number;
   revenue_today: number;
   avg_ticket: number;

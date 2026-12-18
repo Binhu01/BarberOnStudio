@@ -7,7 +7,7 @@ async function openComanda(page: Page, audit: AuditSession, suffix: string) {
   const notes = `Comanda ${suffix} ${audit.marker}`;
   await page.goto("/dashboard/comandas");
   await page.getByLabel("Profissional", { exact: true }).selectOption(audit.barber);
-  await page.getByPlaceholder("Nome do cliente, preferências...").fill(notes);
+  await page.getByLabel("Observações", { exact: true }).fill(notes);
   await page.getByRole("button", { name: "Abrir Comanda", exact: true }).click();
   await expect.poll(() => audit.query(`SELECT count(*) FROM orders WHERE organization_id=${q(audit.org)} AND notes=${q(notes)}`)).toBe("1");
   const id = await audit.query(`SELECT id FROM orders WHERE organization_id=${q(audit.org)} AND notes=${q(notes)}`);
@@ -101,6 +101,99 @@ test("oferece a instalação do painel direto no navegador e mantém o atalho ba
   await installButton.click();
   await expect(page.locator("html")).toHaveAttribute("data-install-prompted", "true");
   await expect(installButton).toBeHidden();
+});
+
+test("separa a comanda do dia e as anteriores pelo horário da barbearia", async ({ page, audit }) => {
+  const dayStart = "(date_trunc('day',now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo')";
+  const issue = (ref: string, time: string, closed: string) => audit.query(
+    `INSERT INTO orders(organization_id,created_by,document_number,issued_at,status,completed_at)
+     VALUES (${q(audit.org)},${q(audit.owner)},${q(`COM-${ref}-${audit.marker}`)},${time},
+       ${q(closed === "NULL" ? "open" : "completed")},${closed}) RETURNING id`,
+  );
+  const previous = await issue("ontem", `${dayStart} - interval '1 second'`, "NULL");
+  const today = await issue("hoje", dayStart, "NULL");
+  const closedToday = await issue("fechou-hoje", `${dayStart} - interval '1 day'`, dayStart);
+  const ticket = (id: string) => page.locator(`a[href^='/dashboard/comandas/${id}']`);
+  await audit.login();
+  await page.goto("/dashboard/comandas");
+  await expect(page.getByRole("link", { name: "Comandas do dia (2)", exact: true })).toBeVisible();
+  await expect(ticket(today)).toBeVisible();
+  await expect(ticket(closedToday)).toBeVisible();
+  await expect(ticket(previous)).toHaveCount(0);
+  await page.getByRole("link", { name: "Dias anteriores", exact: true }).click();
+  await expect(ticket(previous)).toBeVisible();
+  await expect(ticket(today)).toHaveCount(0);
+  await expect(ticket(closedToday)).toHaveCount(0);
+  await ticket(previous).click();
+  await page.getByRole("link", { name: "Voltar para Comandas" }).click();
+  await expect(page).toHaveURL(/periodo=historico/);
+  await page.getByRole("link", { name: "Comandas do dia (2)", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Comandas do dia (2)", exact: true })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: "Finalizadas", exact: true }).click();
+  await expect(ticket(closedToday)).toBeVisible();
+  await expect(ticket(today)).toHaveCount(0);
+});
+
+test("busca o cliente, registra os serviços e mostra o histórico sem duplicar o agendamento", async ({ page, audit }) => {
+  test.setTimeout(120000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const name = await audit.query(`SELECT name FROM customers WHERE id=${q(audit.customer)}`);
+  const service = await audit.query(`SELECT name FROM barber_services WHERE id=${q(audit.service)}`);
+  const plan = await audit.query(`
+    INSERT INTO subscription_plans(organization_id,name,slug,price,max_services_per_month)
+    VALUES (${q(audit.org)},'Club On Prata','prata-qa',89.99,6) RETURNING id`);
+  await audit.query(`
+    INSERT INTO client_subscriptions(organization_id,customer_profile_id,subscription_plan_id,current_period_start,current_period_end)
+    VALUES (${q(audit.org)},${q(audit.customer)},${q(plan)},current_date-15,current_date+15)`);
+  const appointment = await audit.query(`
+    INSERT INTO calendar_events(organization_id,title,start_at,end_at,customer_id,barber_service_id,created_by,status)
+    VALUES (${q(audit.org)},'Atendimento Club QA',now(),now()+interval '30 minutes',
+      ${q(audit.customer)},${q(audit.service)},${q(audit.owner)},'confirmed') RETURNING id`);
+  await audit.query(`UPDATE calendar_events SET status='completed' WHERE id=${q(appointment)}`);
+
+  await audit.login();
+  await page.goto(`/dashboard/agenda/${appointment}`);
+  await page.getByRole("link", { name: "Comanda do agendamento", exact: true }).click();
+  await expect(page.getByRole("searchbox", { name: "Cliente" })).toHaveValue(name);
+  await page.getByRole("button", { name: "Abrir Comanda", exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard\/comandas\/[a-f0-9-]+$/);
+  const addAndClose = async (quantity: string) => {
+    await page.getByRole("checkbox", { name: service, exact: true }).check();
+    await page.getByRole("spinbutton", { name: `Quantidade de ${service}`, exact: true }).fill(quantity);
+    await page.getByRole("button", { name: "Adicionar selecionados à comanda", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Itens (1)", exact: true })).toBeVisible();
+    await field(page, "Forma de Pagamento").selectOption("pix");
+    await page.getByRole("button", { name: "Finalizar Comanda", exact: true }).click();
+    await expect(page.getByText("Comanda Finalizada", { exact: true })).toBeVisible();
+  };
+  await addAndClose("1");
+  expect(await audit.query(`SELECT count(*) FROM orders WHERE appointment_id=${q(appointment)} AND customer_id=${q(audit.customer)}`)).toBe("1");
+
+  await page.goto("/dashboard/comandas");
+  await page.getByRole("searchbox", { name: "Cliente" }).fill(audit.marker);
+  await page.getByRole("list", { name: "Clientes encontrados" }).getByRole("button", { name: new RegExp(name) }).click();
+  await page.getByRole("button", { name: "Abrir Comanda", exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard\/comandas\/[a-f0-9-]+$/);
+  await addAndClose("2");
+
+  await page.goto(`/dashboard/clientes/${audit.customer}`);
+  const history = page.getByRole("heading", { name: "Histórico de serviços", exact: true }).locator("..");
+  await expect(history.getByText("Atendimentos concluídos", { exact: true }).locator("..")).toContainText("2");
+  await expect(history.getByRole("row", { name: new RegExp(service) }).getByRole("cell").last()).toHaveText("3");
+  await expect(history.getByText("1 de 6 usados · 5 disponíveis", { exact: true })).toBeVisible();
+
+  const noHaircuts = `Cliente sem cortes ${audit.marker}`;
+  await audit.query(`INSERT INTO customers(organization_id,name) VALUES(${q(audit.org)},${q(noHaircuts)})`);
+  await page.goto("/dashboard/clientes");
+  await expect(page.getByRole("columnheader", { name: "Cortes", exact: true })).toBeVisible();
+  const listed = page.getByRole("row").filter({ has: page.getByRole("link", { name, exact: true }) });
+  await expect(listed.getByText("3 no total", { exact: true })).toBeVisible();
+  await expect(listed.getByText("3 neste mês", { exact: true })).toBeVisible();
+  const newCustomer = page.getByRole("row").filter({ has: page.getByRole("link", { name: noHaircuts, exact: true }) });
+  await expect(newCustomer.getByText("0 no total", { exact: true })).toBeVisible();
+  await listed.getByRole("link", { name, exact: true }).click();
+  await page.getByRole("link", { name: "Nova comanda", exact: true }).click();
+  await expect(page.getByRole("searchbox", { name: "Cliente" })).toHaveValue(name);
 });
 
 test("serviço e produto na mesma comanda somam o total e apenas o produto baixa estoque", async ({ page, audit }, info) => {

@@ -1,12 +1,13 @@
 // This page uses dynamic server data
-
-// This page uses dynamic server data
-import { ArrowLeft, Edit, Archive, Mail, Phone, MessageCircle, Building2, User, FileText } from "lucide-react";
+import { ArrowLeft, Edit, Archive, Mail, Phone, MessageCircle, Building2, User, FileText, Receipt } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getCustomerById } from "../actions";
+import { getCustomerById, getCustomerServiceHistory } from "../actions";
 import { getInteractions } from "@/lib/crm/interactions";
+import { checkPermission } from "@/lib/permissions";
+import { getClientSubscriptions, getSubscriptionUsageSummary } from "../../assinaturas/actions";
 import InteractionTimeline from "../_components/interaction-timeline";
+import { CustomerServiceSummary } from "../_components/customer-service-summary";
 
 interface ClienteDetailPageProps {
   params: Promise<{ id: string }>;
@@ -22,7 +23,22 @@ export default async function ClienteDetailPage({
     notFound();
   }
 
-  const interactionsResult = await getInteractions({ customerId: id });
+  const [interactionsResult, history, canOpenComanda, plans] = await Promise.all([
+    getInteractions({ customerId: id }),
+    getCustomerServiceHistory(id),
+    checkPermission("orders.create"),
+    checkPermission("client_subscriptions.view").then(async (allowed) => {
+      if (!allowed) return [];
+      const subscriptions = await getClientSubscriptions({ customer_id: id });
+      const eligible = subscriptions.filter(({ status }) => status === "active" || status === "trial");
+      const summaries = await Promise.all(eligible.map(async (subscription) => ({
+        id: subscription.id,
+        name: subscription.plan_name ?? "Plano do cliente",
+        usage: await getSubscriptionUsageSummary(subscription.id),
+      })));
+      return summaries.flatMap(({ id, name, usage }) => usage ? [{ id, name, usage }] : []);
+    }),
+  ]);
   const interactions =
     "interactions" in interactionsResult
       ? (interactionsResult.interactions ?? [])
@@ -56,7 +72,7 @@ export default async function ClienteDetailPage({
   return (
     <div className="space-y-6">
       {/* Back link */}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <Link
           href="/dashboard/clientes"
           className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-barber-border text-barber-muted transition-colors hover:bg-barber-dark/50 hover:text-barber-white"
@@ -64,7 +80,7 @@ export default async function ClienteDetailPage({
           <ArrowLeft className="h-4 w-4" />
         </Link>
         <div className="flex-1">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <h1 className="font-display text-2xl font-bold text-barber-white">
               {customer.name}
             </h1>
@@ -81,7 +97,16 @@ export default async function ClienteDetailPage({
             Detalhes do cliente
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {canOpenComanda && !customer.archived_at && (
+            <Link
+              href={`/dashboard/comandas?cliente=${id}`}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-barber-gold px-3 py-2 text-sm font-medium text-barber-dark hover:bg-barber-copper"
+            >
+              <Receipt className="size-4" aria-hidden />
+              Nova comanda
+            </Link>
+          )}
           <Link
             href={`/dashboard/clientes/${id}/editar`}
             className="inline-flex items-center gap-2 rounded-lg border border-barber-border bg-barber-graphite px-3 py-2 text-sm font-medium text-barber-white transition-colors hover:bg-barber-dark/50"
@@ -98,6 +123,8 @@ export default async function ClienteDetailPage({
           </button>
         </div>
       </div>
+
+      <CustomerServiceSummary history={history} plans={plans} />
 
       {/* Info Grid */}
       <div className="grid gap-6 lg:grid-cols-2">

@@ -199,7 +199,7 @@ test.describe("Pendências do dashboard — banco local", () => {
         await page
           .getByLabel("Profissional", { exact: true })
           .selectOption({ label: "Barbeiro de Teste 1" });
-        await page.getByPlaceholder("Nome do cliente, preferências...").fill(orderNote);
+        await page.getByLabel("Observações", { exact: true }).fill(orderNote);
         await page.getByRole("button", { name: "Abrir Comanda", exact: true }).click();
         await expect
           .poll(() => query(`SELECT count(*) FROM orders WHERE notes=${literal(orderNote)}`))

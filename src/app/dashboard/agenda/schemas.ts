@@ -64,6 +64,7 @@ export interface AppointmentWithDetails {
   barber_avatar: string | null;
   service_name: string | null;
   service_duration: number | null;
+  customer_id: string | null;
   customer_name: string | null;
   customer_phone: string | null;
   customer_email: string | null;

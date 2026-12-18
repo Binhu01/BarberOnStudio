@@ -4,8 +4,8 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Plus, Search, Filter, Archive, Edit, Users } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
-import { getCustomers, archiveCustomer } from "./actions";
-import type { Customer } from "@/types/crm";
+import { getCustomers, archiveCustomer, type CustomerListRow } from "./actions";
+import { useOrganization } from "../organization-context";
 
 // --- Date Formatter ---
 
@@ -14,6 +14,7 @@ const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
   month: "2-digit",
   year: "numeric",
 });
+const haircutFormatter = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 4 });
 
 function formatDate(iso: string): string {
   try {
@@ -94,6 +95,11 @@ function ConfirmDialog({
 // --- Main Page Component ---
 
 export default function ClientesPage() {
+  const { org } = useOrganization();
+  return <CustomerDirectory key={org.id} />;
+}
+
+function CustomerDirectory() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
@@ -112,10 +118,11 @@ export default function ClientesPage() {
   );
 
   // Data state
-  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [customers, setCustomers] = useState<CustomerListRow[]>([]);
   const [total, setTotal] = useState(0);
   const [pageSize, setPageSize] = useState(20);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [stats, setStats] = useState({ active: 0, inactive: 0, total: 0 });
 
   // Archive dialog state
@@ -123,6 +130,7 @@ export default function ClientesPage() {
   const [archiving, setArchiving] = useState(false);
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const requestVersion = useRef(0);
 
   // Debounce search input
   useEffect(() => {
@@ -152,34 +160,38 @@ export default function ClientesPage() {
 
   // Fetch customers when filters change
   const fetchCustomers = useCallback(async () => {
+    const version = ++requestVersion.current;
     setLoading(true);
-    const result = await getCustomers({
-      search: debouncedSearch || undefined,
-      type: typeFilter || undefined,
-      status: statusFilter || undefined,
-      category: categoryFilter || undefined,
-      page: currentPage,
-      pageSize,
-    });
-
-    setCustomers(result.customers);
-    setTotal(result.total);
-    setPageSize(result.pageSize);
-    setLoading(false);
+    setLoadError(false);
+    try {
+      const result = await getCustomers({
+        search: debouncedSearch || undefined,
+        type: typeFilter || undefined,
+        status: statusFilter || undefined,
+        category: categoryFilter || undefined,
+        page: currentPage,
+        pageSize,
+        includeHaircuts: true,
+      });
+      if (version !== requestVersion.current) return;
+      if (result.error) {
+        setLoadError(true);
+        return;
+      }
+      setCustomers(result.customers);
+      setTotal(result.total);
+      setPageSize(result.pageSize);
+    } catch {
+      if (version === requestVersion.current) setLoadError(true);
+    } finally {
+      if (version === requestVersion.current) setLoading(false);
+    }
   }, [debouncedSearch, typeFilter, statusFilter, categoryFilter, currentPage, pageSize]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Standard async data-fetching pattern
     fetchCustomers();
   }, [fetchCustomers]);
-
-  // Fetch stats on mount
-  useEffect(() => {
-    // We need orgId for stats — but getCustomerStats requires it.
-    // Since we can't easily get orgId in a client component without another action,
-    // we'll derive stats from the first fetch or skip if not available.
-    // For now, use total from the main query as an approximation.
-  }, []);
 
   // Update stats from fetched data when no filters are active
   useEffect(() => {
@@ -308,6 +320,13 @@ export default function ClientesPage() {
       <div className="overflow-hidden rounded-xl border border-barber-border bg-barber-graphite shadow-sm">
         {loading ? (
           <TableSkeleton />
+        ) : loadError ? (
+          <div className="space-y-3 p-6 text-sm">
+            <p role="alert" className="text-barber-muted">Não foi possível carregar os clientes.</p>
+            <button type="button" onClick={fetchCustomers} className="font-medium text-barber-gold hover:underline">
+              Tentar novamente
+            </button>
+          </div>
         ) : customers.length === 0 ? (
           /* Empty State */
           <div className="flex flex-col items-center justify-center py-16 text-center">
@@ -341,6 +360,9 @@ export default function ClientesPage() {
                   <th className="whitespace-nowrap px-4 py-3 font-medium text-barber-muted">
                     Nome
                   </th>
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 font-medium text-barber-muted">
+                    Cortes
+                  </th>
                   <th className="whitespace-nowrap px-4 py-3 font-medium text-barber-muted">
                     Tipo
                   </th>
@@ -371,7 +393,17 @@ export default function ClientesPage() {
                     className="transition-colors hover:bg-barber-dark/50"
                   >
                     <td className="whitespace-nowrap px-4 py-3 font-medium text-barber-white">
-                      {customer.name}
+                      <Link href={`/dashboard/clientes/${customer.id}`} className="hover:text-barber-gold hover:underline">
+                        {customer.name}
+                      </Link>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                      {customer.haircuts ? (
+                        <>
+                          <p className="font-medium text-barber-white">{haircutFormatter.format(customer.haircuts.total)} no total</p>
+                          <p className="text-xs text-barber-muted">{haircutFormatter.format(customer.haircuts.thisMonth)} neste mês</p>
+                        </>
+                      ) : <span className="text-barber-muted" aria-label="Contagem indisponível">—</span>}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
                       <span
@@ -439,7 +471,7 @@ export default function ClientesPage() {
         )}
 
         {/* Pagination */}
-        {!loading && customers.length > 0 && totalPages > 1 && (
+        {!loading && !loadError && customers.length > 0 && totalPages > 1 && (
           <div className="flex items-center justify-between border-t border-barber-border px-4 py-3">
             <p className="text-sm text-barber-muted">
               Mostrando{" "}

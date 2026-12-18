@@ -1,33 +1,60 @@
 // With cacheComponents: true, instant=false allows blocking render + connection() opts out of prerender
 
 import { connection } from "next/server";
-import { getComandas, getComandaStats, getComandaProfessionals } from "./actions";
-import { checkPermission } from '@/lib/permissions';
+import { getComandas, getComandaStats, getComandaProfessionals, getComandaAppointment } from "./actions";
+import { checkPermission, requireOrganizationPermission } from '@/lib/permissions';
+import { businessDate, dayStartISO, nextDayStartISO } from "@/lib/business-date";
+import { getOrganizationTimeZone } from "@/lib/organizations";
 import { getOpenCashSession } from "./cash-actions";
 import { ComandaList } from "./_components/comanda-list";
+import { getCustomerById } from "../clientes/actions";
 import { NewComandaForm } from "./_components/new-comanda-form";
 import { Receipt, TrendingUp, DollarSign, Clock } from "lucide-react";
+import { z } from "zod";
 
 export default async function ComandasPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; barber?: string }>;
+  searchParams: Promise<{ status?: string; barber?: string; periodo?: string; cliente?: string; agendamento?: string }>;
 }) {
   // Opt out of static prerendering — required when cacheComponents: true
   await connection();
 
-  const params = await searchParams;
+  const [params, timeZone, org] = await Promise.all([
+    searchParams, getOrganizationTimeZone(), requireOrganizationPermission("orders.view"),
+  ]);
+  const today = businessDate(new Date(), timeZone);
+  const start = dayStartISO(today, timeZone);
+  const end = nextDayStartISO(today, timeZone);
+  const history = params.periodo === "historico";
 
   const canCreatePromise = checkPermission("orders.create");
-  const [comandas, stats, openSession, professionals, canCreate] = await Promise.all([
+  const customerPermission = checkPermission("customers.view");
+  const initialSelection = Promise.all([canCreatePromise, customerPermission]).then(async ([canCreate, canView]) => {
+    if (!canCreate || !canView) return null;
+    const appointmentId = z.uuid().safeParse(params.agendamento);
+    const source = appointmentId.success && await checkPermission("appointments.view")
+      ? await getComandaAppointment(appointmentId.data)
+      : null;
+    const appointment = source?.customer_id ? source : null;
+    const customerId = z.uuid().safeParse(appointment?.customer_id ?? params.cliente);
+    const customer = customerId.success ? await getCustomerById(customerId.data) : null;
+    if (!customer || customer.archived_at) return null;
+    return { customer: { id: customer.id, name: customer.name }, appointment };
+  });
+
+  const [comandas, stats, openSession, professionals, canCreate, canSelectCustomer, selection] = await Promise.all([
     getComandas({
       status: params.status,
       barber_id: params.barber,
+      period: history ? { end: start } : { start, end },
     }),
-    getComandaStats(),
+    getComandaStats(start, end),
     getOpenCashSession(),
     canCreatePromise.then((allowed) => allowed ? getComandaProfessionals() : []),
     canCreatePromise,
+    customerPermission,
+    initialSelection,
   ]);
 
   const formatCurrency = (value: number) =>
@@ -123,7 +150,16 @@ export default async function ComandasPage({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[380px_minmax(0,1fr)]">
         {/* Left: New Comanda Form */}
         <div className="space-y-4">
-          {canCreate && <NewComandaForm professionals={professionals} />}
+          {canCreate && (
+            <NewComandaForm
+              key={`${org.id}:${selection?.customer.id ?? ""}:${selection?.appointment?.id ?? ""}`}
+              professionals={professionals}
+              history={history}
+              canSelectCustomer={canSelectCustomer}
+              initialCustomer={selection?.customer ?? null}
+              appointment={selection?.appointment ?? null}
+            />
+          )}
         </div>
 
         {/* Right: Comanda List */}
@@ -132,6 +168,9 @@ export default async function ComandasPage({
             comandas={comandas}
             currentStatus={params.status}
             currentBarber={params.barber}
+            history={history}
+            todayCount={stats.total_today}
+            timeZone={timeZone}
           />
         </div>
       </div>
