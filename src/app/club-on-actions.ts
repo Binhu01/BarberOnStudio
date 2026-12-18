@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { isLocalPublicPreview } from "@/lib/preview/public-catalog";
 import { publicBookingName, publicBookingPhone } from "@/lib/public-booking-result";
+import { getLandingOrganizationSlug } from "@/lib/public-site";
 import { requireAdminClient } from "@/lib/supabase/admin";
 
 const clubRequest = z.object({
@@ -26,7 +27,7 @@ export async function submitClubRequest(request: unknown): Promise<{ ok: true } 
   try {
     const db = requireAdminClient();
     const { data: organization, error: organizationError } = await db.from("organizations").select("id")
-      .eq("slug", process.env.NEXT_PUBLIC_BARBER_SLUG ?? "barber-on-studio").maybeSingle();
+      .eq("slug", getLandingOrganizationSlug()).maybeSingle();
     if (organizationError || !organization) return { ok: false, error: unavailable };
 
     const { data, error } = await db.rpc("request_club_subscription", {

@@ -4,6 +4,7 @@ import { getErrorMessage } from '@/lib/error-message';
 import { getPublishedBarbers } from '@/lib/public-barbers';
 import { isClubPlanService, type LandingClubPlan } from '@/lib/club-on';
 import { isPublicBookingService } from '@/lib/public-booking-service';
+import { getLandingOrganizationSlug } from '@/lib/public-site';
 
 
 import { requireAdminClient } from '@/lib/supabase/admin';
@@ -30,7 +31,7 @@ export async function getLandingData() {
 
   // 1. Buscar organização
   const { data: orgs, error: orgError } = await supabase
-    .from('organizations').select('id,name,slug').eq('slug',process.env.NEXT_PUBLIC_BARBER_SLUG??'barber-on-studio').limit(1);
+    .from('organizations').select('id,name,slug').eq('slug',getLandingOrganizationSlug()).limit(1);
 
   if (orgError || !orgs || orgs.length === 0) {
     console.error("[getLandingData] Erro ao buscar organização:", orgError?.message);
@@ -159,7 +160,7 @@ export async function getAvailableSlotsForLanding(params: {
   }
 
   const { data: orgs } = await supabase
-    .from('organizations').select('id').eq('slug',process.env.NEXT_PUBLIC_BARBER_SLUG??'barber-on-studio').limit(1);
+    .from('organizations').select('id').eq('slug',getLandingOrganizationSlug()).limit(1);
 
   if (!orgs || orgs.length === 0)
     return { slots: [], error: "Organização não encontrada" };
@@ -227,7 +228,7 @@ export async function getNextAvailableSlots(barberIds: string[]) {
   }
 
   const { data: orgs } = await supabase
-    .from('organizations').select('id').eq('slug',process.env.NEXT_PUBLIC_BARBER_SLUG??'barber-on-studio').limit(1);
+    .from('organizations').select('id').eq('slug',getLandingOrganizationSlug()).limit(1);
 
   if (!orgs || orgs.length === 0) return {};
   const org = orgs[0];
@@ -333,7 +334,7 @@ export async function createPublicBookingFromLanding(input: {
   const parsed = validation.data;
   const db = getSupabase();
   const { data: org, error: orgError } = await db.from('organizations').select('id')
-    .eq('slug', process.env.NEXT_PUBLIC_BARBER_SLUG ?? 'barber-on-studio').single();
+    .eq('slug', getLandingOrganizationSlug()).single();
   if (orgError || !org) return { error: 'A agenda da barbearia está indisponível no momento.' };
 
   if (!await isPublicBookingService(db, org.id, parsed.serviceId)) {

@@ -2950,6 +2950,7 @@ export type Database = { public: {
         "receivable_generated": boolean;
         "receivable_id": string | null;
         "payment_method": string | null;
+        "comanda_number": number | null;
       };
       Insert: {
         "id"?: string;
@@ -2979,6 +2980,7 @@ export type Database = { public: {
         "receivable_generated"?: boolean;
         "receivable_id"?: string | null;
         "payment_method"?: string | null;
+        "comanda_number"?: number | null;
       };
       Update: {
         "id"?: string;
@@ -3008,6 +3010,7 @@ export type Database = { public: {
         "receivable_generated"?: boolean;
         "receivable_id"?: string | null;
         "payment_method"?: string | null;
+        "comanda_number"?: number | null;
       };
       Relationships: [
         { foreignKeyName: "orders_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] },

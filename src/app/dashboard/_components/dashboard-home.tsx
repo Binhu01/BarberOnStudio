@@ -1,7 +1,8 @@
 "use client";
 
 import { useOrganization } from "../organization-context";
-import { Building2, Users, ShieldCheck, CheckCircle2, Download } from "lucide-react";
+import { Building2, Users, ShieldCheck, CheckCircle2 } from "lucide-react";
+import { InstallDashboardButton } from "../../_components/pwa-install-prompt";
 
 export function DashboardHome({ preview = false }: { preview?: boolean }) {
  const orgContext = useOrganization();
@@ -40,12 +41,7 @@ export function DashboardHome({ preview = false }: { preview?: boolean }) {
  .
  </p>
  </div>
- {!preview && (
- <a href="/Barber-On-Painel.url" download="Barber-On-Painel.url" className="inline-flex items-center gap-2 rounded-lg border border-barber-border px-3 py-2 text-sm font-medium text-barber-gold hover:bg-barber-gold/10">
- <Download className="size-4" aria-hidden />
- Baixar atalho do painel
- </a>
- )}
+ {!preview && <InstallDashboardButton />}
  </div>
 
  {/* Info Cards */}

@@ -1,5 +1,6 @@
 "use client";
 import { getErrorMessage } from "@/lib/error-message";
+import { formatComandaNumber } from "@/lib/comanda-number";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -169,7 +170,7 @@ export function ComandaDetailClient({ comanda, catalog, canEdit, canRegisterPaym
           <div>
             <div className="flex items-center gap-3">
               <h1 className="font-display text-2xl font-bold text-barber-white">
-                Comanda #{comanda.id.slice(0, 8)}
+                Comanda {formatComandaNumber(comanda)}
               </h1>
               <span
                 className={`rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${

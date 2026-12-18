@@ -35,4 +35,5 @@ supabase/.branches/
 .test-artifacts/
 playwright-report/
 test-results/
+/output/pdf/
 !**/.env.example

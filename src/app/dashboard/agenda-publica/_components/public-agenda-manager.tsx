@@ -32,19 +32,20 @@ interface Props {
   settings: BarbershopSettings | null;
   services: Service[];
   barbers: Barber[];
-  orgSlug: string;
+  publicPageHref: string;
 }
 
 const subscribeToOrigin = () => () => {};
 const readOrigin = () => window.location.origin;
 const serverOrigin = () => "";
 
-export function PublicAgendaManager({ settings, services, barbers, orgSlug }: Props) {
+export function PublicAgendaManager({ settings, services, barbers, publicPageHref }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
   const origin = useSyncExternalStore(subscribeToOrigin, readOrigin, serverOrigin);
+  const publicUrl = publicPageHref.startsWith("/") ? origin + publicPageHref : publicPageHref;
 
   // Form state initialized from real BarbershopSettings fields
   const [bookingEnabled, setBookingEnabled] = useState(settings?.booking_enabled ?? false);
@@ -91,17 +92,13 @@ export function PublicAgendaManager({ settings, services, barbers, orgSlug }: Pr
   async function handleCopyLink() {
     setCopyError(null);
     try {
-      await navigator.clipboard.writeText(
-        new URL(`/agendar/${orgSlug}`, window.location.origin).href,
-      );
+      await navigator.clipboard.writeText(publicUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopyError("Não foi possível copiar. Selecione e copie o endereço exibido.");
     }
   }
-
-  const publicUrl = `/agendar/${orgSlug}`;
 
   return (
     <div className="space-y-6">
@@ -156,7 +153,6 @@ export function PublicAgendaManager({ settings, services, barbers, orgSlug }: Pr
         </h3>
         <div className="flex flex-wrap items-center gap-2">
           <div className="min-w-0 basis-full break-all rounded-lg border border-barber-border bg-barber-dark px-3 py-2 text-sm text-barber-muted sm:flex-1 sm:basis-auto">
-            {origin}
             {publicUrl}
           </div>
           <button
@@ -171,7 +167,7 @@ export function PublicAgendaManager({ settings, services, barbers, orgSlug }: Pr
             {copied ? "Copiado!" : "Copiar"}
           </button>
           <a
-            href={publicUrl}
+            href={publicPageHref}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-2 rounded-lg bg-barber-gold px-4 py-2 text-sm font-medium text-barber-dark transition-colors hover:bg-barber-gold/90"

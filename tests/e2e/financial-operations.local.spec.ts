@@ -11,8 +11,11 @@ async function openComanda(page: Page, audit: AuditSession, suffix: string) {
   await page.getByRole("button", { name: "Abrir Comanda", exact: true }).click();
   await expect.poll(() => audit.query(`SELECT count(*) FROM orders WHERE organization_id=${q(audit.org)} AND notes=${q(notes)}`)).toBe("1");
   const id = await audit.query(`SELECT id FROM orders WHERE organization_id=${q(audit.org)} AND notes=${q(notes)}`);
+  const number = await audit.query(`SELECT comanda_number FROM orders WHERE id=${q(id)}`);
+  expect(number).toMatch(/^[1-9]\d*$/);
+  await expect(page.locator(`a[href='/dashboard/comandas/${id}']`)).toContainText(`#${number.padStart(3, "0")}`);
   await page.locator(`a[href='/dashboard/comandas/${id}']`).click();
-  await expect(page.getByRole("heading", { name: `Comanda #${id.slice(0, 8)}`, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `Comanda #${number.padStart(3, "0")}`, exact: true })).toBeVisible();
   return id;
 }
 async function addService(page: Page, description: string, price = "35") {
@@ -64,15 +67,46 @@ for (const width of [1440, 390]) {
   });
 }
 
+test("oferece a instalação do painel direto no navegador e mantém o atalho baixável", async ({ page, audit }) => {
+  await page.addInitScript(() => {
+    window.addEventListener("beforeinstallprompt", (event) => {
+      if (event.isTrusted) event.stopImmediatePropagation();
+    });
+  });
+  await audit.login();
+  const installButton = page.getByRole("button", { name: "Instalar painel", exact: true });
+  await expect(installButton).toBeVisible();
+  await installButton.click();
+  await expect(page.getByText("Instalação no Windows", { exact: true })).toBeVisible();
+  await installButton.click();
+  await expect(page.getByText("Instalação no Windows", { exact: true })).toBeHidden();
+
+  const manifestUrl = await page.locator('link[rel="manifest"]').getAttribute("href");
+  expect(manifestUrl).toBe("/manifest.json");
+  const manifest = await page.request.get(manifestUrl!);
+  expect(await manifest.json()).toMatchObject({ start_url: "/dashboard", display: "standalone" });
+  const shortcutFile = await page.request.get("/Barber-On-Painel.url");
+  expect(shortcutFile.ok()).toBe(true);
+  expect(shortcutFile.headers()["content-disposition"]).toBe('attachment; filename="Barber-On-Painel.url"');
+  expect(await shortcutFile.text()).toContain("URL=https://barber-on-studio.vercel.app/dashboard");
+
+  await page.evaluate(() => {
+    const event = new Event("beforeinstallprompt", { cancelable: true });
+    Object.assign(event, {
+      prompt: async () => { document.documentElement.dataset.installPrompted = "true"; },
+      userChoice: Promise.resolve({ outcome: "accepted" }),
+    });
+    window.dispatchEvent(event);
+  });
+  await installButton.click();
+  await expect(page.locator("html")).toHaveAttribute("data-install-prompted", "true");
+  await expect(installButton).toBeHidden();
+});
+
 test("serviço e produto na mesma comanda somam o total e apenas o produto baixa estoque", async ({ page, audit }, info) => {
   test.setTimeout(240000);
   await page.setViewportSize({ width: 390, height: 900 });
   await audit.login();
-  const shortcut = page.getByRole("link", { name: "Baixar atalho do painel" });
-  await expect(shortcut).toHaveAttribute("download", "Barber-On-Painel.url");
-  const shortcutFile = await page.request.get("/Barber-On-Painel.url");
-  expect(shortcutFile.ok()).toBe(true);
-  expect(await shortcutFile.text()).toContain("URL=https://barber-on-studio.vercel.app/dashboard");
   const id = await openComanda(page, audit, "produto");
   const service = await audit.query(`SELECT name FROM barber_services WHERE id=${q(audit.service)}`);
   const combinations = ["Corte + Barba", "Corte + Hidratação", "Reflexo + Corte"];

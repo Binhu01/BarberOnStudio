@@ -1,96 +1,108 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { MonitorDown } from "lucide-react";
+import { createContext, useContext, useEffect, useId, useState, type ReactNode } from "react";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-export function PWAInstallPrompt() {
-  const [deferredPrompt, setDeferredPrompt] =
-    useState<BeforeInstallPromptEvent | null>(null);
-  const [showBanner, setShowBanner] = useState(false);
+const InstallContext = createContext<{
+  installed: boolean;
+  promptEvent: BeforeInstallPromptEvent | null;
+  clearPrompt: () => void;
+  markInstalled: () => void;
+} | null>(null);
+
+export function PWAInstallProvider({ children }: { children: ReactNode }) {
+  const [promptEvent, setPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
+  const [installed, setInstalled] = useState(false);
 
   useEffect(() => {
-    // Unregister any existing service worker to prevent stale cache
+    // Remove the legacy worker so authenticated navigation always uses the network.
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.getRegistrations().then((regs) => {
-        regs.forEach((reg) => reg.unregister());
-      });
+      navigator.serviceWorker.getRegistrations().then((registrations) => {
+        for (const registration of registrations) void registration.unregister();
+      }).catch(() => {});
     }
 
-    // Capturar evento beforeinstallprompt
-    const handler = (e: Event) => {
-      if (window.matchMedia("(display-mode: standalone)").matches) return;
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-      // Mostrar banner após pequeno delay para não atrapalhar onboarding
-      setTimeout(() => setShowBanner(true), 3000);
+    function capturePrompt(event: Event) {
+      event.preventDefault();
+      setPromptEvent(event as BeforeInstallPromptEvent);
+    }
+    function markInstalled() {
+      setInstalled(true);
+      setPromptEvent(null);
+    }
+
+    window.addEventListener("beforeinstallprompt", capturePrompt);
+    window.addEventListener("appinstalled", markInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", capturePrompt);
+      window.removeEventListener("appinstalled", markInstalled);
     };
-
-    window.addEventListener("beforeinstallprompt", handler);
-
-
-
-    return () => window.removeEventListener("beforeinstallprompt", handler);
   }, []);
 
+  return (
+    <InstallContext.Provider value={{
+      installed,
+      promptEvent,
+      clearPrompt: () => setPromptEvent(null),
+      markInstalled: () => setInstalled(true),
+    }}>
+      {children}
+    </InstallContext.Provider>
+  );
+}
+
+export function InstallDashboardButton() {
+  const install = useContext(InstallContext);
+  const instructionsId = useId();
+  const [showInstructions, setShowInstructions] = useState(false);
+  const [installing, setInstalling] = useState(false);
+
   async function handleInstall() {
-    if (!deferredPrompt) return;
-
-    deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-
-    if (outcome === "accepted") {
-      console.info("[PWA] User accepted install prompt");
-    } else {
-      console.info("[PWA] User dismissed install prompt");
+    const promptEvent = install?.promptEvent;
+    if (!promptEvent) {
+      setShowInstructions((shown) => !shown);
+      return;
     }
 
-    setDeferredPrompt(null);
-    setShowBanner(false);
+    install.clearPrompt();
+    setShowInstructions(false);
+    setInstalling(true);
+    try {
+      await promptEvent.prompt();
+      const { outcome } = await promptEvent.userChoice;
+      if (outcome === "accepted") install.markInstalled();
+    } catch {
+      setShowInstructions(true);
+    } finally {
+      setInstalling(false);
+    }
   }
 
-  function handleDismiss() {
-    setShowBanner(false);
-    // Não mostrar novamente nesta sessão
-    sessionStorage.setItem("pwa-install-dismissed", "true");
-  }
-
-  if (!showBanner || !deferredPrompt) return null;
-  if (sessionStorage.getItem("pwa-install-dismissed") === "true") return null;
+  if (install?.installed) return null;
 
   return (
-    <div className="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-md animate-in slide-in-from-bottom-4 fade-in duration-300">
-      <div className="flex items-center gap-4 rounded-xl border border-barber-gold/30 bg-barber-graphite/95 p-4 shadow-2xl backdrop-blur-sm">
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-barber-gold/20">
-          <span className="text-2xl">💈</span>
-        </div>
-
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold text-barber-white">
-            Instalar Barber-On
-          </p>
-          <p className="text-xs text-barber-muted truncate">
-            Acesse rápido como um app nativo
-          </p>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          <button
-            onClick={handleDismiss}
-            className="rounded-lg px-3 py-2 text-xs font-medium text-barber-muted transition hover:text-barber-white"
-          >
-            Agora não
-          </button>
-          <button
-            onClick={handleInstall}
-            className="rounded-lg bg-barber-gold px-4 py-2 text-xs font-semibold text-barber-dark transition hover:bg-barber-copper"
-          >
-            Instalar
-          </button>
-        </div>
+    <div className="max-w-sm space-y-2 [@media(display-mode:standalone)]:hidden">
+      <button
+        type="button"
+        disabled={installing}
+        aria-expanded={showInstructions}
+        aria-controls={instructionsId}
+        onClick={handleInstall}
+        className="inline-flex items-center gap-2 rounded-lg border border-barber-border px-3 py-2 text-sm font-medium text-barber-gold hover:bg-barber-gold/10 disabled:opacity-60"
+      >
+        <MonitorDown className="size-4" aria-hidden="true" />
+        Instalar painel
+      </button>
+      <div id={instructionsId} hidden={!showInstructions} className="space-y-2 rounded-lg border border-barber-border bg-barber-graphite p-3 text-sm text-barber-muted">
+        <p className="font-medium text-barber-white">Instalação no Windows</p>
+        <p><strong>Chrome</strong> — Abra o menu ⋮, escolha <strong>Transmitir, salvar e compartilhar</strong> e selecione <strong>Instalar esta página como um app</strong>.</p>
+        <p><strong>Edge</strong> — Abra o menu ⋯, escolha <strong>Mais ferramentas → Aplicativos → Instalar este site como um aplicativo</strong>.</p>
+        <p>Depois de instalar, crie o atalho da área de trabalho nas opções do app ou fixe o ícone na barra de tarefas.</p>
       </div>
     </div>
   );

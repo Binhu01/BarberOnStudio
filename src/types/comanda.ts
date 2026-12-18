@@ -33,6 +33,7 @@ export interface OrderPayment {
 
 export interface Comanda {
   id: string;
+  comanda_number: number | null;
   organization_id: string;
   customer_id: string | null;
   assigned_barber_id: string | null;

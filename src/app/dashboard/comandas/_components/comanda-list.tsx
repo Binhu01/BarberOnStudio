@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Receipt, Clock, CheckCircle2, XCircle, ChevronRight } from "lucide-react";
+import { formatComandaNumber } from "@/lib/comanda-number";
 import type { Comanda } from "@/types/comanda";
 
 interface ComandaListProps {
@@ -81,7 +82,7 @@ export function ComandaList({ comandas, currentStatus }: ComandaListProps) {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium text-barber-white">
-                      #{comanda.id.slice(0, 8)}
+                      {formatComandaNumber(comanda)}
                     </span>
                     <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${config.bg} ${config.color}`}>
                       {config.label}
