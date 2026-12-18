@@ -4,7 +4,9 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import CustomerForm from "../../_components/customer-form";
-import { getCustomerById, updateCustomer } from "../../actions";
+import { MonthlyServiceUsageForm } from "../../_components/monthly-service-usage-form";
+import { getCustomerById, getCustomerServiceHistory, updateCustomer } from "../../actions";
+import { checkPermission } from "@/lib/permissions";
 import type { CreateCustomerInput } from "../../schemas";
 
 interface EditarClientePageProps {
@@ -20,6 +22,10 @@ export default async function EditarClientePage({
  if (!customer) {
  notFound();
  }
+
+ const history = !customer.archived_at && await checkPermission("customers.edit")
+   ? await getCustomerServiceHistory(id)
+   : null;
 
  async function handleSubmit(data: CreateCustomerInput) {
  "use server";
@@ -51,7 +57,8 @@ export default async function EditarClientePage({
  </div>
 
  {/* Form */}
- <div className="max-w-3xl">
+ <div className="max-w-3xl space-y-6">
+ {history && !history.partial && <MonthlyServiceUsageForm customerId={id} usage={history.monthlyUsage} />}
  <CustomerForm
  initialData={customer}
  onSubmit={handleSubmit}

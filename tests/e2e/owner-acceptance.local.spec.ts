@@ -10,6 +10,47 @@ function appointmentDay() {
   );
 }
 
+test("edita cortes e barbas do mês com campos legíveis e continua contando novos atendimentos", async ({ page, audit }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await audit.query(`UPDATE barber_services SET name='Corte + Barba QA' WHERE id=${q(audit.service)}`);
+  async function completeVisit() {
+    const id = await audit.query(`
+      INSERT INTO calendar_events(organization_id,title,start_at,end_at,customer_id,barber_service_id,created_by,status)
+      VALUES(${q(audit.org)},'Corte e barba de teste',now(),now()+interval '30 minutes',
+        ${q(audit.customer)},${q(audit.service)},${q(audit.owner)},'confirmed') RETURNING id`);
+    await audit.query(`UPDATE calendar_events SET status='completed' WHERE id=${q(id)}`);
+  }
+  await completeVisit();
+
+  await audit.login();
+  const customerHref = `/dashboard/clientes/${audit.customer}`;
+  await page.goto(`${customerHref}/editar`);
+  const haircuts = page.getByRole("spinbutton", { name: "Cortes usados", exact: true });
+  const beards = page.getByRole("spinbutton", { name: "Barbas usadas", exact: true });
+  await expect(haircuts).toHaveValue("1");
+  await expect(beards).toHaveValue("1");
+  await expect(page.locator("#source")).toHaveCSS("background-color", "rgb(12, 14, 20)");
+  await expect(page.locator("#source option").first()).toHaveCSS("color", "rgb(244, 247, 253)");
+  await expect(page.locator("#source option").first()).toHaveCSS("background-color", "rgb(23, 28, 38)");
+  await noPageOverflow(page);
+  await haircuts.fill("3");
+  await beards.fill("0");
+  await page.getByRole("button", { name: "Salvar uso do mês", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Uso do mês atualizado." })).toBeVisible();
+  await page.reload();
+  await expect(haircuts).toHaveValue("3");
+  await expect(beards).toHaveValue("0");
+  expect(await audit.query(`SELECT count(*) FROM audit_logs WHERE resource_id=${q(audit.customer)} AND action='customer_service_usage_adjusted'`)).toBe("1");
+
+  await completeVisit();
+  await page.reload();
+  await expect(haircuts).toHaveValue("4");
+  await expect(beards).toHaveValue("1");
+  await page.goto(customerHref);
+  await expect(page.getByText(/Uso no mês · 4 cortes e 1 barba/)).toBeVisible();
+  await expect(page.getByRole("row", { name: /Corte \+ Barba QA/ }).getByRole("cell").last()).toHaveText("2");
+});
+
 async function createAppointment(page: Page, audit: AuditSession, title: string, startsAt: string, endsAt: string) {
   await page.goto("/dashboard/agenda/novo");
   await page.getByLabel("Título *", { exact: true }).fill(title);

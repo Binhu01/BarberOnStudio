@@ -1,9 +1,11 @@
 "use server";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { queryAll } from "@/lib/query-all";
 import { checkPermission, requireOrganizationPermission } from "@/lib/permissions";
 import { getOrganizationTimeZone } from "@/lib/organizations";
 import { monthBounds } from "@/lib/business-date";
-import { summarizeCustomerServices, type ServiceAppointment, type ServiceComanda } from "@/lib/customer-service-history";
+import { summarizeCustomerServices, type MonthlyServiceAdjustment, type ServiceAppointment, type ServiceComanda } from "@/lib/customer-service-history";
 
 import { createAdminClient, requireAdminClient } from "@/lib/supabase/admin";
 import type { Customer, CustomerType, CustomerStatus } from "@/types/crm";
@@ -131,6 +133,47 @@ export async function getCustomerServiceHistory(id: string) {
   return histories?.get(id) ?? null;
 }
 
+const monthlyUsageSchema = z.object({
+  customerId: z.uuid(),
+  month: z.string().regex(/^\d{4}-\d{2}-01$/),
+  revision: z.uuid().nullable(),
+  haircuts: z.number().int().min(0).max(10000),
+  beards: z.number().int().min(0).max(10000),
+  automaticHaircuts: z.number().finite().nonnegative(),
+  automaticBeards: z.number().finite().nonnegative(),
+});
+
+export async function saveCustomerMonthlyServiceUsage(input: unknown) {
+  const org = await requireOrganizationPermission("customers.edit");
+  const parsed = monthlyUsageSchema.safeParse(input);
+  if (!parsed.success) return { error: "Informe quantidades inteiras entre 0 e 10.000." };
+  const values = parsed.data;
+  const histories = await loadCustomerServiceHistories(org.id, [values.customerId], true);
+  const usage = histories?.get(values.customerId)?.monthlyUsage;
+  if (!usage) return { error: "Não foi possível consultar os atendimentos deste cliente." };
+  if (usage.month !== values.month || usage.revision !== values.revision ||
+      usage.automaticHaircuts !== values.automaticHaircuts || usage.automaticBeards !== values.automaticBeards) {
+    return { error: "O uso do mês mudou. Atualize a página antes de editar novamente." };
+  }
+
+  const { error } = await requireAdminClient().rpc("set_customer_monthly_service_adjustment", {
+    p_org_id: org.id,
+    p_actor_id: org.membership.user_id,
+    p_customer_id: values.customerId,
+    p_month_start: values.month,
+    p_revision: values.revision,
+    p_haircut_delta: values.haircuts - usage.automaticHaircuts,
+    p_beard_delta: values.beards - usage.automaticBeards,
+  });
+  if (error) {
+    return { error: error.code === "40001" ? error.message : "Não foi possível salvar o ajuste." };
+  }
+  revalidatePath("/dashboard/clientes");
+  revalidatePath(`/dashboard/clientes/${values.customerId}`);
+  revalidatePath(`/dashboard/clientes/${values.customerId}/editar`);
+  return { success: true };
+}
+
 async function loadCustomerServiceHistories(orgId: string, customerIds: string[], requireBoth = false) {
   const [canViewAppointments, canViewOrders] = await Promise.all([
     checkPermission("appointments.view"),
@@ -141,7 +184,7 @@ async function loadCustomerServiceHistories(orgId: string, customerIds: string[]
   if (requireBoth && partial) return null;
 
   const db = requireAdminClient();
-  const [appointments, orders, timeZone] = await Promise.all([
+  const [appointments, orders, adjustments, timeZone] = await Promise.all([
     canViewAppointments ? queryAll(db.from("calendar_events")
       .select("id,customer_id,start_at,linked_order_id,service:barber_service_id(name)")
       .eq("organization_id", orgId).eq("service.organization_id", orgId)
@@ -153,10 +196,14 @@ async function loadCustomerServiceHistories(orgId: string, customerIds: string[]
       .in("customer_id", customerIds).eq("status", "completed")
       .like("document_number", "COM-%").is("items.product_id", null).order("id"))
       .then(({ data }) => data) : [],
+    !partial ? queryAll(db.from("customer_monthly_service_adjustments")
+      .select("customer_id,month_start,haircut_delta,beard_delta,revision")
+      .eq("organization_id", orgId).in("customer_id", customerIds)
+      .order("customer_id").order("month_start")).then(({ data }) => data) : [],
     getOrganizationTimeZone(),
   ]);
-  const grouped = new Map<string, { appointments: ServiceAppointment[]; orders: ServiceComanda[] }>(
-    customerIds.map((id) => [id, { appointments: [], orders: [] }]),
+  const grouped = new Map<string, { appointments: ServiceAppointment[]; orders: ServiceComanda[]; adjustments: MonthlyServiceAdjustment[] }>(
+    customerIds.map((id) => [id, { appointments: [], orders: [], adjustments: [] }]),
   );
   for (const { customer_id, service, ...appointment } of appointments) {
     if (customer_id) grouped.get(customer_id)?.appointments.push({ ...appointment, serviceName: service?.name ?? null });
@@ -164,9 +211,12 @@ async function loadCustomerServiceHistories(orgId: string, customerIds: string[]
   for (const { customer_id, ...order } of orders) {
     if (customer_id) grouped.get(customer_id)?.orders.push(order);
   }
+  for (const { customer_id, ...adjustment } of adjustments) {
+    grouped.get(customer_id)?.adjustments.push(adjustment);
+  }
   const month = monthBounds(new Date(), timeZone);
   return new Map([...grouped].map(([id, records]) => [id, {
-    ...summarizeCustomerServices(records.appointments, records.orders, month), timeZone, partial,
+    ...summarizeCustomerServices(records.appointments, records.orders, month, timeZone, records.adjustments), timeZone, partial,
   }]));
 }
 

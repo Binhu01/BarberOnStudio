@@ -1,4 +1,5 @@
 import { isClubPlanService } from "./club-on";
+import { businessDate, DEFAULT_TIME_ZONE } from "./business-date";
 
 export type ServiceAppointment = {
   id: string;
@@ -14,6 +15,13 @@ export type ServiceComanda = {
   completed_at: string | null;
   issued_at: string;
   items: { description: string; quantity: number; product_id: string | null }[];
+};
+
+export type MonthlyServiceAdjustment = {
+  month_start: string;
+  haircut_delta: number;
+  beard_delta: number;
+  revision: string;
 };
 
 type ServiceCount = { name: string; quantity: number };
@@ -33,6 +41,14 @@ function isHaircut(name: string) {
   return /\bcortes?\b/.test(key) || /^cabelo(?:\s*(?:[+&]|e\b)|$)/.test(key);
 }
 
+function isBeardService(name: string) {
+  return /\bbarbas?\b/.test(serviceKey(name));
+}
+
+function adjustedCount(automatic: number, delta = 0) {
+  return Math.max(0, Number((automatic + delta).toFixed(4)));
+}
+
 function addService(services: Map<string, ServiceCount>, name: string, quantity: number) {
   const key = serviceKey(name);
   const previous = services.get(key);
@@ -44,6 +60,8 @@ export function summarizeCustomerServices(
   appointments: ServiceAppointment[],
   orders: ServiceComanda[],
   month: { start: string; end: string },
+  timeZone = DEFAULT_TIME_ZONE,
+  adjustments: MonthlyServiceAdjustment[] = [],
 ) {
   const visits = new Map<string, Visit>();
   const linkedOrders = new Map<string, string>();
@@ -77,27 +95,30 @@ export function summarizeCustomerServices(
   const services = new Map<string, { name: string; total: number; thisMonth: number }>();
   const start = Date.parse(month.start);
   const end = Date.parse(month.end);
+  const currentMonth = businessDate(new Date(start), timeZone).slice(0, 7) + "-01";
+  const automaticByMonth = new Map<string, { haircuts: number; beards: number }>();
   let visitsThisMonth = 0;
-  let haircuts = 0;
-  let haircutsThisMonth = 0;
   let lastVisit: number | null = null;
 
   for (const visit of visits.values()) {
-    const recordedHaircuts = [...visit.services.values()].reduce(
-      (total, service) => total + (isHaircut(service.name) ? service.quantity : 0), 0,
-    );
-    const scheduledHaircut = visit.appointment?.serviceName && isHaircut(visit.appointment.serviceName);
-    const visitHaircuts = recordedHaircuts || (scheduledHaircut ? 1 : 0);
+    let recordedHaircuts = 0;
+    let recordedBeards = 0;
+    for (const { name, quantity } of visit.services.values()) {
+      if (isHaircut(name)) recordedHaircuts += quantity;
+      if (isBeardService(name)) recordedBeards += quantity;
+    }
+    const scheduledService = visit.appointment?.serviceName;
+    const key = businessDate(new Date(visit.at), timeZone).slice(0, 7) + "-01";
+    const automatic = automaticByMonth.get(key) ?? { haircuts: 0, beards: 0 };
+    automatic.haircuts += recordedHaircuts || (scheduledService && isHaircut(scheduledService) ? 1 : 0);
+    automatic.beards += recordedBeards || (scheduledService && isBeardService(scheduledService) ? 1 : 0);
+    automaticByMonth.set(key, automatic);
     if (visit.appointment) {
       const name = visit.appointment.serviceName ?? (visit.services.size ? null : "Serviço sem identificação");
       if (name && !visit.services.has(serviceKey(name))) addService(visit.services, name, 1);
     }
     const inMonth = visit.at >= start && visit.at < end;
-    haircuts += visitHaircuts;
-    if (inMonth) {
-      visitsThisMonth++;
-      haircutsThisMonth += visitHaircuts;
-    }
+    if (inMonth) visitsThisMonth++;
     lastVisit = lastVisit === null ? visit.at : Math.max(lastVisit, visit.at);
 
     for (const service of visit.services.values()) {
@@ -109,11 +130,28 @@ export function summarizeCustomerServices(
     }
   }
 
+  const adjustmentsByMonth = new Map(adjustments.map((adjustment) => [adjustment.month_start, adjustment]));
+  let haircuts = 0;
+  for (const key of new Set([...automaticByMonth.keys(), ...adjustmentsByMonth.keys()])) {
+    haircuts += adjustedCount(automaticByMonth.get(key)?.haircuts ?? 0, adjustmentsByMonth.get(key)?.haircut_delta);
+  }
+  const automatic = automaticByMonth.get(currentMonth) ?? { haircuts: 0, beards: 0 };
+  const correction = adjustmentsByMonth.get(currentMonth);
+  const monthlyUsage = {
+    month: currentMonth,
+    haircuts: adjustedCount(automatic.haircuts, correction?.haircut_delta),
+    beards: adjustedCount(automatic.beards, correction?.beard_delta),
+    automaticHaircuts: adjustedCount(automatic.haircuts),
+    automaticBeards: adjustedCount(automatic.beards),
+    revision: correction?.revision ?? null,
+  };
+
   return {
     visits: visits.size,
     visitsThisMonth,
     haircuts,
-    haircutsThisMonth,
+    haircutsThisMonth: monthlyUsage.haircuts,
+    monthlyUsage,
     lastVisit: lastVisit === null ? null : new Date(lastVisit).toISOString(),
     services: [...services.values()].sort((a, b) => b.thisMonth - a.thisMonth || b.total - a.total || a.name.localeCompare(b.name, "pt-BR")),
   };

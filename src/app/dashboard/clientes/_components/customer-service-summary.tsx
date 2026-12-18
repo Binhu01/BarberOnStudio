@@ -36,6 +36,12 @@ export function CustomerServiceSummary({ history, plans }: {
             </div>
           </dl>
           {history.partial && <p className="text-xs text-barber-muted">Contagem dos registros disponíveis para seu perfil.</p>}
+          {!history.partial && (
+            <p className="text-sm text-barber-light">
+              Uso no mês · <strong>{number.format(history.monthlyUsage.haircuts)}</strong> {history.monthlyUsage.haircuts === 1 ? "corte" : "cortes"} e{" "}
+              <strong>{number.format(history.monthlyUsage.beards)}</strong> {history.monthlyUsage.beards === 1 ? "barba" : "barbas"}
+            </p>
+          )}
           {history.services.length ? (
             <table className="w-full text-left text-sm">
               <thead className="border-b border-barber-border text-xs text-barber-muted">

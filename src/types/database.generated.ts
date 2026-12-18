@@ -1230,6 +1230,36 @@ export type Database = { public: {
         { foreignKeyName: "client_subscriptions_customer_profile_id_fkey"; columns: ["customer_profile_id"]; isOneToOne: false; referencedRelation: "customers"; referencedColumns: ["id"] }
       ];
     };
+    "customer_monthly_service_adjustments": {
+      Row: {
+        "organization_id": string;
+        "customer_id": string;
+        "month_start": string;
+        "haircut_delta": number;
+        "beard_delta": number;
+        "revision": string;
+      };
+      Insert: {
+        "organization_id": string;
+        "customer_id": string;
+        "month_start": string;
+        "haircut_delta": number;
+        "beard_delta": number;
+        "revision"?: string;
+      };
+      Update: {
+        "organization_id"?: string;
+        "customer_id"?: string;
+        "month_start"?: string;
+        "haircut_delta"?: number;
+        "beard_delta"?: number;
+        "revision"?: string;
+      };
+      Relationships: [
+        { foreignKeyName: "customer_monthly_service_adjustments_customer_id_fkey"; columns: ["customer_id"]; isOneToOne: false; referencedRelation: "customers"; referencedColumns: ["id"] },
+        { foreignKeyName: "customer_monthly_service_adjustments_organization_id_fkey"; columns: ["organization_id"]; isOneToOne: false; referencedRelation: "organizations"; referencedColumns: ["id"] }
+      ];
+    };
     "customer_profile_links": {
       Row: {
         "organization_id": string;
@@ -6188,6 +6218,7 @@ export type Database = { public: {
     "seed_default_team_data": { Args: Record<PropertyKey, never>; Returns: unknown };
     "seed_default_warehouse": { Args: Record<PropertyKey, never>; Returns: unknown };
     "seed_extended_permissions": { Args: Record<PropertyKey, never>; Returns: unknown };
+    "set_customer_monthly_service_adjustment": { Args: { "p_org_id": string | null; "p_actor_id": string | null; "p_customer_id": string | null; "p_month_start": string | null; "p_revision": string | null; "p_haircut_delta": number | null; "p_beard_delta": number | null }; Returns: undefined };
     "set_limit": { Args: { "arg1": number | null }; Returns: number };
     "set_manual_license_terms": { Args: { "p_org_id": string | null; "p_actor": string | null; "p_request_id": string | null; "p_reason": string | null; "p_valid_through": string | null; "p_amount": number | null }; Returns: undefined };
     "set_member_permission_overrides": { Args: { "p_org_id": string | null; "p_user_id": string | null; "p_membership_id": string | null; "p_overrides": Json | null }; Returns: undefined };
