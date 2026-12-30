@@ -65,19 +65,24 @@ export function NewComandaForm({
     setError(null);
 
     try {
-      const id = await createComanda({
+      const response = await createComanda({
         assigned_barber_id: barberId || null,
         customer_id: customer?.id ?? null,
         appointment_id: appointment?.id ?? null,
         notes: notes || null,
       });
+      if ("error" in response) {
+        setError(response.error);
+        return;
+      }
+      const { id } = response;
       setBarberId("");
       setNotes("");
       if (customer) router.push(`/dashboard/comandas/${id}`);
       else if (history) router.push("/dashboard/comandas");
       else router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao criar comanda");
+    } catch {
+      setError("Conexão interrompida. Confira a lista de comandas antes de tentar novamente.");
     } finally {
       setIsCreating(false);
     }
@@ -170,6 +175,7 @@ export function NewComandaForm({
             Observações
           </label>
           <textarea
+            maxLength={500}
             id="comanda-notes"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
@@ -180,7 +186,7 @@ export function NewComandaForm({
         </div>
 
         {/* Error */}
-        {error && <p className="text-xs text-barber-error">{error}</p>}
+        {error && <p role="alert" className="text-xs text-barber-error">{error}</p>}
 
         {/* Submit */}
         <button

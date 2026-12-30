@@ -172,20 +172,35 @@ export async function getComandaAppointment(id: string) {
   return data;
 }
 
-export async function createComanda(input: CreateComandaInput): Promise<string> {
+export async function createComanda(input: CreateComandaInput): Promise<{ id: string } | { error: string }> {
+  try {
+    return await openComanda(input);
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("Permissão negada:")) {
+      return { error: "Sem permissão para abrir esta comanda. Verifique seu acesso." };
+    }
+    console.error("[createComanda] Falha ao abrir comanda", error);
+    return { error: "Não foi possível confirmar a abertura. Confira a lista antes de tentar novamente." };
+  }
+}
+
+async function openComanda(input: CreateComandaInput) {
   await requireActionPermission("orders.create");
-  const parsed = createComandaSchema.parse(input);
+  const validation = createComandaSchema.safeParse(input);
+  if (!validation.success) {
+    return { error: "Confira o cliente, o profissional, o agendamento e o limite de 500 caracteres das observações." };
+  }
+  const parsed = validation.data;
   const supabase = requireAdminClient();
-  const adminSupabase = requireAdminClient();
   const org = await getOrg();
-  if (!org) throw new Error("Organização ou configuração indisponível");
+  if (!org) return { error: "Organização ou configuração indisponível" };
   const userId = await getUserIdFromHeader();
 
   if (parsed.appointment_id) {
     await requireActionPermission("orders.view");
     const appointment = await getComandaAppointment(parsed.appointment_id);
     if (!appointment || !appointment.customer_id || appointment.customer_id !== parsed.customer_id) {
-      throw new Error("O cliente precisa corresponder ao agendamento vinculado.");
+      return { error: "O cliente precisa corresponder ao agendamento vinculado." };
     }
   }
 
@@ -196,7 +211,8 @@ export async function createComanda(input: CreateComandaInput): Promise<string> 
       .eq("id", parsed.customer_id)
       .is("archived_at", null)
       .maybeSingle();
-    if (error || !customer) throw new Error("Cliente indisponível para esta barbearia.");
+    if (error) throw error;
+    if (!customer) return { error: "Cliente indisponível para esta barbearia." };
   }
 
   if (parsed.appointment_id) {
@@ -210,11 +226,11 @@ export async function createComanda(input: CreateComandaInput): Promise<string> 
       .limit(1)
       .maybeSingle();
     if (error) throw error;
-    if (existing) return existing.id;
+    if (existing) return { id: existing.id };
   }
 
   if (parsed.assigned_barber_id) {
-    const { data: professional, error } = await adminSupabase
+    const { data: professional, error } = await supabase
       .from("memberships")
       .select("id")
       .eq("id", parsed.assigned_barber_id)
@@ -222,11 +238,12 @@ export async function createComanda(input: CreateComandaInput): Promise<string> 
       .eq("status", "active")
       .in("role", ["EMPLOYEE", "MANAGER", "OWNER"])
       .maybeSingle();
-    if (error || !professional) throw new Error("Profissional indisponível para esta barbearia.");
+    if (error) throw error;
+    if (!professional) return { error: "Profissional indisponível para esta barbearia." };
   }
 
   // Buscar sessão de caixa aberta
-  const { data: openSession } = await adminSupabase
+  const { data: openSession } = await supabase
     .from("cash_sessions")
     .select("id")
     .eq("organization_id", org.id)
@@ -256,22 +273,33 @@ export async function createComanda(input: CreateComandaInput): Promise<string> 
     .select("id")
     .single();
 
-  if (error) throw error;
+  if (error) {
+    if (error.code === "23514" && error.message.startsWith("Limite do plano atingido para sales.orders:")) {
+      return { error: "Limite mensal de pedidos e comandas atingido. Consulte o plano da barbearia ou aguarde o próximo mês." };
+    }
+    throw error;
+  }
 
-  await tenantRpc("log_audit", {
-    p_org_id: org.id,
-    p_actor: userId,
-    p_action: "comanda_created",
-    p_module: "comandas",
-    p_resource_type: "order",
-    p_resource_id: data.id,
-    p_metadata: {
-      barber_id: parsed.assigned_barber_id,
-      customer_id: parsed.customer_id,
-    },
-  });
+  // A comanda já foi gravada. Uma falha na auditoria não deve induzir uma segunda abertura.
+  try {
+    const audit = await tenantRpc("log_audit", {
+      p_org_id: org.id,
+      p_actor: userId,
+      p_action: "comanda_created",
+      p_module: "comandas",
+      p_resource_type: "order",
+      p_resource_id: data.id,
+      p_metadata: {
+        barber_id: parsed.assigned_barber_id,
+        customer_id: parsed.customer_id,
+      },
+    });
+    if (audit.error) throw audit.error;
+  } catch (error) {
+    console.error("[createComanda] Falha na auditoria", data.id, error);
+  }
 
-  return data.id;
+  return { id: data.id };
 }
 
 // -----------------------------------------------------------------------------
